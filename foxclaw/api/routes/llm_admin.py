@@ -21,6 +21,7 @@ import foxclaw.api as _api
 from .. import app
 from ...core import secrets as _secrets
 from ...core.model_router import normalize_base_url
+from ...security import broker_runtime
 
 
 _DATA_DIR = Path(os.environ.get("FOXCLAW_DATA_DIR", "./foxclaw_data"))
@@ -71,8 +72,10 @@ def _save_key(name: str, key: str) -> dict:
     if not key:
         return {"api_key_kr": False, "api_key_obf": ""}
     if _secrets.store(name, key):
+        _mirror_to_broker_vault(name, key)
         return {"api_key_kr": True, "api_key_obf": ""}
     if os.environ.get("FOXCLAW_ALLOW_OBF_SECRETS", "") == "1":
+        _mirror_to_broker_vault(name, key)
         return {"api_key_kr": False, "api_key_obf": _secrets.obf(key)}
     raise HTTPException(
         503,
@@ -80,6 +83,85 @@ def _save_key(name: str, key: str) -> dict:
         "(凭证隔离基准 §3.2)。如确在无凭据库的 headless 环境使用,"
         "显式设置 FOXCLAW_ALLOW_OBF_SECRETS=1 后重试。",
     )
+
+
+def _mirror_to_broker_vault(name: str, key: str) -> None:
+    """【G2】Broker 启用时把 key 同步进 Broker Vault(ref=llm:<name>),供受控
+    使用路径(连通性测试)。best-effort:失败只告警 —— keyring 路径仍是
+    model_router 的数据源,同步失败只影响受控路径可用性,不破坏现状。"""
+    if not (key or "").strip():
+        return
+    try:
+        if broker_runtime.broker_enabled():
+            broker_runtime.get_broker_client().vault_store(f"llm:{name}", "llm_api_key", key)
+    except Exception as e:
+        print(f"[llm_admin] ⚠ Broker Vault 同步失败(受控测试路径将回退): {e}")
+
+
+def _broker_delete_ref(name: str) -> None:
+    """【G2】Broker 启用时同步删除 Vault 中的 llm:<name> 引用(best-effort)。"""
+    try:
+        if broker_runtime.broker_enabled():
+            broker_runtime.get_broker_client().vault_delete(f"llm:{name}")
+    except Exception as e:
+        print(f"[llm_admin] ⚠ Broker Vault 引用删除失败: {e}")
+
+
+def _broker_test_custom(match: dict, model: str):
+    """【G2·第一条生产路径】Broker 启用时,连通性测试经 CredentialBroker 受控执行:
+    key 不进主进程,由 Broker 进程注入 Authorization(基准 §6.1 模式 A)。
+
+    SECURITY_STATUS:管理面路径 —— 授权证明由本管理路由(受信宿主代码)签发,
+    尚未接 PolicyGate(G2-1);Agent 触发路径接入后此口径升级。
+    返回 None = broker 未启用(或 ref 未同步,走旧 SDK 路径);dict = 直接作响应。
+    """
+    if not broker_runtime.broker_enabled():
+        return None
+    t0 = time.time()
+    try:
+        client = broker_runtime.get_broker_client()
+    except Exception as e:
+        return {"ok": False, "error": f"Broker 不可用(fail-closed): {e}", "latency_ms": 0}
+    try:
+        base_url = normalize_base_url(match.get("base_url", ""))
+    except ValueError as e:
+        return {"ok": False, "error": f"BASE URL 非法: {e}", "latency_ms": 0}
+    resource = f"{base_url.rstrip('/')}/chat/completions"
+    ref = f"llm:{match.get('name') or ''}"
+    try:
+        proof = client.mint_proof(task_id="llm-admin-test", principal_id="admin",
+                                  credential_ref=ref, operation="http", resource=resource,
+                                  execution_backend="local", ttl=60.0)
+    except Exception as e:
+        return {"ok": False, "error": f"Broker 签发授权失败: {e}", "latency_ms": 0}
+    d = client.authorize({"task_id": "llm-admin-test", "principal_id": "admin",
+                          "credential_ref": ref, "operation": "http", "resource": resource,
+                          "execution_backend": "local", "authorization_proof": proof})
+    if d.get("decision") != "GRANTED":
+        reason = str(d.get("reason") or "")
+        if "凭证引用不存在" in reason:
+            return None  # broker vault 无此 key(启用 broker 前保存的旧记录)→ 旧路径接管
+        return {"ok": False, "error": f"Broker 拒绝: {reason}", "latency_ms": 0}
+    out = client.execute(d["grant"]["grant_id"], {
+        "kind": "http", "task_id": "llm-admin-test", "principal_id": "admin",
+        "method": "POST", "resource": resource, "auth_scheme": "bearer",
+        "timeout": 15.0, "headers": {"Content-Type": "application/json"},
+        "json": {"model": model, "messages": [{"role": "user", "content": "hi"}],
+                 "max_tokens": 5}})
+    dt = int((time.time() - t0) * 1000)
+    if out.get("decision") != "OK":
+        return {"ok": False, "latency_ms": dt, "error": str(out.get("reason") or "broker 执行失败")}
+    status = out.get("status_code")
+    if status != 200:
+        return {"ok": False, "latency_ms": dt,
+                "error": f"HTTP {status}: {str(out.get('body'))[:300]}"}
+    text = ""
+    try:
+        body = json.loads(out.get("body") or "{}")
+        text = (body.get("choices") or [{}])[0].get("message", {}).get("content") or ""
+    except Exception:
+        pass
+    return {"ok": True, "latency_ms": dt, "model": model, "reply": str(text).strip()}
 
 
 def _has_key(m: dict) -> bool:
@@ -342,6 +424,9 @@ async def update_custom_model(name: str, req: _CustomUpdateReq):
             _secrets.delete(name)
         else:
             _secrets.rename(name, new_name)
+        _broker_delete_ref(name)
+        _mirror_to_broker_vault(new_name,
+                                _secrets.load(new_name, target.get("api_key_obf", "") or ""))
         target["name"] = new_name
         if CURRENT_MODEL_PATH.exists():
             try:
@@ -367,6 +452,7 @@ async def delete_custom_model(name: str):
         raise HTTPException(404, f"未找到: {name}")
     _save_custom(new_models)
     _secrets.delete(name)
+    _broker_delete_ref(name)
     if CURRENT_MODEL_PATH.exists():
         try:
             cur = json.loads(CURRENT_MODEL_PATH.read_text(encoding="utf-8"))
@@ -411,6 +497,9 @@ async def test_model(req: _TestReq):
         match = next((m for m in models if m.get("name") == req.name), None)
         if not match:
             raise HTTPException(404, f"未找到自定义模型: {req.name}")
+        broker_out = _broker_test_custom(match, match.get("model", ""))
+        if broker_out is not None:
+            return broker_out
         key = _secrets.load(req.name or "", match.get("api_key_obf", ""))
         try:
             base_url = normalize_base_url(match.get("base_url", ""))

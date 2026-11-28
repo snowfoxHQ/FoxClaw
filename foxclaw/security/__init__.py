@@ -21,6 +21,7 @@ from .broker import (
     mint_authorization_proof,
 )
 from .broker_client import BrokerUnavailable, CredentialBrokerClient
+from .grant_store import FileGrantStore
 from .vault import CredentialVault, VaultUnavailable
 
 __all__ = [
@@ -34,6 +35,7 @@ __all__ = [
     "CredentialGrant",
     "CredentialRequest",
     "CredentialVault",
+    "FileGrantStore",
     "VaultUnavailable",
     "mint_authorization_proof",
 ]

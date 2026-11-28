@@ -23,6 +23,7 @@ from pathlib import Path
 
 from .audit import CredentialAuditLog
 from .broker import BACKENDS, CredentialBroker, CredentialRequest
+from .grant_store import FileGrantStore
 from .vault import CredentialVault
 
 
@@ -34,6 +35,13 @@ def _audit_path() -> Path:
     return Path(data_dir) / "credential_audit.jsonl"
 
 
+def _grant_path() -> Path:
+    explicit = os.environ.get("FOXCLAW_CRED_GRANTS", "").strip()
+    if explicit:
+        return Path(explicit)
+    return _audit_path().parent / "credential_grants.json"
+
+
 def build_broker() -> tuple[CredentialBroker, dict[str, str]]:
     """装配 Broker。缺会话令牌或证明密钥 → 启动失败(基准 §5.2:状态异常默认拒绝)。"""
     session = os.environ.get("FOXCLAW_BROKER_SESSION_TOKEN", "")
@@ -42,7 +50,8 @@ def build_broker() -> tuple[CredentialBroker, dict[str, str]]:
         raise RuntimeError("缺少 FOXCLAW_BROKER_SESSION_TOKEN / FOXCLAW_BROKER_PROOF_KEY")
     vault = CredentialVault()
     audit = CredentialAuditLog(_audit_path())
-    broker = CredentialBroker(vault, audit, bytes.fromhex(proof_hex))
+    broker = CredentialBroker(vault, audit, bytes.fromhex(proof_hex),
+                              grant_store=FileGrantStore(_grant_path()))
     return broker, {"session": session}
 
 

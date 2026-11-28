@@ -21,10 +21,11 @@ from foxclaw.security import (
     CredentialBroker,
     CredentialRequest,
     CredentialVault,
+    FileGrantStore,
     VaultUnavailable,
     mint_authorization_proof,
 )
-from foxclaw.security.broker_client import CredentialBrokerClient
+from foxclaw.security.broker_client import BrokerUnavailable, CredentialBrokerClient
 from foxclaw.security.broker_service import build_broker
 
 SECRET = "sk-test-secret-123"
@@ -353,6 +354,267 @@ class TestBrokerIPC:
         monkeypatch.setenv("FOXCLAW_CRED_AUDIT", str(Path(test_dir) / "audit.jsonl"))
         with pytest.raises(RuntimeError):
             build_broker()
+
+
+# ── G2:Grant 持久化与重启语义(G2-4) ─────────────────────────────────────
+
+
+class TestGrantStore:
+    def test_active_grant_survives_restart(self, test_dir):
+        path = Path(test_dir) / "credential_grants.json"
+        b1 = CredentialBroker(_seeded_vault(), _audit(test_dir), PROOF_KEY, clock=_Clock(),
+                              transport=_echo_transport(), grant_store=FileGrantStore(path))
+        gid = b1.authorize(_req())["grant"]["grant_id"]
+        b2 = CredentialBroker(_seeded_vault(), _audit(test_dir), PROOF_KEY, clock=_Clock(),
+                              transport=_echo_transport(), grant_store=FileGrantStore(path))
+        assert b2._grants[gid].status == "ACTIVE"
+        assert b2.execute(gid, _op())["decision"] == "OK", "TTL 内的 Grant 重启后仍可用"
+
+    def test_expired_grant_not_revived_after_restart(self, test_dir):
+        path = Path(test_dir) / "credential_grants.json"
+        b1 = CredentialBroker(_seeded_vault(), _audit(test_dir), PROOF_KEY, clock=_Clock(),
+                              grant_store=FileGrantStore(path))
+        gid = b1.authorize(_req())["grant"]["grant_id"]
+        b2 = CredentialBroker(_seeded_vault(), _audit(test_dir), PROOF_KEY,
+                              clock=_Clock(2000.0), transport=_echo_transport(),
+                              grant_store=FileGrantStore(path))
+        out = b2.execute(gid, _op())
+        assert b2._grants[gid].status == "EXPIRED"
+        assert out["decision"] == "DENY", \
+            "重启不得把已过 TTL 的 Grant 复活为可用(基准 §5.2)"
+
+    def test_revoked_grant_survives_restart(self, test_dir):
+        path = Path(test_dir) / "credential_grants.json"
+        b1 = CredentialBroker(_seeded_vault(), _audit(test_dir), PROOF_KEY, clock=_Clock(),
+                              transport=_echo_transport(), grant_store=FileGrantStore(path))
+        gid = b1.authorize(_req())["grant"]["grant_id"]
+        b1.revoke(gid)
+        b2 = CredentialBroker(_seeded_vault(), _audit(test_dir), PROOF_KEY, clock=_Clock(),
+                              transport=_echo_transport(), grant_store=FileGrantStore(path))
+        assert b2._grants[gid].status == "REVOKED"
+        assert b2.execute(gid, _op())["decision"] == "DENY"
+
+    def test_grant_file_has_no_secret_material(self, test_dir):
+        path = Path(test_dir) / "credential_grants.json"
+        b = CredentialBroker(_seeded_vault(), _audit(test_dir), PROOF_KEY, clock=_Clock(),
+                             grant_store=FileGrantStore(path))
+        b.authorize(_req())
+        assert SECRET not in path.read_text(encoding="utf-8")
+
+
+# ── G2:任务终态撤销钩子(G2-2) ───────────────────────────────────────────
+
+
+class TestTaskTerminalHook:
+    def test_hook_fires_once_on_terminal(self):
+        from foxclaw.core import task_context as tc
+
+        fired = []
+        tc.on_task_terminal(lambda tid, st: fired.append((tid, st)))
+        ctx = tc.TaskContext.create("task-hook-1", "goal")
+        ctx.set_status("in_progress")  # 非终态不触发
+        ctx.set_status("COMPLETED")
+        ctx.set_status("COMPLETED")    # 同值重复不重复触发
+        assert fired == [("task-hook-1", "COMPLETED")]
+
+    def test_hook_exception_does_not_break_settlement(self):
+        from foxclaw.core import task_context as tc
+
+        tc.on_task_terminal(lambda tid, st: (_ for _ in ()).throw(RuntimeError("boom")))
+        ctx = tc.TaskContext.create("task-hook-2", "goal")
+        ctx.set_status("FAILED")  # 不抛异常即通过
+        assert ctx.status == "FAILED"
+
+    def test_terminal_settlement_triggers_broker_revoke(self, monkeypatch):
+        from foxclaw.core import task_context as tc
+        from foxclaw.security import broker_runtime
+
+        calls = []
+
+        class FakeClient:
+            def revoke_task(self, task_id):
+                calls.append(task_id)
+                return {"revoked": 1}
+
+        monkeypatch.setattr(broker_runtime, "_client", FakeClient())
+        monkeypatch.setattr(broker_runtime, "_hook_installed", False)
+        monkeypatch.setattr(broker_runtime, "broker_enabled", lambda: True)
+        broker_runtime._install_task_hook()
+        ctx = tc.TaskContext.create("task-broker-x", "goal")
+        ctx.set_status("INTERRUPTED")
+        assert calls == ["task-broker-x"]
+
+
+# ── G2:Broker 运行时单例 ────────────────────────────────────────────────
+
+
+class TestBrokerRuntime:
+    def test_disabled_raises(self, monkeypatch):
+        from foxclaw.security import broker_runtime
+
+        monkeypatch.setattr(broker_runtime, "_client", None)
+        monkeypatch.delenv("FOXCLAW_CREDENTIAL_BROKER", raising=False)
+        with pytest.raises(BrokerUnavailable):
+            broker_runtime.get_broker_client()
+        assert broker_runtime.broker_enabled() is False
+
+    def test_notify_without_client_is_noop(self, monkeypatch):
+        from foxclaw.security import broker_runtime
+
+        monkeypatch.setattr(broker_runtime, "_client", None)
+        broker_runtime.notify_task_ended("t1")  # 不抛异常
+
+    def test_notify_calls_revoke_task(self, monkeypatch):
+        from foxclaw.security import broker_runtime
+
+        calls = []
+
+        class FakeClient:
+            def revoke_task(self, task_id):
+                calls.append(task_id)
+
+        monkeypatch.setattr(broker_runtime, "_client", FakeClient())
+        monkeypatch.setenv("FOXCLAW_CREDENTIAL_BROKER", "1")
+        broker_runtime.notify_task_ended("task-x")
+        assert calls == ["task-x"]
+
+
+# ── G2:llm_admin 受控连通性测试路径(G2-3 第一条生产路径) ────────────────
+
+
+class TestLlmAdminBrokerPath:
+    MATCH = {"name": "m1", "base_url": "https://api.example.com/v1/", "model": "gpt-test"}
+
+    def _patch_rt(self, monkeypatch, client=None, enabled=True, spawn_error=None):
+        from foxclaw.api.routes import llm_admin
+        from foxclaw.security import broker_runtime
+
+        monkeypatch.setattr(broker_runtime, "broker_enabled", lambda: enabled)
+        if spawn_error is not None:
+            monkeypatch.setattr(broker_runtime, "get_broker_client",
+                                lambda: (_ for _ in ()).throw(spawn_error))
+        else:
+            monkeypatch.setattr(broker_runtime, "get_broker_client", lambda: client)
+        return llm_admin
+
+    def test_disabled_returns_none(self, monkeypatch):
+        llm_admin = self._patch_rt(monkeypatch, enabled=False)
+        assert llm_admin._broker_test_custom(self.MATCH, "gpt-test") is None
+
+    def test_broker_down_fails_closed(self, monkeypatch):
+        llm_admin = self._patch_rt(monkeypatch,
+                                   spawn_error=BrokerUnavailable("进程退出"))
+        out = llm_admin._broker_test_custom(self.MATCH, "gpt-test")
+        assert out["ok"] is False and "fail-closed" in out["error"]
+
+    def test_ref_missing_falls_back_to_legacy(self, monkeypatch):
+        class FakeClient:
+            def mint_proof(self, **kw):
+                return "p"
+
+            def authorize(self, req):
+                return {"decision": "DENY", "reason": "凭证引用不存在: 'llm:m1'"}
+
+        llm_admin = self._patch_rt(monkeypatch, client=FakeClient())
+        assert llm_admin._broker_test_custom(self.MATCH, "gpt-test") is None
+
+    def test_other_deny_returns_error(self, monkeypatch):
+        class FakeClient:
+            def mint_proof(self, **kw):
+                return "p"
+
+            def authorize(self, req):
+                return {"decision": "DENY", "reason": "授权证明已过期"}
+
+        llm_admin = self._patch_rt(monkeypatch, client=FakeClient())
+        out = llm_admin._broker_test_custom(self.MATCH, "gpt-test")
+        assert out["ok"] is False and "Broker 拒绝" in out["error"]
+
+    def test_success_roundtrip_builds_chat_completions_request(self, monkeypatch):
+        seen = {}
+
+        class FakeClient:
+            def mint_proof(self, **kw):
+                seen["proof_resource"] = kw["resource"]
+                return "p"
+
+            def authorize(self, req):
+                assert req["resource"] == \
+                    "https://api.example.com/v1/chat/completions"
+                return {"decision": "GRANTED", "grant": {"grant_id": "g1"}}
+
+            def execute(self, gid, op):
+                seen["op"] = op
+                return {"decision": "OK", "status_code": 200,
+                        "body": json.dumps({"choices": [{"message": {"content": "pong"}}]})}
+
+        llm_admin = self._patch_rt(monkeypatch, client=FakeClient())
+        out = llm_admin._broker_test_custom(self.MATCH, "gpt-test")
+        assert out["ok"] is True and out["reply"] == "pong"
+        assert seen["op"]["json"]["model"] == "gpt-test"
+        assert seen["op"]["auth_scheme"] == "bearer"
+
+    def test_save_key_mirrors_into_broker_vault(self, monkeypatch, fake_kr):
+        from foxclaw.api.routes import llm_admin
+        from foxclaw.security import broker_runtime
+
+        stored = []
+
+        class FakeClient:
+            def vault_store(self, ref, ctype, secret):
+                stored.append((ref, ctype, secret))
+
+        monkeypatch.setattr(broker_runtime, "broker_enabled", lambda: True)
+        monkeypatch.setattr(broker_runtime, "get_broker_client", lambda: FakeClient())
+        fields = llm_admin._save_key("m9", SECRET)
+        assert fields["api_key_kr"] is True
+        assert stored == [("llm:m9", "llm_api_key", SECRET)]
+
+    def test_save_key_broker_mirror_failure_is_nonfatal(self, monkeypatch, fake_kr):
+        from foxclaw.api.routes import llm_admin
+        from foxclaw.security import broker_runtime
+
+        class BoomClient:
+            def vault_store(self, ref, ctype, secret):
+                raise RuntimeError("broker down")
+
+        monkeypatch.setattr(broker_runtime, "broker_enabled", lambda: True)
+        monkeypatch.setattr(broker_runtime, "get_broker_client", lambda: BoomClient())
+        fields = llm_admin._save_key("m9", SECRET)  # 不抛异常
+        assert fields["api_key_kr"] is True
+
+    def test_delete_cleans_broker_ref(self, monkeypatch):
+        deleted = []
+
+        class FakeClient:
+            def vault_delete(self, ref):
+                deleted.append(ref)
+
+        from foxclaw.api.routes import llm_admin
+        from foxclaw.security import broker_runtime
+
+        monkeypatch.setattr(broker_runtime, "broker_enabled", lambda: True)
+        monkeypatch.setattr(broker_runtime, "get_broker_client", lambda: FakeClient())
+        llm_admin._broker_delete_ref("m1")
+        assert deleted == ["llm:m1"]
+
+
+# ── G2:受控 http 操作支持 JSON 请求体 ───────────────────────────────────
+
+
+class TestHttpJsonBody:
+    def test_execute_sends_json_body(self, test_dir):
+        captured = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            captured["body"] = json.loads(request.read().decode("utf-8"))
+            return httpx.Response(200, json={"ok": True})
+
+        b = _broker(_audit(test_dir), transport=httpx.MockTransport(handler))
+        gid = b.authorize(_req())["grant"]["grant_id"]
+        out = b.execute(gid, _op(method="POST", json={"model": "m", "max_tokens": 5}))
+        assert out["decision"] == "OK"
+        assert captured["body"] == {"model": "m", "max_tokens": 5}
 
 
 if __name__ == "__main__":

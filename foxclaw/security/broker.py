@@ -96,20 +96,40 @@ class CredentialGrant:
         d["resource_scope"] = list(self.resource_scope)
         return d
 
+    @classmethod
+    def from_dict(cls, d: dict) -> "CredentialGrant":
+        """持久化记录 → Grant(仅元数据,无凭证材料)。"""
+        return cls(
+            grant_id=str(d.get("grant_id") or ""),
+            task_id=str(d.get("task_id") or ""),
+            principal_id=str(d.get("principal_id") or ""),
+            credential_ref=str(d.get("credential_ref") or ""),
+            operation_scope=tuple(d.get("operation_scope") or ()),
+            resource_scope=tuple(d.get("resource_scope") or ()),
+            execution_backend=str(d.get("execution_backend") or ""),
+            issued_at=float(d.get("issued_at") or 0.0),
+            expires_at=float(d.get("expires_at") or 0.0),
+            status=str(d.get("status") or "ACTIVE"),
+        )
+
 
 class CredentialBroker:
     """Broker 核心。进程内状态(Grant 表)不对外暴露,grant_id 本身不可用于修改。"""
 
     def __init__(self, vault: CredentialVault, audit: CredentialAuditLog,
                  proof_key: bytes, *, clock=time.time,
-                 default_ttl: float = DEFAULT_TTL, transport=None) -> None:
+                 default_ttl: float = DEFAULT_TTL, transport=None,
+                 grant_store=None) -> None:
         self._vault = vault
         self._audit_log = audit
         self._proof_key = proof_key
         self._clock = clock
         self._default_ttl = default_ttl
         self._transport = transport  # 测试注入 httpx.MockTransport;生产为 None
+        self._grant_store = grant_store  # G2-4:重启后旧 Grant 不复活(§5.2)
         self._grants: dict[str, CredentialGrant] = {}
+        if self._grant_store is not None:
+            self._load_grants()
 
     # ── 授权(基准 §4.1 authorize) ──────────────────────────────────────
 
@@ -146,6 +166,7 @@ class CredentialBroker:
             status="ACTIVE",
         )
         self._grants[grant.grant_id] = grant
+        self._persist(grant)
         return grant
 
     def _verify_proof(self, request: CredentialRequest) -> dict:
@@ -204,6 +225,7 @@ class CredentialBroker:
             raise CredentialDenied(f"grant 状态不可用: {grant.status}")
         if self._clock() > grant.expires_at:
             grant.status = "EXPIRED"
+            self._persist(grant)
             raise CredentialDenied("grant 已过期")
         kind = str(op.get("kind") or "")
         if kind not in grant.operation_scope:
@@ -225,27 +247,9 @@ class CredentialBroker:
         return False
 
     def _execute_http(self, grant: CredentialGrant, op: dict, resource: str) -> dict:
-        import httpx
+        from .broker_http import execute_http
 
-        secret = self._vault.retrieve(grant.credential_ref).decode("utf-8")
-        headers = {"User-Agent": "Foxclaw/1.0"}
-        headers.update({str(k): str(v) for k, v in dict(op.get("headers") or {}).items()})
-        scheme = str(op.get("auth_scheme") or "bearer")
-        if scheme == "bearer":
-            headers["Authorization"] = f"Bearer {secret}"
-        elif scheme.startswith("header:"):
-            headers[scheme[len("header:"):]] = secret
-        try:
-            with httpx.Client(transport=self._transport, timeout=float(op.get("timeout") or 10.0),
-                              follow_redirects=False) as client:
-                resp = client.request(str(op.get("method") or "GET").upper(), resource,
-                                      headers=headers, params=dict(op.get("params") or {}))
-        except Exception as e:
-            raise CredentialDenied(f"受控请求失败: {e}")
-        body = resp.text[:2000]
-        if secret and secret in body:
-            body = body.replace(secret, "[REDACTED]")
-        return {"decision": "OK", "status_code": resp.status_code, "body": body}
+        return execute_http(self._vault, grant, op, resource, transport=self._transport)
 
     # ── 撤销(基准 §4.1 revoke / revoke_task) ──────────────────────────
 
@@ -254,6 +258,7 @@ class CredentialBroker:
         if grant is None or grant.status != "ACTIVE":
             return {"revoked": False}
         grant.status = "REVOKED"
+        self._persist(grant)
         self._audit_by_grant(grant_id, {}, "REVOKED", "")
         return {"revoked": True}
 
@@ -263,9 +268,34 @@ class CredentialBroker:
         for grant in list(self._grants.values()):
             if grant.task_id == task_id and grant.status == "ACTIVE":
                 grant.status = "REVOKED"
+                self._persist(grant)
                 self._audit_by_grant(grant.grant_id, {}, "REVOKED", "")
                 count += 1
         return {"revoked": count}
+
+    # ── Grant 持久化(G2-4):只存授权元数据,重启后过期/已撤销不复活 ──────
+
+    def _load_grants(self) -> None:
+        now = self._clock()
+        for d in self._grant_store.load_all():
+            try:
+                grant = CredentialGrant.from_dict(d)
+            except Exception:
+                continue
+            if not grant.grant_id:
+                continue
+            if grant.status == "ACTIVE" and grant.expires_at and grant.expires_at < now:
+                grant.status = "EXPIRED"
+                self._persist(grant)
+            self._grants[grant.grant_id] = grant
+
+    def _persist(self, grant: CredentialGrant) -> None:
+        if self._grant_store is None:
+            return
+        try:
+            self._grant_store.save(grant.public())
+        except Exception as e:
+            print(f"[CredBroker] ⚠ Grant 持久化失败: {e}", file=sys.stderr, flush=True)
 
     # ── 审计(基准 §10;事件只含元数据,绝不含凭证材料) ─────────────────
 

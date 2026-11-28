@@ -21,6 +21,11 @@ SCHEMA_VERSION = 1
 
 STATUS_IN_PROGRESS = "in_progress"
 # 终态沿用 P0-03.3 的统一结算状态(COMPLETED/PARTIAL/FAILED/INTERRUPTED/BLOCKED)。
+TERMINAL_STATUSES = frozenset({"COMPLETED", "PARTIAL", "FAILED", "INTERRUPTED", "BLOCKED"})
+# 任务终态回调注册表(G2-2:CredentialBroker 在此挂 revoke_task —— 任务结算即
+# 撤销其全部有效 Grant,基准 §5.2 规则 10)。回调异常被吞,不影响任务结算。
+_terminal_hooks = []
+
 CRITERION_RESULTS = ("pending", "pass", "fail", "unknown")
 CRITERION_KINDS = ("constraint", "structural", "semantic")
 
@@ -180,8 +185,21 @@ class TaskContext:
         self._data["updated_at"] = time.time()
 
     def set_status(self, status: str):
-        self._data["status"] = _clip(status, 32) or STATUS_IN_PROGRESS
+        prev = self._data["status"]
+        clipped = _clip(status, 32) or STATUS_IN_PROGRESS
+        self._data["status"] = clipped
         self._touch()
+        if clipped in TERMINAL_STATUSES and clipped != prev:
+            for cb in tuple(_terminal_hooks):
+                try:
+                    cb(self._data["task_id"], clipped)
+                except Exception:
+                    pass
+
+
+def on_task_terminal(cb) -> None:
+    """注册任务终态回调(task_id, terminal_status)。幂等由注册方保证。"""
+    _terminal_hooks.append(cb)
 
     def set_focus(self, focus: str):
         self._data["current_focus"] = _clip(focus, _FACT)
