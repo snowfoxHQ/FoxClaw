@@ -162,6 +162,8 @@ TESTS = [
      "发布校验规则(含 hmr/hkc 运行时门)"),
     ("test_resume_checkpoint.py",
      "断点恢复(checkpoint)"),
+    ("test_credential_broker.py",
+     "凭证隔离 G1(Vault/Broker/审计/IPC,fail-closed)"),
     ("test_secrets.py",
      "密钥处理(脱敏/不留痕)"),
     ("test_sensitive_write.py",

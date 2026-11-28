@@ -175,6 +175,7 @@ python_files = [
     "test_concurrent_call_isolation.py",
     "test_config_layering.py",
     "test_confirm_nonce.py",
+    "test_credential_broker.py",
     "test_confirm_scope.py",
     "test_conflict_dismiss.py",
     "test_content_guard.py",
