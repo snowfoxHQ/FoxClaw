@@ -65,6 +65,13 @@ class GovernanceExecutor:
     def query_audit(self, contract_id: str):
         return self.svc.query_audit(contract_id)
 
+    def claim_execution(self, contract_id: str):
+        return self.svc.claim_execution(contract_id)
+
+    def report_execution(self, contract_id: str, grant: str, outcome: str,
+                         evidence: dict):
+        return self.svc.report_execution(contract_id, grant, outcome, evidence)
+
     # ── 路由决策 ────────────────────────────────────────────────────────
 
     def route(self, skill) -> RouteDecision:

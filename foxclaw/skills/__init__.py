@@ -36,6 +36,13 @@ def reset_loop_session(token) -> None:
     _loop_session.reset(token)
 
 
+class _ClaimedTask:
+    """认领执行的任务身份壳:Broker Grant 绑定 task_id=contract_id(G3·第二刀)。"""
+
+    def __init__(self, contract_id: str):
+        self.task_id = contract_id
+
+
 @dataclass
 class SkillSpec:
     """一个 skill 的统一描述(对齐 SKILL.md / MCP tool 的结构)。"""
@@ -398,6 +405,80 @@ class SkillAdapter:
             return SkillResult(skill.id, False, status="blocked",
                                message=f"调用失败: {e}",
                                execution_backend="blocked" if _is_write else "")
+
+    # ── G3·第二刀:client_delegated 认领执行(claim → 本地精确执行 → report) ──
+
+    def claim_and_execute(self, skill: SkillSpec, contract_id: str) -> SkillResult:
+        """认领已授权契约并本地精确执行,回报证据。T11 闭环的执行半环。
+
+        - 认领返回的 steps/args 是被批准的精确指令,不替换不增删参数;
+        - 本地执行绑定契约任务身份:task_id=contract_id、decision_id=serve:{cid}
+          (Broker Grant 据此绑定,G2-1 受控凭证通道复用);
+        - 无论执行成败都必须回报,否则契约停在 executing 直至超时(execution_unknown)。
+        """
+        claimed = self.executor.claim_execution(contract_id)
+        if claimed.status != "executing":
+            return SkillResult(skill.id, False, status="blocked",
+                               message=f"认领失败({claimed.status}): {claimed.message}",
+                               execution_backend="serve", contract_id=contract_id)
+        grant = str(claimed.data.get("execution_grant") or "")
+        steps = claimed.data.get("steps") or []
+        res: Optional[SkillResult] = None
+        if len(steps) == 1 and str(steps[0].get("tool") or "") == skill.id:
+            from ..agents.mixins._context import _active_tc
+
+            step_args = dict(steps[0].get("args") or {})
+            _tc_token = _active_tc.set(_ClaimedTask(contract_id))
+            _sess_token = set_loop_session(contract_id)
+            try:
+                try:
+                    res = self._dispatch(skill, step_args, False,
+                                         decision_id=f"serve:{contract_id}")
+                    res.execution_backend = "serve-claim"
+                    res.contract_id = contract_id
+                    outcome = "succeeded" if res.success else "failed"
+                    reason = res.message or outcome
+                except Exception as e:  # 执行异常也必须回报,不能让契约悬死
+                    res, outcome, reason = None, "failed", f"本地执行异常: {e}"
+            finally:
+                reset_loop_session(_sess_token)
+                _active_tc.reset(_tc_token)
+        else:
+            outcome = "failed"
+            reason = (f"认领计划无法映射到本地执行器(steps={len(steps)},"
+                      f"tool={steps[0].get('tool') if steps else '?'} 不匹配"
+                      f"{skill.id})——未产生本地副作用")
+        return self._report_claimed(skill, contract_id, grant, steps,
+                                    outcome, reason, res)
+
+    def _report_claimed(self, skill: SkillSpec, contract_id: str, grant: str,
+                        steps: list, outcome: str, reason: str,
+                        res: Optional[SkillResult]) -> SkillResult:
+        """回报认领执行结果。证据 = 授权 steps 原样回显(逐字段一致,防 violation)。"""
+        evidence = {"action_sequence": steps, "reason": reason}
+        reported = self.executor.report_execution(contract_id, grant, outcome, evidence)
+        if reported.status == "evidence_write_failed":
+            return SkillResult(
+                skill.id, False, status="execution_uncertain",
+                message=(f"本地副作用已发生,但证据回报暂未落盘({reported.message});"
+                         f"契约 {contract_id} 保持 executing,可用同一证据重试回报"),
+                execution_backend="serve-claim", contract_id=contract_id,
+                output={"claimed": True, "outcome": outcome})
+        if reported.status in {"succeeded", "failed", "partial", "executed_unaudited"}:
+            if res is not None:
+                msg = f"认领执行已回报({reported.status})"
+                res.message = f"{res.message}；{msg}" if res.message else msg
+                return res
+            return SkillResult(skill.id, outcome == "succeeded",
+                               status="done" if outcome == "succeeded" else "blocked",
+                               message=reason, execution_backend="serve-claim",
+                               contract_id=contract_id,
+                               output={"claimed": True, "outcome": outcome})
+        return SkillResult(
+            skill.id, False, status="blocked",
+            message=f"执行回报被拒({reported.status}): {reported.message}",
+            execution_backend="serve-claim", contract_id=contract_id,
+            output={"claimed": True, "outcome": outcome})
 
     def _dispatch(self, skill: SkillSpec, args: dict, downgrade: bool,
                   decision_id: str = "") -> SkillResult:

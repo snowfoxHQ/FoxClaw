@@ -56,6 +56,9 @@ class ServeClient:
         self._known_contracts: dict[str, str] = {}
         self._uncertain_keys: set[str] = set()
         self._known_lock = threading.Lock()
+        # G3·第二刀:认领执行日志(auth 文档要求 journal by contract_id;
+        # 防止本进程重复认领,并为 evidence_write_failed 重试回报保留 grant/steps)
+        self._execution_journal: dict[str, dict] = {}
         if start_monitor and self.serve_url and self._token:
             self._thread = threading.Thread(target=self._health_loop, daemon=True,
                                             name="serve-health")
@@ -242,6 +245,50 @@ class ServeClient:
 
     def query_audit(self, contract_id: str) -> ServeResult:
         data = self._call("serve_query_audit", {"contract_id": contract_id})
+        status = str(data.get("status") or "unknown")
+        return ServeResult(status, self._category(status), data,
+                           str(data.get("reason") or ""))
+
+    # ── G3·第二刀:client_delegated 认领/回报 ─────────────────────────────
+
+    def journal_entry(self, contract_id: str) -> dict | None:
+        with self._known_lock:
+            entry = self._execution_journal.get(contract_id)
+            return dict(entry) if entry else None
+
+    def claim_execution(self, contract_id: str) -> ServeResult:
+        """原提交者一次性认领:返回 execution_grant + 精确 steps(未脱敏参数)。
+
+        认领响应是全协议唯一暴露未脱敏参数的响应,且调用方不得替换/增删参数。
+        本进程执行日志在案的契约直接拒绝二次认领(auth 文档:避免不确定副作用
+        之后自动重试)。
+        """
+        with self._known_lock:
+            if contract_id in self._execution_journal:
+                return ServeResult(
+                    "already_claimed", ServeCategory.CONFLICT,
+                    {"contract_id": contract_id},
+                    "本进程已认领过该契约(执行日志在案),拒绝二次认领")
+        data = self._call("serve_claim_execution", {"contract_id": contract_id})
+        status = str(data.get("status") or "unknown")
+        if status == "executing":
+            with self._known_lock:
+                self._execution_journal[contract_id] = {
+                    "claimed_at": time.time(),
+                    "grant": str(data.get("execution_grant") or ""),
+                    "steps": data.get("steps") or [],
+                }
+        return ServeResult(status, self._category(status), data,
+                           str(data.get("reason") or ""))
+
+    def report_execution(self, contract_id: str, grant: str, outcome: str,
+                         evidence: dict) -> ServeResult:
+        """回报执行结果与证据。evidence.action_sequence 必须与授权 steps 逐字段
+        一致(不一致服务端判 violation);同一报告指纹幂等。"""
+        data = self._call("serve_report_execution", {
+            "contract_id": contract_id, "grant": grant,
+            "outcome": outcome, "evidence": evidence,
+        })
         status = str(data.get("status") or "unknown")
         return ServeResult(status, self._category(status), data,
                            str(data.get("reason") or ""))

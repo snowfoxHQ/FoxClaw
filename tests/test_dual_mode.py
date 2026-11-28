@@ -483,7 +483,12 @@ def test_write_entrypoints_are_routed_and_api_paths_use_the_wrappers():
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
         and node.func.attr == "_dispatch"
     ]
-    assert len(dispatch_calls) == 1
+    assert len(dispatch_calls) == 2, \
+        "write 分派只允许两个入口:invoke 主路径 + G3 认领执行"
+    claim_calls = [c for c in dispatch_calls
+                   if any(kw.arg == "decision_id" and "serve:" in ast.unparse(kw.value)
+                          for kw in c.keywords)]
+    assert len(claim_calls) == 1, "认领执行必须绑定契约任务身份(decision_id=serve:{cid})"
     assert "self.executor.route(skill)" in skill_source
     assert "executor.route(spec)" in action_source
     assert "executor.route(spec)" in desktop_source
@@ -570,3 +575,170 @@ def test_optional_snowserve_streamable_http_integration():
                     assert audit_data["status"] == "ok"
 
     asyncio.run(run())
+
+
+# ── G3·第二刀:client_delegated 认领执行闭环(claim → 本地精确执行 → report) ──
+
+
+class FakeClaimServe(FakeServe):
+    """claim/report 可编程假 Serve:记录调用,供证据回显断言。"""
+
+    def __init__(self, *, claim=None, report=None, steps=None, query=None):
+        super().__init__()
+        self._claim = claim or {
+            "contract_id": "contract-1", "status": "executing",
+            "plan_fingerprint": "fp", "expires_at": 9999999999,
+            "execution_grant": "grant-abc",
+            "steps": steps or [{
+                "step_id": "s1", "tool": "send_report", "target": "",
+                "args": {"recipient": "a", "body": "hello"}, "read_only": False,
+            }],
+        }
+        self._report = report or {"contract_id": "contract-1", "status": "succeeded"}
+        self._query = query or {"contract_id": "contract-1", "status": "pending"}
+
+    def call_tool(self, name, args):
+        self.calls.append((name, dict(args)))
+        if name == "serve_health":
+            return {"structured": {"status": "ok"}}
+        if name == "serve_submit_action":
+            return {"structured": {"contract_id": "contract-1", "status": "pending",
+                                   "requires_approval": True}}
+        if name == "serve_query_contract":
+            return {"structured": {**self._query, "contract_id": args["contract_id"]}}
+        if name == "serve_claim_execution":
+            return {"structured": dict(self._claim)}
+        if name == "serve_report_execution":
+            return {"structured": dict(self._report)}
+        raise AssertionError(name)
+
+
+def _claim_adapter(executor, handler=None):
+    registry = SkillRegistry()
+    skill = SkillSpec(
+        id="send_report", name="send report", description="发送报告",
+        side_effect="write",
+        handler=handler or (lambda **_kwargs: {"sent": True}),
+        params={"recipient": "str", "body": "str"})
+    registry.register(skill)
+    return SkillAdapter(registry, policy_gate=FakeGate("allow"), executor=executor), skill
+
+
+def _report_args(fake):
+    return next(args for name, args in fake.calls
+                if name == "serve_report_execution")
+
+
+def test_claim_and_execute_reports_exact_evidence():
+    fake = FakeClaimServe()
+    executor, _ = _executor("serve", client=fake)
+    calls = []
+    adapter, skill = _claim_adapter(
+        executor, handler=lambda **kw: (calls.append(dict(kw)), {"sent": True})[1])
+    res = adapter.claim_and_execute(skill, "contract-1")
+    assert res.success and res.execution_backend == "serve-claim"
+    assert res.contract_id == "contract-1"
+    assert calls == [{"recipient": "a", "body": "hello"}], "必须用认领的精确参数执行"
+    report = _report_args(fake)
+    assert report["contract_id"] == "contract-1" and report["grant"] == "grant-abc"
+    assert report["outcome"] == "succeeded"
+    assert report["evidence"]["action_sequence"] == fake._claim["steps"], \
+        "证据必须与授权 steps 逐字段一致(原样回显)"
+
+
+def test_claim_execute_failure_still_reports():
+    """执行异常也必须回报——不能让契约悬死在 executing 直到超时。"""
+    fake = FakeClaimServe(report={"contract_id": "contract-1", "status": "failed"})
+
+    def boom(**_kw):
+        raise RuntimeError("boom")
+
+    executor, _ = _executor("serve", client=fake)
+    adapter, skill = _claim_adapter(executor, handler=boom)
+    res = adapter.claim_and_execute(skill, "contract-1")
+    assert not res.success
+    report = _report_args(fake)
+    assert report["outcome"] == "failed"
+    assert "boom" in report["evidence"]["reason"]
+    assert report["evidence"]["action_sequence"] == fake._claim["steps"]
+
+
+def test_unmappable_claim_reports_failed_without_side_effect():
+    steps = [{"step_id": "s1", "tool": "other_tool", "target": "", "args": {},
+              "read_only": False}]
+    fake = FakeClaimServe(steps=steps, report={"contract_id": "contract-1",
+                                               "status": "failed"})
+    executor, _ = _executor("serve", client=fake)
+    calls = []
+    adapter, skill = _claim_adapter(
+        executor, handler=lambda **kw: (calls.append(kw), {"sent": True})[1])
+    res = adapter.claim_and_execute(skill, "contract-1")
+    assert not res.success
+    assert calls == [], "工具不匹配时不得执行任何本地副作用"
+    report = _report_args(fake)
+    assert report["outcome"] == "failed"
+    assert "无法映射" in report["evidence"]["reason"]
+
+
+def test_claim_rejection_blocks_without_report():
+    fake = FakeClaimServe(claim={"contract_id": "contract-1",
+                                 "status": "already_claimed"})
+    executor, _ = _executor("serve", client=fake)
+    adapter, skill = _claim_adapter(executor)
+    res = adapter.claim_and_execute(skill, "contract-1")
+    assert res.status == "blocked" and "already_claimed" in res.message
+    assert not any(name == "serve_report_execution" for name, _ in fake.calls)
+
+
+def test_execution_journal_blocks_second_claim():
+    """本进程执行日志在案的契约拒绝二次认领(auth 文档:不确定副作用后不自动重试)。"""
+    fake = FakeClaimServe()
+    executor, _ = _executor("serve", client=fake)
+    adapter, skill = _claim_adapter(executor)
+    assert adapter.claim_and_execute(skill, "contract-1").success
+    second = adapter.claim_and_execute(skill, "contract-1")
+    assert second.status == "blocked"
+    assert [n for n, _ in fake.calls].count("serve_claim_execution") == 1
+
+
+def test_evidence_write_failed_is_execution_uncertain():
+    fake = FakeClaimServe(report={
+        "contract_id": "contract-1", "status": "evidence_write_failed",
+        "reason": "audit store down", "retryable": True})
+    executor, _ = _executor("serve", client=fake)
+    adapter, skill = _claim_adapter(executor)
+    res = adapter.claim_and_execute(skill, "contract-1")
+    assert res.status == "execution_uncertain"
+    assert "重试回报" in res.message
+
+
+def test_pipeline_resume_authorized_triggers_claim_flow():
+    from foxclaw.skills.pipeline import Plan, PlanTask, compose
+
+    fake = FakeClaimServe()
+    executor, _ = _executor("serve", client=fake)
+    calls = []
+    registry = SkillRegistry()
+    skill = SkillSpec(
+        id="send_report", name="send report", description="发送报告",
+        side_effect="write",
+        handler=lambda **kw: (calls.append(dict(kw)), {"sent": True})[1],
+        params={"recipient": "str", "body": "str"})
+    registry.register(skill)
+    adapter = SkillAdapter(registry, policy_gate=FakeGate("allow"), executor=executor)
+    plan_obj = Plan(intent="发报告",
+                    tasks=[PlanTask(id="t1", name="发报告", suggested_skill="send_report")])
+    first = compose(plan_obj, registry, adapter, confirmed=True)
+    assert first.pending_confirmation.get("kind") == "serve"
+    cid = first.pending_confirmation["contract_id"]
+    assert calls == [], "待审批阶段不执行本地技能"
+
+    fake._query = {"status": "authorized"}  # 审批通过,待原提交者认领
+    resume_state = {**first.pending_confirmation, "resume_at": "t1"}
+    second = compose(plan_obj, registry, adapter, confirmed=True,
+                     resume_state=resume_state)
+    assert not second.is_failed, f"认领续跑不应失败: {second.final_output}"
+    assert len(calls) == 1, "认领后本地精确执行一次"
+    report = _report_args(fake)
+    assert report["contract_id"] == cid and report["outcome"] == "succeeded"
+    assert report["evidence"]["action_sequence"] == fake._claim["steps"]

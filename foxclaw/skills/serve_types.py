@@ -55,6 +55,17 @@ _STATUS_CATEGORIES = {
     "rolled_back": ServeCategory.REJECTED,
     "aborted": ServeCategory.REJECTED,
     "ok": ServeCategory.EXECUTED,
+    # G3·第二刀:client_delegated 认领/回报状态族
+    "authorized": ServeCategory.ACCEPTED,      # 审批通过待原提交者认领
+    "already_claimed": ServeCategory.CONFLICT,
+    "already_reported": ServeCategory.CONFLICT,
+    "violation": ServeCategory.INTEGRITY_FAILURE,   # 回报序列与授权不一致
+    "evidence_write_failed": ServeCategory.EXECUTION_UNCERTAIN,  # 可重试回报
+    "report_conflict": ServeCategory.CONFLICT,
+    "invalid_grant": ServeCategory.INVALID,
+    "invalid_outcome": ServeCategory.INVALID,
+    "invalid_evidence": ServeCategory.INVALID,
+    "evidence_too_large": ServeCategory.INVALID,
 }
 
 
