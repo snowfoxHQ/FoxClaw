@@ -78,6 +78,20 @@ class ServeClient:
             return dict(self._health)
 
     @property
+    def executor_mode(self) -> str | None:
+        """租户执行模式(health 能力明细): 'client'=client_delegated / 'server' / None=未知。
+
+        tenant-scoped health 只返回本租户条目;旧版 Serve 或未探测时无该字段 → None。
+        """
+        with self._health_lock:
+            tenants = dict(self._health.get("tenants") or {})
+        for info in tenants.values():
+            mode = str((info or {}).get("executor") or "").strip().lower()
+            if mode:
+                return mode
+        return None
+
+    @property
     def recent_degradation(self) -> dict | None:
         with self._health_lock:
             return dict(self._alert) if self._alert else None
@@ -126,6 +140,12 @@ class ServeClient:
                 state = "unreachable"
                 reason = type(exc).__name__
         snapshot = {"status": state, "checked_at": time.time(), "reason": reason}
+        if state in ("ok", "degraded"):
+            # G3/T11 收尾:保留租户能力明细(executor 执行模式等),供路由决策
+            try:
+                snapshot["tenants"] = data.get("tenants") or {}
+            except Exception:
+                pass
         with self._health_lock:
             previous = self._health.get("status")
             self._health = snapshot

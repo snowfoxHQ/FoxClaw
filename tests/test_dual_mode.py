@@ -197,6 +197,58 @@ def test_non_credential_skill_routing_unchanged():
     assert executor.route(skill).backend == "serve"
 
 
+# ── G3/T11 收尾:租户 health 暴露 client_delegated 能力 → 解锁 secret_ref 提交 ──
+
+
+class FakeDelegatedServe(FakeServe):
+    """health 携带租户执行模式明细的假 Serve(executor: client/server)。"""
+
+    def __init__(self, executor="client", **kw):
+        super().__init__(**kw)
+        self._executor_mode = executor
+
+    def call_tool(self, name, args):
+        if name == "serve_health":
+            return {"structured": {"status": "ok", "tenants": {"tenant-a": {
+                "signature_enabled": True, "approval_configured": True,
+                "require_audit": False, "executor": self._executor_mode}}}}
+        return super().call_tool(name, args)
+
+
+def test_credential_skill_serve_allowed_when_tenant_delegated():
+    fake = FakeDelegatedServe()
+    executor, _ = _executor("serve", client=fake)
+    d = executor.route(_cred_skill(execution_backend="serve"))
+    assert d.backend == "serve", "租户 client_delegated:审批后走认领通道本地执行"
+
+
+def test_credential_skill_auto_routes_serve_when_tenant_delegated():
+    fake = FakeDelegatedServe()
+    executor, _ = _executor("auto", client=fake)
+    assert executor.route(_cred_skill()).backend == "serve"
+
+
+def test_credential_skill_audit_conflict_resolved_when_tenant_delegated():
+    """requires_audit+secret_ref 冲突解除:认领执行满足审计且凭证不出本地。"""
+    fake = FakeDelegatedServe()
+    executor, _ = _executor("serve", client=fake)
+    assert executor.route(_cred_skill(requires_audit=True)).backend == "serve"
+
+
+def test_credential_skill_still_blocked_when_tenant_server_side():
+    fake = FakeDelegatedServe(executor="server")
+    executor, _ = _executor("serve", client=fake)
+    d = executor.route(_cred_skill(execution_backend="serve"))
+    assert d.backend == "blocked" and "凭证" in d.message
+
+
+def test_executor_mode_unknown_keeps_invariant():
+    """旧版 Serve(health 无 tenants 明细)→ 不变量维持,不因缺字段放行。"""
+    executor, _ = _executor("serve")
+    assert executor.executor_mode is None
+    assert executor.route(_cred_skill(execution_backend="serve")).backend == "blocked"
+
+
 @pytest.mark.parametrize("mode,expected", [
     ("local", "local"), ("serve", "blocked"), ("auto", "local"),
 ])
