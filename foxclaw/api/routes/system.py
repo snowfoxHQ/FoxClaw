@@ -274,7 +274,11 @@ async def health_ready():
             comps["embedding"] = "ok"
     comps["mcp_server"] = "on" if getattr(o, "mcp_manager", None) is not None else "off"
     down = [k for k, v in comps.items() if v == "down"]
-    return {"status": "degraded" if down else "ok", "components": comps, "version": __version__}
+    # 保管链状态单列,不进 components/degraded:保管缺失只影响"以后保存凭证"
+    # (503),不影响服务运行——已存好的 key 照常可用。顶层 ok 语义未动。
+    from ...core import secrets as _secrets_mod
+    return {"status": "degraded" if down else "ok", "components": comps,
+            "credential_store": _secrets_mod.status(), "version": __version__}
 
 
 @app.get("/api/metrics")

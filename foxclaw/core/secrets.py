@@ -53,6 +53,34 @@ def available() -> bool:
     return _keyring() is not None or _file_vault_available()
 
 
+def status() -> dict:
+    """保管链自检:系统主动告诉用户凭证会存哪、缺什么,而不是靠读文档数变量。
+
+    与 store() 的取链顺序一致(keyring → 加密文件 Vault)。返回:
+    - backend: "keyring" | "file_vault" | "none"
+    - ok:      none 之外为 True(none = 保存凭证将被拒绝)
+    - hint:    backend 缺失时的行动指引,否则空串
+    """
+    if _keyring() is not None:
+        return {"backend": "keyring", "ok": True, "hint": ""}
+    if _file_vault_available():
+        return {"backend": "file_vault", "ok": True,
+                "hint": ""}
+    return {"backend": "none", "ok": False, "hint":
+            "无可用凭证保管路径:保存 API key/MCP headers 将被拒绝(503)。"
+            "桌面环境安装/启用 OS 凭据库,或 headless 注入 FOXCLAW_CRED_VAULT_KEY 后重启。"}
+
+
+def startup_banner() -> str:
+    """启动日志一行:凭证存哪/缺什么。让系统主动说,用户不用数配置变量。"""
+    st = status()
+    if st["backend"] == "keyring":
+        return "[Foxclaw API] ✓ 凭证保管链: OS 凭据库(key 安全存储,无需额外配置)"
+    if st["backend"] == "file_vault":
+        return "[Foxclaw API] ✓ 凭证保管链: 加密文件 Vault(主密钥已注入)"
+    return f"[Foxclaw API] ⚠ {st['hint']}"
+
+
 def _file_vault():
     from ..security import secret_file
 

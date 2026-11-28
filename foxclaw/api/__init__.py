@@ -108,6 +108,9 @@ async def lifespan(app: FastAPI):
     if not os.environ.get("FOXCLAW_API_KEY", "").strip():
         print("[Foxclaw API] ⚠ 未设置 FOXCLAW_API_KEY —— 当前无鉴权,"
               "仅本地回环安全;对外暴露前务必设置。")
+    # 保管链自检:让系统自己告诉用户凭证存哪/缺什么,用户不用数配置变量。
+    from ..core import secrets as _secrets_mod
+    print(_secrets_mod.startup_banner())
     os_inst = Foxclaw(
         data_dir=os.environ.get("FOXCLAW_DATA_DIR", "./foxclaw_data"),
         shadow_rounds=settings.get_int("FOXCLAW_SHADOW_ROUNDS"),

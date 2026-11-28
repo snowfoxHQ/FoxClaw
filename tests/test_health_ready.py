@@ -96,3 +96,17 @@ def test_embedding_degraded_keeps_hkc_and_toplevel(monkeypatch):
 def test_version_present(monkeypatch):
     from foxclaw import __version__
     assert _ready(monkeypatch, _stub_os())["version"] == __version__
+
+
+def test_credential_store_reported_but_never_degrades(monkeypatch):
+    """保管链状态单列:缺失只影响"以后保存凭证"(503),不影响服务运行 ——
+    不得进 components,也不得把顶层拖成 degraded(ok 语义冻结)。"""
+    j = _ready(monkeypatch, _stub_os())
+    cs = j.get("credential_store")
+    assert isinstance(cs, dict) and cs["backend"] in ("keyring", "file_vault", "none"), j
+    if cs["backend"] == "none":
+        assert cs["ok"] is False and cs["hint"], j
+    # 防回归钉子:即便保管链缺失,顶层语义也不受它影响
+    monkeypatch.setenv("FOXCLAW_CRED_VAULT_KEY", "")  # 不影响判定,仅隔离环境
+    j2 = _ready(monkeypatch, _stub_os(hmr=None))  # hmr down 仍触发 degraded
+    assert j2["status"] == "degraded" and "credential_store" not in j2["components"], j2

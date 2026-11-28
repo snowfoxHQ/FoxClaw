@@ -244,6 +244,26 @@ def test_obf_is_reversible(no_kr):
     assert base64.b64decode(secrets.obf("sk-secret")).decode() == "sk-secret"
 
 
+# ── 保管链自检(启动日志 + /health/ready 的数据源) ─────────────────────────
+
+
+def test_status_keyring_backend(fake_kr):
+    st = secrets.status()
+    assert st["backend"] == "keyring" and st["ok"] is True and st["hint"] == ""
+
+
+def test_status_file_vault_backend(file_vault):
+    st = secrets.status()
+    assert st["backend"] == "file_vault" and st["ok"] is True and st["hint"] == ""
+
+
+def test_status_none_gives_actionable_hint(no_kr):
+    st = secrets.status()
+    assert st["backend"] == "none" and st["ok"] is False
+    # 提示必须可执行:说清要注入什么变量,而不是让用户去读文档数配置项
+    assert "FOXCLAW_CRED_VAULT_KEY" in st["hint"]
+
+
 def test_backend_probe_is_cached(monkeypatch):
     import sys
     import types
