@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -708,6 +709,68 @@ class TestLlmAdminBrokerPath:
         assert out["ok"] is True and out["reply"] == "pong"
         assert seen["op"]["json"]["model"] == "gpt-test"
         assert seen["op"]["auth_scheme"] == "bearer"
+        assert seen["op"]["allow_local"] is False, "远端地址不得声明 allow_local"
+
+    def test_loopback_base_url_declares_allow_local(self, monkeypatch):
+        """产品拍板(2026-11-28):用户显式配置回环 base_url = 允许本地端点。
+
+        本地模型(ollama/LM Studio 类)的连通性测试经 Broker 仍需可用,op 自动
+        声明 allow_local;SSRF 防线对未声明场景照常拦截。
+        """
+        seen = {}
+
+        class FakeClient:
+            def mint_proof(self, **kw):
+                return "p"
+
+            def authorize(self, req):
+                return {"decision": "GRANTED", "grant": {"grant_id": "g"}}
+
+            def execute(self, gid, op):
+                seen["op"] = op
+                return {"decision": "OK", "status_code": 200,
+                        "body": json.dumps({"choices": [{"message": {"content": "pong"}}]})}
+
+        llm_admin = self._patch_rt(monkeypatch, client=FakeClient())
+        match = dict(self.MATCH, base_url="http://127.0.0.1:11434/v1")
+        out = llm_admin._broker_test_custom(match, "gpt-test")
+        assert out["ok"] is True
+        assert seen["op"]["allow_local"] is True
+
+    def test_loopback_base_helper(self):
+        from foxclaw.api.routes import llm_admin
+
+        assert llm_admin._loopback_base("http://127.0.0.1:11434/v1")
+        assert llm_admin._loopback_base("http://localhost:8080")
+        assert llm_admin._loopback_base("http://[::1]:9000")
+        assert llm_admin._loopback_base("http://api.localhost")
+        assert not llm_admin._loopback_base("https://api.example.com/v1")
+        assert not llm_admin._loopback_base("")
+        assert not llm_admin._loopback_base("http://10.0.0.5:8000")  # 内网非回环不放行
+
+    def test_loopback_e2e_with_real_broker(self, test_dir, monkeypatch):
+        """真实 Broker 进程 + 回环假上游:连通性测试现在应该通(修复验证)。"""
+        from foxclaw.api.routes import llm_admin
+        from foxclaw.security import broker_runtime
+
+        up = _Upstream()
+        port = up.start()
+        monkeypatch.setenv("FOXCLAW_CREDENTIAL_BROKER", "1")
+        monkeypatch.setenv("FOXCLAW_DATA_DIR", str(test_dir))
+        monkeypatch.setenv("FOXCLAW_CRED_VAULT", "memory")
+        broker_runtime._client = None
+        try:
+            client = broker_runtime.get_broker_client()
+            client.vault_store("llm:m1", "llm_api_key", SECRET)
+            match = {"name": "m1", "base_url": f"http://127.0.0.1:{port}/v1", "model": "m"}
+            out = llm_admin._broker_test_custom(match, "m")
+            assert out["ok"] is True, f"回环连通性测试应放行: {out.get('error')}"
+            assert up.seen["auth"] == f"Bearer {SECRET}"
+        finally:
+            up.stop()
+            if broker_runtime._client is not None:
+                broker_runtime._client.close()
+            broker_runtime._client = None
 
     def test_save_key_mirrors_into_broker_vault(self, monkeypatch, fake_kr):
         from foxclaw.api.routes import llm_admin
@@ -770,6 +833,87 @@ class TestHttpJsonBody:
         out = b.execute(gid, _op(method="POST", json={"model": "m", "max_tokens": 5}))
         assert out["decision"] == "OK"
         assert captured["body"] == {"model": "m", "max_tokens": 5}
+
+
+# ── 探活重生(G2-3 验证发现 2):Broker 进程死亡 → get_broker_client 重生 ──
+
+
+class TestBrokerRespawn:
+    class _FakeProc:
+        def __init__(self, alive):
+            self._alive = alive
+
+        def poll(self):
+            return None if self._alive else 1
+
+    def _fake_cls(self, registered):
+        outer = self
+
+        class FakeCls:
+            instances = []
+
+            def __init__(self, data_dir, vault_backend=None):
+                self._proc = outer._FakeProc(alive=False)  # 每个实例都立即"死亡"
+                self.session_token = "sess"
+                self.closed = False
+                self.chat_proxy_info = lambda: {"port": 12345}
+                self.register_chat_upstream = \
+                    lambda ref, base: registered.append((ref, base))
+                self.close = lambda: setattr(self, "closed", True)
+                FakeCls.instances.append(self)
+
+        return FakeCls
+
+    def test_dead_broker_respawns_and_replays_upstreams(self, test_dir, monkeypatch):
+        from foxclaw.security import broker_runtime
+
+        monkeypatch.setenv("FOXCLAW_CREDENTIAL_BROKER", "1")
+        monkeypatch.setenv("FOXCLAW_DATA_DIR", str(test_dir))
+        (Path(test_dir) / "custom_models.json").write_text(json.dumps([
+            {"name": "m1", "base_url": "http://127.0.0.1:11434/v1"},
+            {"name": "bad", "base_url": ""},  # 空 base_url 不登记
+        ]), encoding="utf-8")
+        registered: list = []
+        monkeypatch.setattr("foxclaw.security.broker_client.CredentialBrokerClient",
+                            self._fake_cls(registered))
+        broker_runtime._client = None
+        try:
+            c1 = broker_runtime.get_broker_client()
+            assert c1 is not None
+            assert registered == [("llm:m1", "http://127.0.0.1:11434/v1")]
+            c2 = broker_runtime.get_broker_client()  # 实例已"死"→ 探活重生
+            assert c2 is not c1 and c1.closed
+            assert registered == [("llm:m1", "http://127.0.0.1:11434/v1")] * 2, \
+                "重生后必须重放 upstream 登记"
+        finally:
+            if broker_runtime._client is not None:
+                broker_runtime._client.close()
+            broker_runtime._client = None
+
+    def test_real_broker_respawn_ipc(self, test_dir, monkeypatch):
+        """真实 Broker 子进程:kill 后 get_broker_client 自动重生且 IPC 可用。"""
+        from foxclaw.security import broker_runtime
+
+        monkeypatch.setenv("FOXCLAW_CREDENTIAL_BROKER", "1")
+        monkeypatch.setenv("FOXCLAW_DATA_DIR", str(test_dir))
+        monkeypatch.setenv("FOXCLAW_CRED_VAULT", "memory")
+        broker_runtime._client = None
+        try:
+            c1 = broker_runtime.get_broker_client()
+            assert c1._proc.poll() is None
+            c1._proc.kill()
+            for _ in range(50):
+                if c1._proc.poll() is not None:
+                    break
+                time.sleep(0.02)
+            assert c1._proc.poll() is not None
+            c2 = broker_runtime.get_broker_client()
+            assert c2 is not c1 and c2._proc.poll() is None, "重生后进程必须存活"
+            assert int(c2.chat_proxy_info()["port"]) > 0, "重生后 IPC 正常"
+        finally:
+            if broker_runtime._client is not None:
+                broker_runtime._client.close()
+            broker_runtime._client = None
 
 
 # ── G2-3:聊天凭证代理(基准 §6.1 模式 A) ────────────────────────────────

@@ -114,6 +114,22 @@ def _broker_delete_ref(name: str) -> None:
         print(f"[llm_admin] ⚠ Broker Vault 引用删除失败: {e}")
 
 
+def _loopback_base(base_url: str) -> bool:
+    """用户在管理面显式配置的 base_url 是否指向本机。
+
+    产品拍板(2026-11-28):base_url 由用户在管理界面显式填写 —— 配置了 loopback
+    地址即视为用户明确决定允许本地端点(本地 ollama/LM Studio 类),连通性测试
+    的 execute op 自动声明 allow_local。非回环地址不受影响,SSRF 防线照常拦截。
+    """
+    from urllib.parse import urlparse
+
+    try:
+        host = (urlparse((base_url or "").strip()).hostname or "").lower()
+    except ValueError:
+        return False
+    return host in {"localhost", "127.0.0.1", "::1"} or host.endswith(".localhost")
+
+
 def _broker_test_custom(match: dict, model: str):
     """【G2·第一条生产路径】Broker 启用时,连通性测试经 CredentialBroker 受控执行:
     key 不进主进程,由 Broker 进程注入 Authorization(基准 §6.1 模式 A)。
@@ -153,6 +169,8 @@ def _broker_test_custom(match: dict, model: str):
         "kind": "http", "task_id": "llm-admin-test", "principal_id": "admin",
         "method": "POST", "resource": resource, "auth_scheme": "bearer",
         "timeout": 15.0, "headers": {"Content-Type": "application/json"},
+        # 用户显式配置的回环 base_url(本地模型)→ 管理面声明 allow_local
+        "allow_local": _loopback_base(base_url),
         "json": {"model": model, "messages": [{"role": "user", "content": "hi"}],
                  "max_tokens": 5}})
     dt = int((time.time() - t0) * 1000)

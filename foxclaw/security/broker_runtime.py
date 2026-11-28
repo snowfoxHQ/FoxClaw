@@ -24,17 +24,68 @@ _client = None
 _hook_installed = False
 
 
+def _alive(client) -> bool:
+    """探活:进程在 + IPC 往返正常(顺带惰性启动代理,注册制入口)。"""
+    proc = getattr(client, "_proc", None)
+    if proc is None or proc.poll() is not None:
+        return False
+    try:
+        client.chat_proxy_info()
+        return True
+    except Exception:
+        return False
+
+
+def _resync_upstreams(client) -> None:
+    """Broker 重生后回放 upstream 登记(登记只存于 Broker 进程内存;
+    ref→key 在 Vault(keyring)持久,重启天然保留,无需回放)。
+
+    本函数运行在治理宿主侧(与 llm_admin 同信任级),不是 Agent 可达面。
+    """
+    import json
+
+    try:
+        data_dir = os.environ.get("FOXCLAW_DATA_DIR", "./foxclaw_data")
+        path = os.path.join(data_dir, "custom_models.json")
+        if not os.path.exists(path):
+            return
+        with open(path, encoding="utf-8") as f:
+            models = json.load(f)
+        n = 0
+        for m in (models if isinstance(models, list) else []):
+            name = str(m.get("name") or "")
+            base = str(m.get("base_url") or "").strip()
+            if name and base:
+                client.register_chat_upstream(f"llm:{name}", base)
+                n += 1
+        if n:
+            print(f"[CredBroker] 重生后重放 upstream 登记 ×{n}",
+                  file=sys.stderr, flush=True)
+    except Exception as e:
+        print(f"[CredBroker] ⚠ upstream 登记重放失败(聊天代理需在管理面"
+              f"重新保存后生效): {e}", file=sys.stderr, flush=True)
+
+
 def get_broker_client():
-    """返回(惰性启动的)Broker 进程客户端。未启用 → BrokerUnavailable。"""
+    """返回(惰性启动/探活重生的)Broker 进程客户端。未启用 → BrokerUnavailable。"""
     global _client, _hook_installed
     if not broker_enabled():
         raise BrokerUnavailable("FOXCLAW_CREDENTIAL_BROKER 未启用")
+    if _client is not None and not _alive(_client):
+        print("[CredBroker] ⚠ Broker 进程已死亡,探活重生",
+              file=sys.stderr, flush=True)
+        try:
+            _client.close()
+        except Exception:
+            pass
+        _client = None
     if _client is None:
         from .broker_client import CredentialBrokerClient
 
         data_dir = os.environ.get("FOXCLAW_DATA_DIR", "./foxclaw_data")
         _client = CredentialBrokerClient(data_dir=data_dir)
         _install_task_hook()
+        _resync_upstreams(_client)
     return _client
 
 
