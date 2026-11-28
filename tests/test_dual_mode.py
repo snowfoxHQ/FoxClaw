@@ -249,6 +249,51 @@ def test_executor_mode_unknown_keeps_invariant():
     assert executor.route(_cred_skill(execution_backend="serve")).backend == "blocked"
 
 
+# ── G4/T12:Auto 切换不扩大凭证权限(D03 验收锚点) ────────────────────────────
+
+
+def test_auto_degraded_local_still_requires_confirm():
+    """D03:Auto 降级本地不绕过 PolicyGate——ask 决策在降级路径仍是 ask。"""
+    executor, _ = _executor("auto", health="unreachable")
+    calls = []
+    adapter, skill, _ = _adapter(
+        executor, decision="ask",
+        handler=lambda **_kw: calls.append(1) or {"sent": True})
+    res = adapter.invoke(skill, {"recipient": "a", "body": "hi"})
+    assert res.status == "needs_confirmation"
+    assert calls == [], "降级不得跳过 PolicyGate 的 ask 决策直接执行"
+
+
+def test_auto_degraded_requires_audit_refuses_local():
+    executor, _ = _executor("auto", health="unreachable")
+    skill = SkillSpec(id="x", name="", description="", side_effect="write",
+                      requires_audit=True)
+    d = executor.route(skill)
+    assert d.backend == "blocked" and "fail-closed" in d.message
+
+
+def test_auto_credential_skill_governed_on_both_sides_of_flap():
+    """T12 核心:Auto 在健康/降级两态间切换,凭证技能权限面不变。
+
+    健康 → serve(认领通道,凭证经 Broker 注入);降级 → 固定 local(Broker 通道)。
+    两路都不是"无治理的直发",切换本身不产生新的凭证能力。
+    """
+    ok = _executor("auto", client=FakeDelegatedServe())[0]
+    assert ok.route(_cred_skill()).backend == "serve"
+    down = _executor("auto", health="unreachable")[0]
+    d_down = down.route(_cred_skill())
+    assert d_down.backend == "local" and "Broker" in d_down.message
+
+
+def test_degraded_local_execution_warns_transparently():
+    """切换透明性:降级产生的本地执行必须携带降级告警,不伪装成正常结果。"""
+    executor, _ = _executor("auto", health="degraded")
+    adapter, skill, _ = _adapter(executor)
+    res = adapter.invoke(skill, {"recipient": "a", "body": "hi"})
+    assert res.execution_backend == "local"
+    assert res.output.get("execution_warning"), "降级执行必须透明携带告警"
+
+
 @pytest.mark.parametrize("mode,expected", [
     ("local", "local"), ("serve", "blocked"), ("auto", "local"),
 ])

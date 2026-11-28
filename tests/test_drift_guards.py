@@ -134,6 +134,63 @@ def test_no_enterprise_namespace_imports():
         + ", ".join(offenders))
 
 
+# ── G4 边界门禁(Browser/Desktop Worker 面不触碰凭证面;T12/D03 配套) ────────
+
+# 凭证面模块:Browser/Desktop Worker 面出现任一 import 即为违例(G4 工作项 3/4)。
+# 凭证读取集中在 skill/broker/sentinel 路径;Worker 面只有动作语义,没有凭证语义。
+_CREDENTIAL_FACE_MODULES = ("foxclaw.core.secrets", "foxclaw.security")
+
+
+def _resolved_module(node) -> list[str]:
+    """把 import 解析成 foxclaw 根绝对模块名(相对导入按 foxclaw.<plane> 下解析)。"""
+    out: list[str] = []
+    if isinstance(node, ast.Import):
+        out.extend(a.name for a in node.names)
+    elif isinstance(node, ast.ImportFrom) and node.module:
+        full = f"foxclaw.{node.module}" if node.level else node.module
+        out.append(full)
+    return out
+
+
+def test_worker_planes_never_import_credential_face():
+    """G4 工作项 3/4:browser/desktop Worker 面不得 import 凭证面。
+
+    凭证语义(密钥加载/Vault/Broker)只存在于 skill/sentinel/broker 路径;
+    Worker 面引入凭证语义 = 凭证泄漏面扩大,必须先过评审并同步宪章。
+    """
+    offenders: list[str] = []
+    for plane in ("browser", "desktop"):
+        for py in (_pkg_root() / plane).rglob("*.py"):
+            try:
+                tree = ast.parse(py.read_text(encoding="utf-8"))
+            except SyntaxError:
+                continue
+            for node in ast.walk(tree):
+                for mod in _resolved_module(node):
+                    if mod in _CREDENTIAL_FACE_MODULES or mod.startswith(
+                            tuple(f"{m}." for m in _CREDENTIAL_FACE_MODULES)):
+                        offenders.append(
+                            f"{py.relative_to(_PROJECT_ROOT)}: {mod}")
+    assert not offenders, "Worker 面出现凭证面 import(G4 边界): " + ", ".join(offenders)
+
+
+def test_browser_driver_never_attaches_persistent_profile():
+    """G4 工作项 1/2 + 验收「Agent 无法导出浏览器 Cookie」的结构性依据。
+
+    Browser 只用 chromium.launch 临时实例:无 user_data_dir(不指向用户 profile)、
+    无 CDP 直连、无 storage_state 导出。出现任一字符串 = 引入持久会话/导出面。
+    """
+    banned = ("user_data_dir", "connect_over_cdp", "--remote-debugging-port",
+              "storage_state")
+    hits: list[str] = []
+    for py in (_pkg_root() / "browser").rglob("*.py"):
+        src = py.read_text(encoding="utf-8")
+        for token in banned:
+            if token in src:
+                hits.append(f"{py.relative_to(_PROJECT_ROOT)}: {token}")
+    assert not hits, "浏览器面出现持久会话/导出能力(G4 边界): " + ", ".join(hits)
+
+
 if __name__ == "__main__":
     import sys
 
