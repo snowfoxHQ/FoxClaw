@@ -4,6 +4,9 @@
 用 fake 替换 `secrets._keyring`。
 """
 
+import json
+from pathlib import Path
+
 import pytest
 
 from foxclaw.core import secrets
@@ -97,6 +100,102 @@ def test_save_key_falls_back_to_ciphertext(no_kr):
     fields = _save_key("m1", "sk-abc")
     assert fields["api_key_kr"] is False
     assert secrets.deobf(fields["api_key_obf"]) == "sk-abc"
+
+
+def test_save_key_fails_closed_by_default(no_kr, monkeypatch):
+    """无凭据库且未显式 opt-in → 拒绝保存,不产生可还原密文(凭证隔离基准 §3.2)。"""
+    from fastapi import HTTPException
+
+    from foxclaw.api.routes.llm_admin import _save_key
+
+    monkeypatch.delenv("FOXCLAW_ALLOW_OBF_SECRETS", raising=False)
+    with pytest.raises(HTTPException):
+        _save_key("m1", "sk-abc")
+
+
+def test_save_key_obf_fallback_requires_explicit_opt_in(no_kr, monkeypatch):
+    """opt-in 开关是旧回退的唯一入口;开关关闭时即使无凭据库也不写密文。"""
+    monkeypatch.setenv("FOXCLAW_ALLOW_OBF_SECRETS", "1")
+    from foxclaw.api.routes.llm_admin import _save_key
+
+    fields = _save_key("m1", "sk-abc")
+    assert fields["api_key_kr"] is False
+    assert secrets.deobf(fields["api_key_obf"]) == "sk-abc"
+
+
+# ── McpStore:headers 凭证保管(凭证隔离基准 L-3) ─────────────────────────
+
+
+class TestMcpStoreHeaderStash:
+    """回退路径(无守门人)下,headers 凭证优先进 keyring,JSON 不持有可还原凭证。"""
+
+    SERVER = {"id": "srv1", "name": "demo", "url": "http://x/sse",
+              "headers": {"Authorization": "Bearer tok"}}
+
+    def _store(self, data_dir):
+        from foxclaw.skills.mcp_store import McpStore
+
+        return McpStore(data_dir)
+
+    def _json(self, data_dir):
+        return json.loads((Path(data_dir) / "mcp_servers.json").read_text(encoding="utf-8"))
+
+    def test_headers_stash_into_keyring_and_load_restores(self, fake_kr, test_dir):
+        store = self._store(test_dir)
+        store.save([dict(self.SERVER)])
+
+        entry = self._json(test_dir)["servers"][0]
+        assert "headers" not in entry, "keyring 接管后 JSON 不得再含 headers"
+        assert entry["headers_kr"] is True
+        assert fake_kr.store[(secrets.SERVICE, "mcp:srv1")] == \
+            json.dumps({"Authorization": "Bearer tok"})
+
+        back = store.load()
+        assert back[0]["headers"] == {"Authorization": "Bearer tok"}
+        assert "headers_kr" not in back[0]
+
+    def test_no_keyring_default_drops_headers(self, no_kr, monkeypatch, test_dir):
+        monkeypatch.delenv("FOXCLAW_ALLOW_OBF_SECRETS", raising=False)
+        store = self._store(test_dir)
+        store.save([dict(self.SERVER)])
+
+        entry = self._json(test_dir)["servers"][0]
+        assert "headers" not in entry, "未 opt-in 时不得明文落盘"
+        assert entry["headers_kr"] is False
+        assert store.load()[0].get("headers") is None
+
+    def test_no_keyring_optin_keeps_legacy_plaintext(self, no_kr, monkeypatch, test_dir):
+        monkeypatch.setenv("FOXCLAW_ALLOW_OBF_SECRETS", "1")
+        store = self._store(test_dir)
+        store.save([dict(self.SERVER)])
+
+        entry = self._json(test_dir)["servers"][0]
+        assert entry["headers"] == {"Authorization": "Bearer tok"}
+
+    def test_removal_cleans_stale_keyring_entries(self, fake_kr, test_dir):
+        store = self._store(test_dir)
+        srv2 = dict(self.SERVER, id="srv2")
+        store.save([dict(self.SERVER), srv2])
+        assert (secrets.SERVICE, "mcp:srv2") in fake_kr.store
+
+        store.save([dict(self.SERVER)])
+        assert (secrets.SERVICE, "mcp:srv2") not in fake_kr.store, \
+            "server 移除后 keyring 条目成为孤儿凭证,必须清掉"
+
+    def test_guardian_style_servers_without_headers_untouched(self, fake_kr, test_dir):
+        """守门人模式落盘的元数据(无 headers)不应产生任何 keyring 条目。"""
+        store = self._store(test_dir)
+        store.save([{"id": "srv1", "name": "demo", "url": "http://x/sse"}])
+        assert self._json(test_dir)["servers"][0].get("headers_kr") is None
+        assert not any(k[0] == secrets.SERVICE for k in fake_kr.store)
+
+    def test_legacy_plaintext_entry_still_readable(self, no_kr, test_dir):
+        """旧格式(明文 headers、无标记)照常读取,下次 save 才迁移。"""
+        store = self._store(test_dir)
+        legacy = {"servers": [dict(self.SERVER)]}
+        (Path(test_dir) / "mcp_servers.json").write_text(
+            json.dumps(legacy, ensure_ascii=False), encoding="utf-8")
+        assert store.load()[0]["headers"] == {"Authorization": "Bearer tok"}
 
 
 def test_save_key_empty_input_clears_both(no_kr):

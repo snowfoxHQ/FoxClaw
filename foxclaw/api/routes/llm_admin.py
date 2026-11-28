@@ -54,16 +54,26 @@ _PROVIDER_KEY_ENV = {
 def _save_key(name: str, key: str) -> dict:
     """把 key 存到最安全的地方,返回该写进 custom_models.json 的字段。
 
-    有 OS 凭据库 → 只留 `api_key_kr: True` 标记,JSON 里不再有任何可还原的密文;
-    没有 → 保持 base64(导入/删除/无桌面 Linux 等场景)。两个键总是成对写,
-    免得「旧密文 + 新标记」并存导致 has_key 与读取路径对不上。
+    有 OS 凭据库 → 只留 `api_key_kr: True` 标记,JSON 里不再有任何可还原的密文。
+    没有 → **默认拒绝保存**(凭证隔离基准 §3.2:base64 只是可还原混淆,不算加密),
+    由调用方给用户明确报错;无凭据库的 headless 环境可显式设置
+    `FOXCLAW_ALLOW_OBF_SECRETS=1` 恢复旧回退行为。读取侧始终兼容旧的
+    `api_key_obf` 记录。两个键总是成对写,免得「旧密文 + 新标记」并存导致
+    has_key 与读取路径对不上。
     """
     key = (key or "").strip()
     if not key:
         return {"api_key_kr": False, "api_key_obf": ""}
     if _secrets.store(name, key):
         return {"api_key_kr": True, "api_key_obf": ""}
-    return {"api_key_kr": False, "api_key_obf": _secrets.obf(key)}
+    if os.environ.get("FOXCLAW_ALLOW_OBF_SECRETS", "") == "1":
+        return {"api_key_kr": False, "api_key_obf": _secrets.obf(key)}
+    raise HTTPException(
+        503,
+        "OS 凭据库不可用,拒绝把 API key 以可还原形式写入配置文件"
+        "(凭证隔离基准 §3.2)。如确在无凭据库的 headless 环境使用,"
+        "显式设置 FOXCLAW_ALLOW_OBF_SECRETS=1 后重试。",
+    )
 
 
 def _has_key(m: dict) -> bool:

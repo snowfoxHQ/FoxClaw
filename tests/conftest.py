@@ -42,6 +42,12 @@ for _k in ("DEEPSEEK_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY",
 
 os.environ.setdefault("FOXCLAW_DATA_DIR", tempfile.mkdtemp(prefix="foxclaw_test_"))
 
+# 凭证隔离(基准 §3.2):save_key / McpStore 默认 fail-closed(无凭据库拒存)。
+# CI/回归环境多为无 OS 凭据库的 headless Linux,这里统一显式放开旧回退,
+# 让存量用例(走 _add / McpStore 落盘)保持原语义;fail-closed 行为由
+# test_secrets 的专用用例(delenv 后断言)单独钉住。
+os.environ.setdefault("FOXCLAW_ALLOW_OBF_SECRETS", "1")
+
 
 @pytest.fixture
 def test_dir(tmp_path) -> str:
