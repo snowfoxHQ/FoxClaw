@@ -16,11 +16,11 @@ from .broker import (
     BACKENDS,
     CredentialBroker,
     CredentialDenied,
-    CredentialGrant,
     CredentialRequest,
     mint_authorization_proof,
 )
 from .broker_client import BrokerUnavailable, CredentialBrokerClient
+from .grant import CredentialGrant
 from .grant_store import FileGrantStore
 from .vault import CredentialVault, VaultUnavailable
 

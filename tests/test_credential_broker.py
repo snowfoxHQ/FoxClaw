@@ -193,7 +193,8 @@ def _authorized_grant(test_dir, resource="https://api.example.com/v1/x"):
 
 def _op(**kw) -> dict:
     base = dict(kind="http", task_id="t1", principal_id="p1", method="GET",
-                resource="https://api.example.com/v1/x", auth_scheme="bearer")
+                resource="https://api.example.com/v1/x", auth_scheme="bearer",
+                allow_local=False)
     base.update(kw)
     return base
 
@@ -310,11 +311,11 @@ class TestBrokerIPC:
             d = client.authorize(_req(resource=url, authorization_proof=proof))
             assert d["decision"] == "GRANTED"
             gid = d["grant"]["grant_id"]
-            out = client.execute(gid, _op(resource=url))
+            out = client.execute(gid, _op(resource=url, allow_local=True))
             assert out["decision"] == "OK"
             assert SECRET not in out["body"], "跨进程受控使用同样不得回传凭证"
             client.revoke_task("t1")
-            assert client.execute(gid, _op(resource=url))["decision"] == "DENY"
+            assert client.execute(gid, _op(resource=url, allow_local=True))["decision"] == "DENY"
             audit = CredentialAuditLog(Path(test_dir) / "credential_audit.jsonl")
             ok, reason = audit.verify()
             assert ok, reason
@@ -354,6 +355,160 @@ class TestBrokerIPC:
         monkeypatch.setenv("FOXCLAW_CRED_AUDIT", str(Path(test_dir) / "audit.jsonl"))
         with pytest.raises(RuntimeError):
             build_broker()
+
+
+# ── G2-1:证明绑定 PolicyGate 裁决(decision_id) ──────────────────────────
+
+
+class TestDecisionIdBinding:
+    def test_match_grants_and_mismatch_denies(self, test_dir):
+        b = _broker(_audit(test_dir))
+        proof = _proof(decision_id="d-1")
+        ok = b.authorize(_req(authorization_proof=proof, decision_id="d-1"))
+        assert ok["decision"] == "GRANTED"
+        bad = b.authorize(_req(authorization_proof=proof, decision_id="d-2"))
+        assert bad["decision"] == "DENY" and "decision_id" in bad["reason"], \
+            "篡改裁决号必须导致签名不匹配(G2-1:证明与裁决可审计关联)"
+
+    def test_empty_decision_id_still_binds(self, test_dir):
+        # 未关联裁决的旧式证明(空串)与请求(空串)一致 → 正常授权
+        b = _broker(_audit(test_dir))
+        assert b.authorize(_req())["decision"] == "GRANTED"
+
+
+class TestBrokerSsrf:
+    def test_loopback_blocked_without_allow_local(self, test_dir):
+        url = "http://127.0.0.1:9/x"
+        b = _broker(_audit(test_dir), transport=_echo_transport())
+        d = b.authorize(_req(resource=url, authorization_proof=_proof(resource=url)))
+        assert d["decision"] == "GRANTED"
+        out = b.execute(d["grant"]["grant_id"], _op(resource=url))
+        assert out["decision"] == "DENY" and "安全策略" in out["reason"], \
+            "SSRF 防线在 Broker 服务端强制,不信任调用方声明"
+
+    def test_loopback_allowed_when_explicit(self, test_dir):
+        url = "http://127.0.0.1:9/x"
+        b = _broker(_audit(test_dir), transport=_echo_transport())
+        d = b.authorize(_req(resource=url, authorization_proof=_proof(resource=url)))
+        op = _op(resource=url, allow_local=True)
+        out = b.execute(d["grant"]["grant_id"], op)
+        assert out["decision"] == "OK", "显式 allow_local 时 SSRF 放行,请求照常受控执行"
+
+
+# ── G2-1:SkillAdapter 经 Broker 受控执行 web_api(G2-1 生产路径) ─────────
+
+
+class TestSkillAdapterBrokerPath:
+    def _skill(self):
+        from foxclaw.skills import SkillSpec
+
+        return SkillSpec(id="w1", name="w", description="", kind="web_api",
+                         endpoint="https://api.example.com/v1/x", secret_ref="ref1",
+                         http_method="GET", auth_scheme="bearer", param_location="auto",
+                         side_effect="write", external=True)
+
+    def _adapter(self):
+        from foxclaw.skills import SkillAdapter, SkillRegistry
+
+        return SkillAdapter(SkillRegistry())
+
+    def _patch_rt(self, monkeypatch, client=None, enabled=True, spawn_error=None):
+        from foxclaw.security import broker_runtime
+
+        monkeypatch.setattr(broker_runtime, "broker_enabled", lambda: enabled)
+        if spawn_error is not None:
+            monkeypatch.setattr(broker_runtime, "get_broker_client",
+                                lambda: (_ for _ in ()).throw(spawn_error))
+        else:
+            monkeypatch.setattr(broker_runtime, "get_broker_client", lambda: client)
+        return broker_runtime
+
+    def test_disabled_returns_none(self, monkeypatch):
+        adapter = self._adapter()
+        self._patch_rt(monkeypatch, enabled=False)
+        assert adapter._invoke_web_via_broker(self._skill(), {}, "d-1") is None
+
+    def test_missing_task_identity_blocked(self, monkeypatch):
+        from foxclaw.skills import reset_loop_session, set_loop_session
+
+        token = set_loop_session(None)  # 强制无会话上下文
+        try:
+            adapter = self._adapter()
+            self._patch_rt(monkeypatch, client=object())
+            res = adapter._invoke_web_via_broker(self._skill(), {}, "d-1")
+            assert res is not None and res.success is False
+            assert "缺少任务身份" in res.message, "Grant 必须绑定任务身份(基准 §5.1)"
+        finally:
+            reset_loop_session(token)  # contextvar 必须复位,防跨用例污染
+
+    def test_happy_path_binds_decision_and_task(self, monkeypatch):
+        import json as _json
+
+        from foxclaw.skills import reset_loop_session, set_loop_session
+
+        seen = {}
+
+        class FakeClient:
+            def mint_proof(self, **kw):
+                seen["proof"] = kw
+                return "p"
+
+            def authorize(self, req):
+                seen["req"] = req
+                return {"decision": "GRANTED", "grant": {"grant_id": "g1"}}
+
+            def execute(self, gid, op):
+                seen["op"] = op
+                return {"decision": "OK", "status_code": 200,
+                        "body": _json.dumps({"ok": 1})}
+
+        token = set_loop_session("sess-42")
+        try:
+            adapter = self._adapter()
+            self._patch_rt(monkeypatch, client=FakeClient())
+            res = adapter._invoke_web_via_broker(self._skill(), {"q": "1"}, "d-77")
+            assert res is not None and res.success is True
+            assert res.output["status_code"] == 200
+            assert seen["proof"]["decision_id"] == "d-77", "证明必须绑定裁决号(G2-1)"
+            assert seen["proof"]["task_id"] == "sess-42"
+            assert seen["req"]["decision_id"] == "d-77"
+            assert seen["op"]["task_id"] == "sess-42"
+            assert seen["op"]["resource"] == "https://api.example.com/v1/x"
+            assert seen["op"]["params"] == {"q": "1"}, "GET → query 参数"
+        finally:
+            reset_loop_session(token)
+
+    def test_broker_down_fails_closed(self, monkeypatch):
+        from foxclaw.skills import reset_loop_session, set_loop_session
+
+        token = set_loop_session("sess-1")
+        try:
+            adapter = self._adapter()
+            self._patch_rt(monkeypatch, spawn_error=BrokerUnavailable("进程退出"))
+            res = adapter._invoke_web_via_broker(self._skill(), {}, "")
+            assert res is not None and res.success is False and "fail-closed" in res.message
+        finally:
+            reset_loop_session(token)
+
+    def test_authorize_denied_blocked(self, monkeypatch):
+        from foxclaw.skills import reset_loop_session, set_loop_session
+
+        class FakeClient:
+            def mint_proof(self, **kw):
+                return "p"
+
+            def authorize(self, req):
+                return {"decision": "DENY", "reason": "凭证引用不存在"}
+
+        token = set_loop_session("sess-1")
+        try:
+            adapter = self._adapter()
+            self._patch_rt(monkeypatch, client=FakeClient())
+            res = adapter._invoke_web_via_broker(self._skill(), {}, "")
+            assert res is not None and res.success is False
+            assert "Broker 授权拒绝" in res.message, "拒绝不得回退到无凭证旧路径"
+        finally:
+            reset_loop_session(token)
 
 
 # ── G2:Grant 持久化与重启语义(G2-4) ─────────────────────────────────────

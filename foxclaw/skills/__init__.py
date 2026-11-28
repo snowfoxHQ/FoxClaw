@@ -9,6 +9,7 @@ Foxclaw Skill 接入层 — 助手的"万能工具箱",同时是对外生态兼�
 """
 
 import contextvars
+import json
 import threading
 from dataclasses import dataclass, field, asdict
 from typing import TYPE_CHECKING, Any, Callable, Literal, Optional
@@ -299,6 +300,8 @@ class SkillAdapter:
                                 confirmed=confirmed, mode=mode,
                                 taint_level=taint_level, taint_threshold=taint_threshold,
                                 pre_approved=pre_approved)
+        # G2-1:裁决号贯穿到受控凭证使用 —— Broker 授权证明绑定 PolicyGate 裁决。
+        _decision_id = str(getattr(verdict, "decision_id", "") or "") if verdict is not None else ""
         if decision.decision == "deny":
             return SkillResult(skill.id, False, status="blocked",
                 message=f"权限拒绝(阶段{decision.stage}): {decision.reason}",
@@ -361,7 +364,7 @@ class SkillAdapter:
                         execution_backend="blocked", contract_id=submitted.contract_id,
                         idempotency_key=submitted.idempotency_key)
             else:
-                res = self._dispatch(skill, args, _downgrade)
+                res = self._dispatch(skill, args, _downgrade, decision_id=_decision_id)
                 if _is_write:
                     res.execution_backend = "local"
                     if _route is not None and _route.degraded:
@@ -396,8 +399,9 @@ class SkillAdapter:
                                message=f"调用失败: {e}",
                                execution_backend="blocked" if _is_write else "")
 
-    def _dispatch(self, skill: SkillSpec, args: dict, downgrade: bool) -> SkillResult:
-        """按 kind 实际分派调用。"""
+    def _dispatch(self, skill: SkillSpec, args: dict, downgrade: bool,
+                  decision_id: str = "") -> SkillResult:
+        """按 kind 实际分派调用。decision_id(G2-1)供受控凭证路径绑定裁决。"""
         if skill.kind == "local" and skill.handler:
             out = skill.handler(**args)
             return SkillResult(skill.id, True, output=out if isinstance(out, dict)
@@ -414,6 +418,10 @@ class SkillAdapter:
         elif skill.kind == "web_api":
             if skill.secret_ref and self.sentinel is not None:
                 return self._invoke_web_via_sentinel(skill, args)
+            if skill.secret_ref:
+                broker_res = self._invoke_web_via_broker(skill, args, decision_id)
+                if broker_res is not None:
+                    return broker_res
             return self._invoke_web(skill, args)
         else:
             return SkillResult(skill.id, False, status="blocked",
@@ -516,6 +524,84 @@ class SkillAdapter:
         except Exception:
             return SkillResult(skill.id, False, status="blocked",
                                message=f"守门人代执行返回异常: {d}")
+
+    def _invoke_web_via_broker(self, skill: SkillSpec, args: dict,
+                               decision_id: str = "") -> "SkillResult | None":
+        """【G2-1·第二条生产路径】web_api + secret_ref 且无守门人时,经 CredentialBroker
+        受控执行:授权证明绑定 PolicyGate 裁决(decision_id)与任务身份,key 不进主进程。
+
+        fail-closed:Broker 不可达/拒绝 → blocked(基准 §5.2),绝不回退到进程内直发。
+        返回 None = Broker 未启用(FOXCLAW_CREDENTIAL_BROKER≠1),由旧路径接管
+        (旧路径本就不携带凭证,ref 仅存于守门人/Broker vault,无明文暴露)。
+        任务身份:活动 TaskContext(_active_tc)优先,回退循环会话 _loop_session;
+        两者皆缺 → blocked(Grant 必须绑定任务,基准 §5.1)。
+        """
+        from ..security import broker_runtime
+
+        if not broker_runtime.broker_enabled():
+            return None
+        task_id = ""
+        try:
+            from ..agents.mixins._context import _active_tc
+
+            tc = _active_tc.get()
+            if tc is not None:
+                task_id = str(getattr(tc, "task_id", "") or "")
+        except Exception:
+            pass
+        if not task_id:
+            task_id = str(_loop_session.get() or "")
+        if not task_id:
+            return SkillResult(skill.id, False, status="blocked",
+                               message="缺少任务身份,拒绝受控凭证使用(fail-closed)")
+        principal_id = "agent"
+        try:
+            client = broker_runtime.get_broker_client()
+        except Exception as e:
+            return SkillResult(skill.id, False, status="blocked",
+                               message=f"Broker 不可达(fail-closed): {e}")
+        try:
+            proof = client.mint_proof(task_id=task_id, principal_id=principal_id,
+                                      credential_ref=skill.secret_ref, operation="http",
+                                      resource=skill.endpoint, execution_backend="local",
+                                      decision_id=decision_id, ttl=60.0)
+        except Exception as e:
+            return SkillResult(skill.id, False, status="blocked",
+                               message=f"Broker 授权签发失败: {e}")
+        d = client.authorize({"task_id": task_id, "principal_id": principal_id,
+                              "credential_ref": skill.secret_ref, "operation": "http",
+                              "resource": skill.endpoint, "execution_backend": "local",
+                              "authorization_proof": proof, "decision_id": decision_id})
+        if d.get("decision") != "GRANTED":
+            return SkillResult(skill.id, False, status="blocked",
+                               message=f"Broker 授权拒绝: {d.get('reason')}")
+        method = (skill.http_method or "GET").upper()
+        args = args or {}
+        loc = skill.param_location
+        if loc == "auto":
+            loc = "query" if method in ("GET", "DELETE") else "json"
+        op = {"kind": "http", "task_id": task_id, "principal_id": principal_id,
+              "method": method, "resource": skill.endpoint,
+              "auth_scheme": skill.auth_scheme or "bearer",
+              "timeout": float(skill.timeout or 10.0),
+              "headers": dict(skill.http_headers or {}),
+              "allow_local": bool(getattr(skill, "allow_local", False))}
+        if loc == "query":
+            op["params"] = args
+        else:
+            op["json"] = args
+        out = client.execute(d["grant"]["grant_id"], op)
+        if out.get("decision") != "OK":
+            reason = str(out.get("reason") or "受控请求失败")
+            status = "timeout" if "超时" in reason else "blocked"
+            return SkillResult(skill.id, False, status=status, message=reason)
+        try:
+            data = json.loads(out.get("body") or "{}")
+        except Exception:
+            data = {"text": str(out.get("body"))[:2000]}
+        return SkillResult(skill.id, True, status="done",
+                           output={"status_code": out.get("status_code"), "data": data},
+                           message="Web API 调用成功(经 Broker 受控执行)")
 
     @staticmethod
     def _ssrf_check(url: str, allow_local: bool = False) -> str | None:

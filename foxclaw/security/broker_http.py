@@ -12,6 +12,17 @@ def execute_http(vault, grant, op: dict, resource: str, transport=None) -> dict:
 
     import httpx
 
+    # SSRF 防线与 sentinel execute_web 同款(服务端强制,不信任调用方声明);
+    # 内网/环回目标除非 op 显式 allow_local(受控管理路径),否则拒绝。
+    try:
+        from ..skills import ssrf_check
+    except Exception:
+        ssrf_check = None
+    if ssrf_check is not None:
+        block = ssrf_check(resource, allow_local=bool(op.get("allow_local")))
+        if block:
+            raise CredentialDenied(f"端点被安全策略拒绝: {block}")
+
     secret = vault.retrieve(grant.credential_ref).decode("utf-8")
     headers = {"User-Agent": "Foxclaw/1.0"}
     headers.update({str(k): str(v) for k, v in dict(op.get("headers") or {}).items()})

@@ -20,9 +20,10 @@ import json
 import sys
 import time
 import uuid
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 
 from .audit import CredentialAuditEvent, CredentialAuditLog
+from .grant import CredentialGrant
 from .vault import CredentialVault
 
 BACKENDS = ("local", "serve")
@@ -41,12 +42,15 @@ def _canonical(fields: dict) -> str:
 def mint_authorization_proof(key: bytes, *, task_id: str, principal_id: str,
                              credential_ref: str, operation: str, resource: str,
                              execution_backend: str, ttl: float = PROOF_TTL,
-                             now: float | None = None) -> str:
+                             now: float | None = None,
+                             decision_id: str = "") -> str:
     """治理宿主侧签发授权证明:HMAC-SHA256 over 规范化请求字段 + exp。
 
     密钥由治理宿主持有并与 Broker 共享(G1 经受控环境变量传递);G2 接入
     PolicyGate 后由 PolicyGate 侧持有。基准 §4.3:布尔值、Agent 自述或 Tool
     自行生成的授权结果均不可信,不构成本证明。
+    decision_id(G2-1):PolicyGate 裁决的 decision_id,纳入 HMAC —— 证明与
+    「那次裁决」可审计关联(P3-4 correlation),篡改裁决号即签名不匹配。
     """
     fields = {
         "task_id": task_id,
@@ -55,6 +59,7 @@ def mint_authorization_proof(key: bytes, *, task_id: str, principal_id: str,
         "operation": operation,
         "resource": resource,
         "execution_backend": execution_backend,
+        "decision_id": str(decision_id or ""),
         "exp": round((now if now is not None else time.time()) + ttl, 3),
     }
     body = _canonical(fields)
@@ -73,44 +78,7 @@ class CredentialRequest:
     resource: str
     execution_backend: str
     authorization_proof: str
-
-
-@dataclass
-class CredentialGrant:
-    """任务级授权(基准 §5.1):绑定任务/主体/凭证引用/操作与资源范围/有效期。"""
-
-    grant_id: str
-    task_id: str
-    principal_id: str
-    credential_ref: str
-    operation_scope: tuple[str, ...]
-    resource_scope: tuple[str, ...]
-    execution_backend: str
-    issued_at: float
-    expires_at: float
-    status: str
-
-    def public(self) -> dict:
-        d = asdict(self)
-        d["operation_scope"] = list(self.operation_scope)
-        d["resource_scope"] = list(self.resource_scope)
-        return d
-
-    @classmethod
-    def from_dict(cls, d: dict) -> "CredentialGrant":
-        """持久化记录 → Grant(仅元数据,无凭证材料)。"""
-        return cls(
-            grant_id=str(d.get("grant_id") or ""),
-            task_id=str(d.get("task_id") or ""),
-            principal_id=str(d.get("principal_id") or ""),
-            credential_ref=str(d.get("credential_ref") or ""),
-            operation_scope=tuple(d.get("operation_scope") or ()),
-            resource_scope=tuple(d.get("resource_scope") or ()),
-            execution_backend=str(d.get("execution_backend") or ""),
-            issued_at=float(d.get("issued_at") or 0.0),
-            expires_at=float(d.get("expires_at") or 0.0),
-            status=str(d.get("status") or "ACTIVE"),
-        )
+    decision_id: str = ""  # G2-1:绑定的 PolicyGate 裁决 id(空 = 未关联裁决)
 
 
 class CredentialBroker:
@@ -189,6 +157,8 @@ class CredentialBroker:
                   "resource", "execution_backend"):
             if str(claims[k]) != str(getattr(request, k)):
                 raise CredentialDenied(f"授权证明与请求字段不匹配: {k}")
+        if str(claims.get("decision_id", "")) != str(request.decision_id or ""):
+            raise CredentialDenied("授权证明与请求字段不匹配: decision_id")
         if float(claims["exp"]) < self._clock():
             raise CredentialDenied("授权证明已过期")
         return claims

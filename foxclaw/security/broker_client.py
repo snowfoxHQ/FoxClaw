@@ -114,12 +114,13 @@ class CredentialBrokerClient:
 
     def mint_proof(self, *, task_id: str, principal_id: str, credential_ref: str,
                    operation: str, resource: str, execution_backend: str,
-                   ttl: float | None = None) -> str:
-        """宿主侧签发授权证明(HMAC)。密钥不出宿主;PolicyGate 接入点(G2)。"""
+                   ttl: float | None = None, decision_id: str = "") -> str:
+        """宿主侧签发授权证明(HMAC)。密钥不出宿主;decision_id 绑定 PolicyGate 裁决(G2-1)。"""
         kwargs: dict = {
             "task_id": task_id, "principal_id": principal_id,
             "credential_ref": credential_ref, "operation": operation,
             "resource": resource, "execution_backend": execution_backend,
+            "decision_id": decision_id,
         }
         if ttl is not None:
             kwargs["ttl"] = ttl
