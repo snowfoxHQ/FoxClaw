@@ -772,5 +772,204 @@ class TestHttpJsonBody:
         assert captured["body"] == {"model": "m", "max_tokens": 5}
 
 
+# ── G2-3:聊天凭证代理(基准 §6.1 模式 A) ────────────────────────────────
+
+
+class _Upstream:
+    """回环假上游:记录收到的 Authorization 与 body,返回固定 JSON。"""
+
+    def __init__(self):
+        self.seen = {}
+        self.server = None
+
+    def start(self) -> int:
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        outer = self
+
+        class H(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.0"
+
+            def log_message(self, *a, **k) -> None:
+                pass
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length") or 0)
+                outer.seen["auth"] = self.headers.get("Authorization", "")
+                outer.seen["body"] = self.rfile.read(length) if length else b""
+                body = b'{"choices":[{"message":{"content":"pong"}}]}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        return self.server.server_address[1]
+
+    def stop(self) -> None:
+        if self.server is not None:
+            self.server.shutdown()
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.server.server_address[1]}"
+
+
+class TestChatProxy:
+    def _proxy(self, ref="llm:m1"):
+        from foxclaw.security.chat_proxy import ChatProxy
+
+        v = CredentialVault(backend="memory")
+        v.store(ref, "llm_api_key", SECRET)
+        p = ChatProxy(v, "sess-tok")
+        return p
+
+    def test_injects_real_credential_upstream(self):
+        import httpx
+
+        up = _Upstream()
+        up.start()
+        try:
+            p = self._proxy()
+            p.register_upstream("llm:m1", up.url)
+            proxy_port = p.start()
+            r = httpx.post(f"http://127.0.0.1:{proxy_port}/llm/m1/chat/completions",
+                           headers={"Authorization": "Bearer sess-tok",
+                                    "Content-Type": "application/json"},
+                           json={"model": "gpt-test"})
+            assert r.status_code == 200 and "pong" in r.text
+            assert up.seen["auth"] == f"Bearer {SECRET}", "上游必须收到真凭证"
+            assert SECRET not in r.text, "真凭证不得出现在代理响应中"
+        finally:
+            up.stop()
+            p.stop()
+
+    def test_wrong_token_401(self):
+        import httpx
+
+        up = _Upstream()
+        up.start()
+        try:
+            p = self._proxy()
+            p.register_upstream("llm:m1", up.url)
+            proxy_port = p.start()
+            r = httpx.post(f"http://127.0.0.1:{proxy_port}/llm/m1/chat/completions",
+                           headers={"Authorization": "Bearer wrong"})
+            assert r.status_code == 401 and SECRET not in r.text
+        finally:
+            up.stop()
+            p.stop()
+
+    def test_unregistered_ref_404_no_open_proxy(self):
+        import httpx
+
+        up = _Upstream()
+        up.start()
+        try:
+            p = self._proxy()
+            p.register_upstream("llm:other", up.url)
+            proxy_port = p.start()
+            r = httpx.post(f"http://127.0.0.1:{proxy_port}/llm/m1/chat/completions",
+                           headers={"Authorization": "Bearer sess-tok"})
+            assert r.status_code == 404 and SECRET not in r.text, \
+                "未登记 ref 一律 404(防开放代理)"
+        finally:
+            up.stop()
+            p.stop()
+
+    def test_sse_style_multi_chunk_pass_through(self):
+        import httpx
+
+        up = _Upstream()
+        up.start()
+        try:
+            p = self._proxy()
+            p.register_upstream("llm:m1", up.url)
+            proxy_port = p.start()
+            with httpx.stream("POST",
+                              f"http://127.0.0.1:{proxy_port}/llm/m1/chat/completions",
+                              headers={"Authorization": "Bearer sess-tok"},
+                              json={}) as r:
+                assert r.status_code == 200
+                assert "pong" in "".join(r.iter_text())
+        finally:
+            up.stop()
+            p.stop()
+
+
+class TestChatProxyE2E:
+    def test_subprocess_end_to_end(self, test_dir):
+        import httpx
+
+        from foxclaw.security.broker_client import CredentialBrokerClient
+
+        up = _Upstream()
+        up.start()
+        client = None
+        try:
+            client = CredentialBrokerClient(data_dir=test_dir, vault_backend="memory")
+            client.vault_store("llm:m1", "llm_api_key", SECRET)
+            client.register_chat_upstream("llm:m1", up.url)
+            info = client.chat_proxy_info()
+            assert int(info.get("port") or 0) > 0
+            r = httpx.post(f"http://127.0.0.1:{info['port']}/llm/m1/chat/completions",
+                           headers={"Authorization": f"Bearer {client.session_token}"},
+                           json={"model": "m"})
+            assert r.status_code == 200
+            assert up.seen["auth"] == f"Bearer {SECRET}"
+        finally:
+            up.stop()
+            if client is not None:
+                client.close()
+
+
+class TestModelRouterCustomProxy:
+    def _router(self, test_dir):
+        import os as _os
+
+        from foxclaw.core.model_router import ModelRouter
+
+        _os.environ["FOXCLAW_DATA_DIR"] = str(test_dir)
+        (Path(test_dir) / "custom_models.json").write_text(json.dumps([
+            {"name": "m1", "base_url": "https://api.example.com/v1",
+             "api_key_kr": True, "model": "gpt-test"}]), encoding="utf-8")
+        return ModelRouter.__new__(ModelRouter)  # 只测 _build_custom_client,跳过重初始化
+
+    def test_broker_enabled_uses_proxy_and_hides_key(self, test_dir, fake_kr, monkeypatch):
+        from foxclaw.security import broker_runtime
+
+        monkeypatch.setattr(broker_runtime, "broker_enabled", lambda: True)
+        monkeypatch.setattr(broker_runtime, "chat_proxy_for", lambda name: {
+            "base_url": "http://127.0.0.1:54321/llm/m1", "api_key": "sess-tok"})
+        client, model, err = self._router(test_dir)._build_custom_client("m1")
+        assert err == "" and model == "gpt-test"
+        assert str(client.base_url).rstrip("/") == "http://127.0.0.1:54321/llm/m1"
+        assert client.api_key == "sess-tok", "SDK 客户端只持有会话令牌,不是真 key"
+
+    def test_broker_down_fails_closed(self, test_dir, fake_kr, monkeypatch):
+        from foxclaw.security import broker_runtime
+
+        monkeypatch.setattr(broker_runtime, "broker_enabled", lambda: True)
+
+        def boom(name):
+            raise BrokerUnavailable("进程退出")
+
+        monkeypatch.setattr(broker_runtime, "chat_proxy_for", boom)
+        client, _model, err = self._router(test_dir)._build_custom_client("m1")
+        assert client is None and "fail-closed" in err
+
+    def test_disabled_keeps_legacy_path(self, test_dir, fake_kr, monkeypatch):
+        from foxclaw.core import secrets as _secrets
+        from foxclaw.security import broker_runtime
+
+        monkeypatch.setattr(broker_runtime, "broker_enabled", lambda: False)
+        _secrets.store("m1", SECRET)
+        client, _model, err = self._router(test_dir)._build_custom_client("m1")
+        assert err == ""
+        assert client.api_key == SECRET, "开关关闭时行为零变化(现状路径)"
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q"]))

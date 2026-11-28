@@ -49,6 +49,26 @@ def notify_task_ended(task_id: str) -> None:
               file=sys.stderr, flush=True)
 
 
+def chat_proxy_for(name: str) -> dict:
+    """custom 模型的受控聊天端点(G2-3,基准 §6.1 模式 A)。
+
+    返回 {"base_url": 回环代理 URL, "api_key": 会话令牌} —— 主进程 SDK 用它
+    替代 (真key, 真base_url),key 不再进入主进程。未启用/不可达 → 异常,由
+    调用方 fail-closed(§5.2:不回退到进程内明文 key)。
+    """
+    client = get_broker_client()
+    info = client.chat_proxy_info()
+    port = int(info.get("port") or 0)
+    if not port:
+        from .broker_client import BrokerUnavailable
+
+        raise BrokerUnavailable("聊天凭证代理未启动")
+    from urllib.parse import quote
+
+    return {"base_url": f"http://127.0.0.1:{port}/llm/{quote(str(name), safe='')}",
+            "api_key": client.session_token}
+
+
 def _install_task_hook() -> None:
     """把 TaskContext 终态接到撤销钩子(idempotent)。"""
     global _hook_installed

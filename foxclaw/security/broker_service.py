@@ -60,6 +60,20 @@ def _authorized(msg: dict, session: dict[str, str]) -> bool:
     return bool(got) and hmac.compare_digest(got, session["session"])
 
 
+# 聊天凭证代理(§6.1 模式 A):Broker 进程内回环 HTTP 代理,惰性启动。
+_CHAT_PROXY: dict = {}
+
+
+def _ensure_chat_proxy(broker: CredentialBroker, session: dict[str, str]):
+    if not _CHAT_PROXY.get("proxy"):
+        from .chat_proxy import ChatProxy
+
+        proxy = ChatProxy(broker._vault, session["session"])
+        proxy.start()
+        _CHAT_PROXY["proxy"] = proxy
+    return _CHAT_PROXY["proxy"]
+
+
 def _handle_authorize(msg: dict, broker: CredentialBroker) -> dict:
     req = CredentialRequest(
         task_id=str(msg.get("task_id") or ""),
@@ -115,6 +129,16 @@ def serve_stdio() -> None:
                 result = broker.revoke(str(msg.get("grant_id") or ""))
             elif op == "revoke_task":
                 result = broker.revoke_task(str(msg.get("task_id") or ""))
+            elif op == "chat_proxy_info":
+                result = {"port": _ensure_chat_proxy(broker, session).port}
+            elif op == "chat_upstream_set":
+                _ensure_chat_proxy(broker, session).register_upstream(
+                    str(msg.get("credential_ref") or ""), str(msg.get("base_url") or ""))
+                result = {"registered": True}
+            elif op == "chat_upstream_del":
+                _ensure_chat_proxy(broker, session).remove_upstream(
+                    str(msg.get("credential_ref") or ""))
+                result = {"removed": True}
             elif op == "shutdown":
                 _reply(mid, True, {"bye": True})
                 return

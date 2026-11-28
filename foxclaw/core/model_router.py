@@ -374,6 +374,26 @@ class ModelRouter:
         match = next((m for m in models if m.get("name") == name), None)
         if not match:
             return None, "", f"未找到自定义模型: {name}"
+        # 凭证隔离 G2-3(基准 §6.1 模式 A):Broker 启用时聊天走回环凭证代理,
+        # key 不进主进程;Broker/代理不可达 → fail-closed(§5.2),不回退明文 key。
+        from ..security import broker_runtime
+        if broker_runtime.broker_enabled():
+            try:
+                endpoint = broker_runtime.chat_proxy_for(name)
+            except Exception as e:
+                return None, "", f"聊天凭证代理不可用(fail-closed): {e}"
+            try:
+                from openai import OpenAI
+                client = OpenAI(
+                    api_key=endpoint["api_key"],
+                    base_url=endpoint["base_url"],
+                    timeout=30.0,
+                    max_retries=2,
+                    default_headers=match.get("extra_headers") or {},
+                )
+            except Exception as e:
+                return None, "", f"构造 client 失败: {e}"
+            return client, match.get("model", ""), ""
         key = _secrets.load(name, match.get("api_key_obf", "") or "")
         if not key:
             key = match.get("api_key", "") or ""

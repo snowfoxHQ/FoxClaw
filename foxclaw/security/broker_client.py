@@ -156,3 +156,22 @@ class CredentialBrokerClient:
 
     def revoke_task(self, task_id: str) -> dict:
         return self._request("revoke_task", {"task_id": task_id})
+
+    # ── 聊天凭证代理(G2-3 剩余:基准 §6.1 模式 A) ──────────────────────
+
+    @property
+    def session_token(self) -> str:
+        """Broker 会话令牌(主进程 SDK 用它替代真 key 作代理凭证)。"""
+        return self._session
+
+    def chat_proxy_info(self) -> dict:
+        """惰性启动 Broker 进程内回环聊天代理,返回 {"port": int}。失败 fail-closed。"""
+        return self._request("chat_proxy_info", {})
+
+    def register_chat_upstream(self, credential_ref: str, base_url: str) -> None:
+        """登记 ref→upstream(管理面操作);代理只转发已登记 ref,防开放代理。"""
+        self._request("chat_upstream_set", {"credential_ref": credential_ref,
+                                            "base_url": base_url})
+
+    def remove_chat_upstream(self, credential_ref: str) -> None:
+        self._request("chat_upstream_del", {"credential_ref": credential_ref})

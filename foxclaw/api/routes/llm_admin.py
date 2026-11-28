@@ -52,7 +52,7 @@ _PROVIDER_KEY_ENV = {
 }
 
 
-def _save_key(name: str, key: str) -> dict:
+def _save_key(name: str, key: str, base_url: str = "") -> dict:
     """把 key 存到最安全的地方,返回该写进 custom_models.json 的字段。
 
     有 OS 凭据库 → 只留 `api_key_kr: True` 标记,JSON 里不再有任何可还原的密文。
@@ -72,10 +72,10 @@ def _save_key(name: str, key: str) -> dict:
     if not key:
         return {"api_key_kr": False, "api_key_obf": ""}
     if _secrets.store(name, key):
-        _mirror_to_broker_vault(name, key)
+        _mirror_to_broker_vault(name, key, base_url)
         return {"api_key_kr": True, "api_key_obf": ""}
     if os.environ.get("FOXCLAW_ALLOW_OBF_SECRETS", "") == "1":
-        _mirror_to_broker_vault(name, key)
+        _mirror_to_broker_vault(name, key, base_url)
         return {"api_key_kr": False, "api_key_obf": _secrets.obf(key)}
     raise HTTPException(
         503,
@@ -85,24 +85,31 @@ def _save_key(name: str, key: str) -> dict:
     )
 
 
-def _mirror_to_broker_vault(name: str, key: str) -> None:
+def _mirror_to_broker_vault(name: str, key: str, base_url: str = "") -> None:
     """【G2】Broker 启用时把 key 同步进 Broker Vault(ref=llm:<name>),供受控
-    使用路径(连通性测试)。best-effort:失败只告警 —— keyring 路径仍是
-    model_router 的数据源,同步失败只影响受控路径可用性,不破坏现状。"""
+    使用路径(连通性测试 + 聊天凭证代理 G2-3);base_url 一并登记 ref→upstream
+    (代理只转发已登记 ref,防开放代理)。best-effort:失败只告警 —— keyring
+    路径仍是 model_router 的数据源,同步失败只影响受控路径,不破坏现状。"""
     if not (key or "").strip():
         return
     try:
         if broker_runtime.broker_enabled():
-            broker_runtime.get_broker_client().vault_store(f"llm:{name}", "llm_api_key", key)
+            client = broker_runtime.get_broker_client()
+            client.vault_store(f"llm:{name}", "llm_api_key", key)
+            if (base_url or "").strip():
+                client.register_chat_upstream(f"llm:{name}", base_url)
     except Exception as e:
-        print(f"[llm_admin] ⚠ Broker Vault 同步失败(受控测试路径将回退): {e}")
+        print(f"[llm_admin] ⚠ Broker Vault 同步失败(受控路径将回退): {e}")
 
 
 def _broker_delete_ref(name: str) -> None:
-    """【G2】Broker 启用时同步删除 Vault 中的 llm:<name> 引用(best-effort)。"""
+    """【G2】Broker 启用时同步删除 Vault 中的 llm:<name> 引用与代理 upstream
+    登记(best-effort)。"""
     try:
         if broker_runtime.broker_enabled():
-            broker_runtime.get_broker_client().vault_delete(f"llm:{name}")
+            client = broker_runtime.get_broker_client()
+            client.vault_delete(f"llm:{name}")
+            client.remove_chat_upstream(f"llm:{name}")
     except Exception as e:
         print(f"[llm_admin] ⚠ Broker Vault 引用删除失败: {e}")
 
@@ -322,7 +329,7 @@ async def add_custom_model(req: _CustomAddReq):
     models.append({
         "name":          name,
         "base_url":      base_url,
-        **_save_key(name, req.api_key),
+        **_save_key(name, req.api_key, base_url=base_url),
         "model":         req.model.strip(),
         "extra_headers": extra,
         "note":          req.note or "",
@@ -403,7 +410,8 @@ async def update_custom_model(name: str, req: _CustomUpdateReq):
     if req.model is not None:
         target["model"] = req.model.strip()
     if req.api_key is not None and req.api_key.strip():
-        target.update(_save_key(new_name, req.api_key))
+        target.update(_save_key(new_name, req.api_key,
+                                base_url=str(target.get("base_url") or "")))
     if req.note is not None:
         target["note"] = req.note
 
@@ -426,7 +434,8 @@ async def update_custom_model(name: str, req: _CustomUpdateReq):
             _secrets.rename(name, new_name)
         _broker_delete_ref(name)
         _mirror_to_broker_vault(new_name,
-                                _secrets.load(new_name, target.get("api_key_obf", "") or ""))
+                                _secrets.load(new_name, target.get("api_key_obf", "") or ""),
+                                base_url=str(target.get("base_url") or ""))
         target["name"] = new_name
         if CURRENT_MODEL_PATH.exists():
             try:
