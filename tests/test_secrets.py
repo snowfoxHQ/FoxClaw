@@ -1,7 +1,8 @@
-"""本地密钥存储:keyring 优先、base64 回退、改名/删除不留孤儿。
+"""本地密钥存储:keyring → 加密文件 Vault 保管链、改名/删除不留孤儿。
 
-不碰真 OS 凭据库(测试机器上可能没有后端,也可能有用户真实数据),
-用 fake 替换 `secrets._keyring`。
+不碰真 OS 凭据库(测试机器上可能没有后端,也可能有用户真实数据):
+fake 替换 `secrets._keyring`;同时中和加密文件 Vault 的 keyring 探测
+(否则开发机上会往真实凭据库写主密钥)与 env 主密钥。
 """
 
 import json
@@ -28,16 +29,38 @@ class _FakeKeyring:
         del self.store[(service, user)]
 
 
+def _neutralize_file_vault(monkeypatch):
+    """加密文件 Vault 无来源(env 清空 + keyring 探测置 None)→ fail-closed。"""
+    from foxclaw.security import secret_file
+
+    monkeypatch.setattr(secret_file, "_keyring", lambda: None)
+    monkeypatch.delenv("FOXCLAW_CRED_VAULT_KEY", raising=False)
+
+
 @pytest.fixture
 def fake_kr(monkeypatch):
     kr = _FakeKeyring()
     monkeypatch.setattr(secrets, "_keyring", lambda: kr)
+    _neutralize_file_vault(monkeypatch)
     return kr
 
 
 @pytest.fixture
 def no_kr(monkeypatch):
     monkeypatch.setattr(secrets, "_keyring", lambda: None)
+    _neutralize_file_vault(monkeypatch)
+
+
+@pytest.fixture
+def file_vault(monkeypatch, tmp_path):
+    """启用加密文件 Vault:注入测试主密钥 + vault 指向临时文件,OS 凭据库不可用。"""
+    from foxclaw.security import secret_file
+
+    monkeypatch.setattr(secrets, "_keyring", lambda: None)
+    monkeypatch.setattr(secret_file, "_keyring", lambda: None)
+    monkeypatch.setenv("FOXCLAW_CRED_VAULT_KEY", "ab" * 32)
+    monkeypatch.setenv("FOXCLAW_CRED_VAULT_FILE", str(tmp_path / "vault_llm.bin"))
+    return tmp_path
 
 
 def test_store_takes_over_when_keyring_available(fake_kr):
@@ -94,33 +117,28 @@ def test_save_key_keeps_only_marker_when_keyring_available(fake_kr):
     assert fake_kr.store[(secrets.SERVICE, "m1")] == "sk-abc"
 
 
-def test_save_key_falls_back_to_ciphertext(no_kr):
+def test_save_key_uses_file_vault_when_key_provisioned(file_vault):
+    """§8.2 收尾:headless 注入 FOXCLAW_CRED_VAULT_KEY → 加密文件 Vault 接管,
+    JSON 只留标记;vault 文件不含明文。"""
     from foxclaw.api.routes.llm_admin import _save_key
 
     fields = _save_key("m1", "sk-abc")
-    assert fields["api_key_kr"] is False
-    assert secrets.deobf(fields["api_key_obf"]) == "sk-abc"
+    assert fields == {"api_key_kr": True, "api_key_obf": ""}
+    assert secrets.load("m1") == "sk-abc"
+    vault_file = file_vault / "vault_llm.bin"
+    assert vault_file.exists()
+    assert "sk-abc" not in vault_file.read_text(encoding="utf-8"), \
+        "加密文件 Vault 不得含明文凭证"
 
 
-def test_save_key_fails_closed_by_default(no_kr, monkeypatch):
-    """无凭据库且未显式 opt-in → 拒绝保存,不产生可还原密文(凭证隔离基准 §3.2)。"""
+def test_save_key_fails_closed_without_storage(no_kr):
+    """keyring 与加密文件 Vault 均不可用 → 拒绝保存,不产生可还原密文(§3.2)。"""
     from fastapi import HTTPException
 
     from foxclaw.api.routes.llm_admin import _save_key
 
-    monkeypatch.delenv("FOXCLAW_ALLOW_OBF_SECRETS", raising=False)
     with pytest.raises(HTTPException):
         _save_key("m1", "sk-abc")
-
-
-def test_save_key_obf_fallback_requires_explicit_opt_in(no_kr, monkeypatch):
-    """opt-in 开关是旧回退的唯一入口;开关关闭时即使无凭据库也不写密文。"""
-    monkeypatch.setenv("FOXCLAW_ALLOW_OBF_SECRETS", "1")
-    from foxclaw.api.routes.llm_admin import _save_key
-
-    fields = _save_key("m1", "sk-abc")
-    assert fields["api_key_kr"] is False
-    assert secrets.deobf(fields["api_key_obf"]) == "sk-abc"
 
 
 # ── McpStore:headers 凭证保管(凭证隔离基准 L-3) ─────────────────────────
@@ -154,23 +172,24 @@ class TestMcpStoreHeaderStash:
         assert back[0]["headers"] == {"Authorization": "Bearer tok"}
         assert "headers_kr" not in back[0]
 
-    def test_no_keyring_default_drops_headers(self, no_kr, monkeypatch, test_dir):
-        monkeypatch.delenv("FOXCLAW_ALLOW_OBF_SECRETS", raising=False)
+    def test_no_keyring_default_drops_headers(self, no_kr, test_dir):
         store = self._store(test_dir)
         store.save([dict(self.SERVER)])
 
         entry = self._json(test_dir)["servers"][0]
-        assert "headers" not in entry, "未 opt-in 时不得明文落盘"
+        assert "headers" not in entry, "无安全保管路径时不得明文落盘"
         assert entry["headers_kr"] is False
         assert store.load()[0].get("headers") is None
 
-    def test_no_keyring_optin_keeps_legacy_plaintext(self, no_kr, monkeypatch, test_dir):
-        monkeypatch.setenv("FOXCLAW_ALLOW_OBF_SECRETS", "1")
+    def test_headers_stash_into_file_vault(self, file_vault, test_dir):
+        """§8.2 收尾:headless 注入主密钥 → headers 进加密文件 Vault,JSON 无明文。"""
         store = self._store(test_dir)
         store.save([dict(self.SERVER)])
 
         entry = self._json(test_dir)["servers"][0]
-        assert entry["headers"] == {"Authorization": "Bearer tok"}
+        assert "headers" not in entry, "文件 Vault 接管后 JSON 不得再含 headers"
+        assert entry["headers_kr"] is True
+        assert store.load()[0]["headers"] == {"Authorization": "Bearer tok"}
 
     def test_removal_cleans_stale_keyring_entries(self, fake_kr, test_dir):
         store = self._store(test_dir)
@@ -247,6 +266,8 @@ def test_backend_probe_is_cached(monkeypatch):
     try:
         assert secrets.available() is False
         secrets.available()
-        assert len(calls) == 1
+        # available() 探测两条保管链:core.secrets 的 keyring 与加密文件
+        # Vault 的 keyring(各 1 次,各自缓存)——重复调用不再增长。
+        assert len(calls) == 2
     finally:
         secrets.reset_probe()

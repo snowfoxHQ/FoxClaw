@@ -32,8 +32,9 @@ _GOVERNANCE_SWITCHES = [
      "凭证隔离/Broker/聊天代理默认关闭,生产路径零行为变化"),
     ("FOXCLAW_BROWSER_GUARD_REQUESTS", "1", "foxclaw/browser/driver/playwright_driver.py",
      "请求守卫默认开启(保护性默认,非治理面 —— 记录在案防止反向漂移)"),
-    ("FOXCLAW_ALLOW_OBF_SECRETS", "", "foxclaw/api/routes/llm_admin.py",
-     "无凭据库时默认 fail-closed 拒存,不回写可还原密文"),
+    # FOXCLAW_ALLOW_OBF_SECRETS 迁移阀门已删除(2026-11-29,§8.2 收尾):
+    # headless 安全存储路径(加密文件 Vault)落地,§3.2 无例外条款。
+    # FOXCLAW_CRED_VAULT_KEY 是部署注入的主密钥(非治理开关),不入快照。
 ]
 
 # 企业侧命名空间/重框架依赖:出现即为架构违例(F08)。按需扩充。

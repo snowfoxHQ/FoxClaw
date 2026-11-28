@@ -53,20 +53,15 @@ _PROVIDER_KEY_ENV = {
 
 
 def _save_key(name: str, key: str, base_url: str = "") -> dict:
-    """把 key 存到最安全的地方,返回该写进 custom_models.json 的字段。
+    """把 key 交给安全保管,返回该写进 custom_models.json 的字段。
 
-    有 OS 凭据库 → 只留 `api_key_kr: True` 标记,JSON 里不再有任何可还原的密文。
-    没有 → **默认拒绝保存**(凭证隔离基准 §3.2:base64 只是可还原混淆,不算加密),
-    由调用方给用户明确报错;无凭据库的 headless 环境可显式设置
-    `FOXCLAW_ALLOW_OBF_SECRETS=1` 恢复旧回退行为。读取侧始终兼容旧的
-    `api_key_obf` 记录。两个键总是成对写,免得「旧密文 + 新标记」并存导致
-    has_key 与读取路径对不上。
-
-    【保质期】`FOXCLAW_ALLOW_OBF_SECRETS` 是迁移期阀门,不是永久配置:
-    凭证隔离基准 §8.2 的后续增强(独立低权限服务账户/等价的跨平台安全存储)
-    在 foxclaw 落地、headless 环境有了真正的安全存储路径后,本开关连同回退
-    分支、tests/conftest.py 的放开与 test_secrets.py 的 opt-in 用例一并删除,
-    headless 凭证存储一律走安全路径。
+    保管链:OS 凭据库(keyring) → 加密文件 Vault(§8.2 收尾:headless 场景,
+    AES-256-GCM + 部署注入的 FOXCLAW_CRED_VAULT_KEY)→ 都不可用则**拒绝保存**
+    (基准 §3.2:base64 只是可还原混淆,不算加密;迁移阀门
+    FOXCLAW_ALLOW_OBF_SECRETS 已随加密文件 Vault 落地删除,§3.2 无例外条款)。
+    成功接管 → 只留 `api_key_kr: True` 标记,JSON 里不再有任何可还原的密文。
+    读取侧始终兼容旧的 `api_key_obf` 记录(下次保存即迁移)。两个键总是成对写,
+    免得「旧密文 + 新标记」并存导致 has_key 与读取路径对不上。
     """
     key = (key or "").strip()
     if not key:
@@ -74,14 +69,12 @@ def _save_key(name: str, key: str, base_url: str = "") -> dict:
     if _secrets.store(name, key):
         _mirror_to_broker_vault(name, key, base_url)
         return {"api_key_kr": True, "api_key_obf": ""}
-    if os.environ.get("FOXCLAW_ALLOW_OBF_SECRETS", "") == "1":
-        _mirror_to_broker_vault(name, key, base_url)
-        return {"api_key_kr": False, "api_key_obf": _secrets.obf(key)}
     raise HTTPException(
         503,
-        "OS 凭据库不可用,拒绝把 API key 以可还原形式写入配置文件"
-        "(凭证隔离基准 §3.2)。如确在无凭据库的 headless 环境使用,"
-        "显式设置 FOXCLAW_ALLOW_OBF_SECRETS=1 后重试。",
+        "安全保管路径不可用(keyring 与加密文件 Vault 均无法接管),拒绝把 "
+        "API key 以可还原形式写入配置文件(凭证隔离基准 §3.2)。headless "
+        "环境:注入 FOXCLAW_CRED_VAULT_KEY(部署侧保管)或使 OS 凭据库可用"
+        "后重试。",
     )
 
 

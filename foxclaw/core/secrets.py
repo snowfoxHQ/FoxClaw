@@ -1,16 +1,19 @@
-"""本地密钥存储:优先 OS 凭据库(keyring),不可用时回退 base64 混淆。
+"""本地密钥存储:OS 凭据库 → 加密文件 Vault,一律安全路径,无可还原回退。
 
 为什么值得单独一层:自定义模型的 API key 之前只做 base64 落到
 `custom_models.json`。base64 是**编码**不是加密 —— 任何读到该文件的人
 (含备份、网盘同步、误提交)一行 python 就能还原成明文。
 
-keyring 把密钥交给操作系统保管:Windows DPAPI / macOS Keychain / Linux
-Secret Service。密钥材料不再出现在项目目录里,备份也不会带走它。
+保管链(取第一个可用,皆缺 → 拒绝保管,调用方 fail-closed):
+- keyring:Windows DPAPI / macOS Keychain / Linux Secret Service,密钥交
+  OS 保管,不以文件形式存在;
+- 加密文件 Vault(security.secret_file):headless 场景的安全路径 ——
+  AES-256-GCM + 主密钥链(部署注入 FOXCLAW_CRED_VAULT_KEY,或 keyring
+  托管随机主密钥)。headless 无凭据库时需注入主密钥,否则拒存(503)。
 
-回退是刻意的:keyring 是可选依赖,且 Linux 无桌面会话时常常没有可用后端
-(`NoKeyringError`)。这种情况下继续 base64,而不是拒绝保存 —— 否则用户
-连「改个 key」都做不到。`store()` 返回 False 即表示没接管,调用方据此决定
-要不要继续写 `api_key_obf`。
+读取侧兼容历史 `api_key_obf`(base64)记录:旧密文照常解出,下次保存
+即迁移进安全路径;**写入侧不再产生任何 base64 密文**(迁移阀门
+FOXCLAW_ALLOW_OBF_SECRETS 已随加密文件 Vault 落地删除,2026-11-29)。
 
 命名空间:`SERVICE` 固定,username = 模型名。改名必须调 `rename()`,
 否则 `load(新名)` 取不到,key 会静默丢失。
@@ -19,6 +22,7 @@ Secret Service。密钥材料不再出现在项目目录里,备份也不会带�
 from __future__ import annotations
 
 import base64
+import os
 
 SERVICE = "foxclaw.llm"
 
@@ -45,8 +49,22 @@ def _keyring():
 
 
 def available() -> bool:
-    """是否有可用的 OS 凭据库。"""
-    return _keyring() is not None
+    """是否有可用的安全保管路径(keyring 或加密文件 Vault)。"""
+    return _keyring() is not None or _file_vault_available()
+
+
+def _file_vault():
+    from ..security import secret_file
+
+    return secret_file
+
+
+def _file_vault_available() -> bool:
+    try:
+        return _file_vault()._keyring() is not None \
+            or bool(os.environ.get("FOXCLAW_CRED_VAULT_KEY", "").strip())
+    except Exception:
+        return False
 
 
 def reset_probe() -> None:
@@ -73,21 +91,26 @@ def deobf(text: str) -> str:
 
 
 def store(name: str, key: str) -> bool:
-    """把 key 写进 OS 凭据库。True = 已接管,调用方不该再落盘密文。"""
+    """把 key 交给安全保管(keyring → 加密文件 Vault)。True = 已接管,
+    调用方不得再落盘任何可还原形式。两者皆不可用 → False,由调用方
+    fail-closed(不再有 base64 回退)。"""
     if not name or not key:
         return False
     kr = _keyring()
-    if kr is None:
-        return False
+    if kr is not None:
+        try:
+            kr.set_password(SERVICE, name, key)
+            return True
+        except Exception:
+            pass
     try:
-        kr.set_password(SERVICE, name, key)
-        return True
+        return _file_vault().store_secret("llm", name, key)
     except Exception:
         return False
 
 
 def load(name: str, obf_key: str = "") -> str:
-    """取 key:keyring 优先,回退到 base64(旧记录 / 无后端时写入的)。"""
+    """取 key:keyring → 加密文件 Vault → 历史 base64 记录(只读兼容)。"""
     if name:
         kr = _keyring()
         if kr is not None:
@@ -97,6 +120,12 @@ def load(name: str, obf_key: str = "") -> str:
                     return got
             except Exception:
                 pass
+        try:
+            got = _file_vault().load_secret("llm", name)
+            if got:
+                return got
+        except Exception:
+            pass
     return deobf(obf_key)
 
 
@@ -104,25 +133,22 @@ def delete(name: str) -> None:
     if not name:
         return
     kr = _keyring()
-    if kr is None:
-        return
+    if kr is not None:
+        try:
+            kr.delete_password(SERVICE, name)
+        except Exception:
+            pass
     try:
-        kr.delete_password(SERVICE, name)
+        _file_vault().delete_secret("llm", name)
     except Exception:
         pass
 
 
 def rename(old: str, new: str) -> bool:
-    """改名时搬迁凭据。True = 已搬过去。"""
+    """改名时搬迁凭据(覆盖 keyring 与文件 Vault 两种保管)。True = 已搬。"""
     if not old or not new or old == new:
         return False
-    kr = _keyring()
-    if kr is None:
-        return False
-    try:
-        key = kr.get_password(SERVICE, old)
-    except Exception:
-        return False
+    key = load(old)
     if not key:
         return False
     if store(new, key):

@@ -43,12 +43,9 @@ for _k in ("DEEPSEEK_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY",
 os.environ.setdefault("FOXCLAW_DATA_DIR", tempfile.mkdtemp(prefix="foxclaw_test_"))
 
 # 凭证隔离(基准 §3.2):save_key / McpStore 默认 fail-closed(无凭据库拒存)。
-# CI/回归环境多为无 OS 凭据库的 headless Linux,这里统一显式放开旧回退,
-# 让存量用例(走 _add / McpStore 落盘)保持原语义;fail-closed 行为由
-# test_secrets 的专用用例(delenv 后断言)单独钉住。
-# 【保质期】本放开与 FOXCLAW_ALLOW_OBF_SECRETS 开关是迁移期阀门:
-# 基准 §8.2 独立低权限服务账户落地(真正的安全存储路径)后一并删除。
-os.environ.setdefault("FOXCLAW_ALLOW_OBF_SECRETS", "1")
+# 【迁移阀门已删除(2026-11-29)】FOXCLAW_ALLOW_OBF_SECRETS 随加密文件 Vault
+# (security/secret_file.py,§8.2 收尾)落地一次性删除,§3.2 无例外条款。
+# 需要持久化凭证的测试用 fake_kr fixture 或注入 FOXCLAW_CRED_VAULT_KEY。
 
 
 @pytest.fixture

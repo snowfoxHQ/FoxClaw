@@ -3,8 +3,11 @@
 retrieve() 只允许 CredentialBroker 进程调用;Agent、普通 Tool、Worker 不得
 直接读本模块拿凭证(基准 §2.2 安全要求 1/2)。
 
-存储后端:
+存储后端(FOXCLAW_CRED_VAULT 选择):
 - keyring(默认):Windows 即 DPAPI,凭证交 OS 保管,不以文件形式存在;
+- file:加密文件 Vault(security.secret_file)——headless 场景的安全路径,
+  AES-256-GCM + 主密钥链(部署注入 FOXCLAW_CRED_VAULT_KEY 或 keyring 托管
+  随机主密钥);§8.2 收尾新增,无主密钥来源 → VaultUnavailable(fail-closed);
 - memory(FOXCLAW_CRED_VAULT=memory):仅测试/显式声明用,凭证只在进程内存,
   进程退出即消失。
 
@@ -72,6 +75,9 @@ class CredentialVault:
         if self._backend == "memory":
             self._mem.pop(ref, None)
             return
+        if self._backend == "file":
+            self._require_file().delete_secret("cred", ref)
+            return
         kr = self._require_keyring()
         try:
             kr.delete_password(SERVICE, ref)
@@ -96,13 +102,29 @@ class CredentialVault:
             raise VaultUnavailable("OS 凭据库不可用(fail-closed),拒绝保管凭证")
         return kr
 
+    def _require_file(self):
+        from . import secret_file
+
+        if not (os.environ.get("FOXCLAW_CRED_VAULT_KEY", "").strip()
+                or secret_file._keyring() is not None):
+            raise VaultUnavailable(
+                "加密文件 Vault 无主密钥来源:注入 FOXCLAW_CRED_VAULT_KEY"
+                "(部署侧保管)或让 OS 凭据库可用(fail-closed)")
+        return secret_file
+
     def _write(self, ref: str, value: str) -> None:
         if self._backend == "memory":
             self._mem[ref] = value
+            return
+        if self._backend == "file":
+            if not self._require_file().store_secret("cred", ref, value):
+                raise VaultUnavailable("加密文件 Vault 写入失败(主密钥不可用)")
             return
         self._require_keyring().set_password(SERVICE, ref, value)
 
     def _read(self, ref: str) -> str:
         if self._backend == "memory":
             return self._mem.get(ref, "")
+        if self._backend == "file":
+            return self._require_file().load_secret("cred", ref)
         return self._require_keyring().get_password(SERVICE, ref) or ""
