@@ -156,6 +156,47 @@ def test_skill_backend_precedence_and_audit_priority():
     assert executor.route(skill).backend == "serve"
 
 
+# ── G3/T11:凭证绑定技能永不交 Serve 服务端执行(裁决 §3) ─────────────────
+
+
+def _cred_skill(**kw):
+    return SkillSpec(id="webhook", name="", description="", side_effect="write",
+                     params={"url": "str"}, secret_ref="llm:post-bot", **kw)
+
+
+def test_credential_skill_explicit_serve_blocked():
+    executor, fake = _executor("serve")
+    d = executor.route(_cred_skill(execution_backend="serve"))
+    assert d.backend == "blocked" and "凭证" in d.message
+    assert all(name != "serve_submit_action" for name, _ in fake.calls), \
+        "blocked 不得产生契约提交"
+
+
+def test_credential_skill_auto_pins_local_without_degradation():
+    executor, _ = _executor("auto")  # health ok —— 不是降级,是刻意不变量
+    d = executor.route(_cred_skill())
+    assert d.backend == "local" and not d.degraded
+    assert "Broker" in d.message
+
+
+def test_credential_skill_auto_unhealthy_still_local():
+    executor, _ = _executor("auto", health="unreachable")
+    assert executor.route(_cred_skill()).backend == "local"
+
+
+def test_credential_skill_with_audit_requirement_blocks():
+    """requires_audit(必须 Serve)+ 凭证(不能进 Serve)两约束冲突 → fail-closed。"""
+    executor, _ = _executor("serve")
+    d = executor.route(_cred_skill(requires_audit=True))
+    assert d.backend == "blocked"
+
+
+def test_non_credential_skill_routing_unchanged():
+    executor, _ = _executor("serve")
+    skill = SkillSpec(id="send_report", name="", description="", side_effect="write")
+    assert executor.route(skill).backend == "serve"
+
+
 @pytest.mark.parametrize("mode,expected", [
     ("local", "local"), ("serve", "blocked"), ("auto", "local"),
 ])

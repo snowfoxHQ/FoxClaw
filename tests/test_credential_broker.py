@@ -835,6 +835,24 @@ class TestHttpJsonBody:
         assert captured["body"] == {"model": "m", "max_tokens": 5}
 
 
+# ── G3 工作项 6:跨执行后端授权(execution_backend 绑定进 HMAC 证明) ───────
+
+
+class TestCrossBackendGrant:
+    def test_authorize_backend_mismatch_denied(self, test_dir):
+        b = _broker(_audit(test_dir))
+        out = b.authorize(_req(execution_backend="serve",
+                               authorization_proof=_proof(execution_backend="local")))
+        assert out["decision"] == "DENY"
+        assert "execution_backend" in out["reason"]
+
+    def test_grant_binds_minting_backend(self, test_dir):
+        b = _broker(_audit(test_dir), transport=_echo_transport())
+        gid = b.authorize(_req())["grant"]["grant_id"]
+        assert b.execute(gid, _op())["decision"] == "OK"
+        assert b._grants[gid].execution_backend == "local"
+
+
 # ── 探活重生(G2-3 验证发现 2):Broker 进程死亡 → get_broker_client 重生 ──
 
 
