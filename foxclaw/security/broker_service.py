@@ -133,7 +133,8 @@ def serve_stdio() -> None:
                 result = {"port": _ensure_chat_proxy(broker, session).port}
             elif op == "chat_upstream_set":
                 _ensure_chat_proxy(broker, session).register_upstream(
-                    str(msg.get("credential_ref") or ""), str(msg.get("base_url") or ""))
+                    str(msg.get("credential_ref") or ""), str(msg.get("base_url") or ""),
+                    str(msg.get("auth_style") or "bearer"))
                 result = {"registered": True}
             elif op == "chat_upstream_del":
                 _ensure_chat_proxy(broker, session).remove_upstream(

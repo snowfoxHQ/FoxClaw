@@ -168,10 +168,13 @@ class CredentialBrokerClient:
         """惰性启动 Broker 进程内回环聊天代理,返回 {"port": int}。失败 fail-closed。"""
         return self._request("chat_proxy_info", {})
 
-    def register_chat_upstream(self, credential_ref: str, base_url: str) -> None:
-        """登记 ref→upstream(管理面操作);代理只转发已登记 ref,防开放代理。"""
+    def register_chat_upstream(self, credential_ref: str, base_url: str,
+                               auth_style: str = "bearer") -> None:
+        """登记 ref→upstream(管理面操作);代理只转发已登记 ref,防开放代理。
+        auth_style 决定代理向上游注入凭证的头形态(bearer/x-api-key/x-goog-api-key)。"""
         self._request("chat_upstream_set", {"credential_ref": credential_ref,
-                                            "base_url": base_url})
+                                            "base_url": base_url,
+                                            "auth_style": auth_style})
 
     def remove_chat_upstream(self, credential_ref: str) -> None:
         self._request("chat_upstream_del", {"credential_ref": credential_ref})

@@ -122,9 +122,20 @@ def chat_proxy_for(name: str) -> dict:
 
 # ── preset providers 凭证收编(基准 §8.2/T01 收尾) ──────────────────────────
 
-# 仅 OpenAI 兼容家族可走回环代理;anthropic/google 为非 OpenAI 协议 SDK,
-# 代理不适用(维持 env 注入,记录为已知例外);local 无真实凭证,无需收编。
-_PRESET_PROXY_PROVIDERS = frozenset({"openai", "deepseek", "qwen", "minimax", "generic"})
+# 可走回环代理的 preset 家族及其上游认证形态。OpenAI 兼容家族用 Bearer;
+# anthropic SDK 用 x-api-key 头(§8.2 协议扩展收编)。google 维持 env 注入:
+# 其旧 SDK(google.generativeai)是 discovery 文档式客户端,key 走 query 参数
+# 且 discovery 拉取直连真实 google 域,与"凭证只在回环代理内"的模型不兼容
+# ——代理协议已就位 x-goog-api-key 注入(切 header 直连 SDK 后即可收编);
+# local 无真实凭证,无需收编。
+_PRESET_AUTH_STYLE = {
+    "openai":   "bearer",
+    "deepseek": "bearer",
+    "qwen":     "bearer",
+    "minimax":  "bearer",
+    "generic":  "bearer",
+    "anthropic": "x-api-key",
+}
 _mirrored_presets: set[str] = set()
 
 
@@ -139,6 +150,11 @@ def _preset_env(provider: str) -> tuple[str, str]:
         return os.environ.get("OPENAI_API_KEY", ""), "https://api.openai.com/v1"
     if provider == "deepseek":
         return os.environ.get("DEEPSEEK_API_KEY", ""), "https://api.deepseek.com/v1"
+    if provider == "anthropic":
+        # anthropic SDK 的 base_url 默认 https://api.anthropic.com,路径 /v1/messages
+        # 由 SDK 拼接 —— 代理转发段 = upstream base + SDK 相对路径,刚好对齐
+        return (os.environ.get("ANTHROPIC_API_KEY", ""),
+                os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com"))
     if provider == "qwen":
         return (os.environ.get("DASHSCOPE_API_KEY", ""),
                 "https://dashscope.aliyuncs.com/compatible-mode/v1")
@@ -157,15 +173,16 @@ def ensure_preset_upstream(provider: str) -> dict:
     os.environ 中的明文 key。Broker 不可达 → 抛异常,由调用方 fail-closed
     (§5.2:不回退到进程内明文 key)。
     """
-    if provider not in _PRESET_PROXY_PROVIDERS:
-        raise BrokerUnavailable(f"{provider} 不支持凭证收编(非 OpenAI 兼容家族)")
+    style = _PRESET_AUTH_STYLE.get(provider)
+    if style is None:
+        raise BrokerUnavailable(f"{provider} 不支持凭证收编(非收编家族)")
     key, base = _preset_env(provider)
     if not key or not base:
         raise BrokerUnavailable(f"{provider} 未配置 API Key 或 BASE_URL,无法收编")
     client = get_broker_client()
     ref = f"llm:preset:{provider}"
     client.vault_store(ref, "llm_api_key", key)
-    client.register_chat_upstream(ref, base)
+    client.register_chat_upstream(ref, base, auth_style=style)
     _mirrored_presets.add(provider)
     # chat_proxy_for 参数是 URL 段(代理侧自加 "llm:" 前缀),不是完整 ref
     return chat_proxy_for(f"preset:{provider}")

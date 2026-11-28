@@ -186,6 +186,7 @@ _PRESET_KEY_ENVS = {
     "qwen":     ("DASHSCOPE_API_KEY",),
     "minimax":  ("MINIMAX_API_KEY",),
     "generic":  ("LLM_API_KEY", "GENERIC_LLM_API_KEY"),
+    "anthropic": ("ANTHROPIC_API_KEY",),
 }
 
 
@@ -292,6 +293,25 @@ class ModelRouter:
         try:
             if p == "anthropic":
                 import anthropic
+                # §8.2 协议扩展:anthropic 经 Broker 收编(x-api-key 头族)——
+                # SDK 指向回环代理且仅持会话令牌(SDK 本就发 x-api-key 头,
+                # 代理按登记的 auth style 注入真凭证);成功后擦明文 env,
+                # 失败 fail-closed(§5.2),不回退进程内明文 key。
+                from ..security import broker_runtime
+                if broker_runtime.broker_enabled():
+                    if not (os.environ.get("ANTHROPIC_API_KEY") or _preset_mirrored(p)):
+                        return None, "未配置 ANTHROPIC_API_KEY"
+                    try:
+                        endpoint = broker_runtime.ensure_preset_upstream(p)
+                    except Exception as e:
+                        return None, f"preset 凭证收编失败(fail-closed): {e}"
+                    os.environ.pop("ANTHROPIC_API_KEY", None)
+                    try:
+                        return (anthropic.Anthropic(api_key=endpoint["api_key"],
+                                                    base_url=endpoint["base_url"],
+                                                    timeout=30.0, max_retries=2), "")
+                    except Exception as e:
+                        return None, f"构造 client 失败: {e}"
                 key = os.environ.get("ANTHROPIC_API_KEY")
                 return (anthropic.Anthropic(api_key=key, timeout=30.0) if key else None,
                         "" if key else "未配置 ANTHROPIC_API_KEY")

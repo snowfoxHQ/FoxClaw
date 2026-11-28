@@ -958,6 +958,8 @@ class _Upstream:
             def do_POST(self) -> None:
                 length = int(self.headers.get("Content-Length") or 0)
                 outer.seen["auth"] = self.headers.get("Authorization", "")
+                outer.seen["x_api_key"] = self.headers.get("x-api-key", "")
+                outer.seen["anthropic_version"] = self.headers.get("anthropic-version", "")
                 outer.seen["body"] = self.rfile.read(length) if length else b""
                 body = b'{"choices":[{"message":{"content":"pong"}}]}'
                 self.send_response(200)
@@ -1059,6 +1061,61 @@ class TestChatProxy:
         finally:
             up.stop()
             p.stop()
+
+    # ── §8.2 协议扩展:auth style(x-api-key 头族,收编非 OpenAI 兼容家族) ──
+
+    def test_auth_style_x_api_key_injection(self):
+        """x-api-key style:入站令牌走 x-api-key 头也认,上游收到真凭证。"""
+        import httpx
+
+        up = _Upstream()
+        up.start()
+        try:
+            p = self._proxy()
+            p.register_upstream("llm:m1", up.url, auth_style="x-api-key")
+            proxy_port = p.start()
+            # anthropic SDK 形态:api_key=会话令牌走 x-api-key 头 + anthropic-version
+            r = httpx.post(f"http://127.0.0.1:{proxy_port}/llm/m1/v1/messages",
+                           headers={"x-api-key": "sess-tok",
+                                    "anthropic-version": "2023-06-01",
+                                    "Content-Type": "application/json"},
+                           json={"model": "m"})
+            assert r.status_code == 200 and "pong" in r.text
+            assert up.seen["x_api_key"] == SECRET, "上游必须经 x-api-key 收到真凭证"
+            assert up.seen["auth"] == "", "x-api-key style 不得再发 Authorization"
+            assert up.seen["anthropic_version"] == "2023-06-01", "版本头须透传"
+            assert "sess-tok" not in r.text, "会话令牌不得出现在代理响应中"
+        finally:
+            up.stop()
+            p.stop()
+
+    def test_session_token_via_any_header_form(self):
+        """会话令牌三通道等价:Bearer / x-api-key / x-goog-api-key 任一都认。"""
+        import httpx
+
+        up = _Upstream()
+        up.start()
+        try:
+            p = self._proxy()
+            p.register_upstream("llm:m1", up.url)  # bearer style
+            proxy_port = p.start()
+            for form in ({"x-api-key": "sess-tok"}, {"x-goog-api-key": "sess-tok"}):
+                r = httpx.post(f"http://127.0.0.1:{proxy_port}/llm/m1/chat/completions",
+                               headers={**form, "Content-Type": "application/json"},
+                               json={"model": "m"})
+                assert r.status_code == 200, f"{form} 应被认作有效会话凭证"
+            r = httpx.post(f"http://127.0.0.1:{proxy_port}/llm/m1/chat/completions",
+                           headers={"x-api-key": "wrong"},
+                           json={"model": "m"})
+            assert r.status_code == 401, "错令牌仍 401"
+        finally:
+            up.stop()
+            p.stop()
+
+    def test_unknown_auth_style_rejected(self):
+        p = self._proxy()
+        with pytest.raises(ValueError):
+            p.register_upstream("llm:m1", "http://127.0.0.1:1", auth_style="query-key")
 
 
 class TestChatProxyE2E:
@@ -1172,6 +1229,64 @@ class TestPresetEnrollment:
         assert "deepseek" in router._fallback_order()
         monkeypatch.setattr(broker_runtime, "_mirrored_presets", set())
         assert ModelRouter()._auto_detect() == "stub"
+
+    def test_anthropic_enrollment_uses_proxy_and_scrubs_env(self, test_dir, monkeypatch):
+        """§8.2 协议扩展:anthropic(x-api-key 头族)收编——真实 Broker 子进程 E2E。"""
+        import httpx
+
+        from foxclaw.core.model_router import ModelRouter
+        from foxclaw.security import broker_runtime
+
+        up = _Upstream()
+        up.start()
+        monkeypatch.setenv("FOXCLAW_CREDENTIAL_BROKER", "1")
+        monkeypatch.setenv("FOXCLAW_DATA_DIR", str(test_dir))
+        monkeypatch.setenv("FOXCLAW_CRED_VAULT", "memory")
+        monkeypatch.setenv("ANTHROPIC_API_KEY", SECRET)
+        monkeypatch.setenv("ANTHROPIC_BASE_URL", up.url)  # 假上游,避免测试流量出公网
+        monkeypatch.setattr(broker_runtime, "_client", None)
+        monkeypatch.setattr(broker_runtime, "_mirrored_presets", set())
+        try:
+            router = ModelRouter(provider="anthropic")
+            assert router.provider_state == "READY"
+            client = router._client
+            assert str(client.api_key) == broker_runtime.get_broker_client().session_token, \
+                "SDK 只持会话令牌,不是真 key"
+            assert str(client.base_url).startswith("http://127.0.0.1:")
+            assert os.environ.get("ANTHROPIC_API_KEY") is None, "收编成功后必须擦除明文 env"
+            assert broker_runtime.preset_mirrored("anthropic")
+            # 端到端:anthropic SDK 形态(x-api-key 会话令牌 + /v1/messages),
+            # 代理按 x-api-key style 注入真凭证
+            endpoint = broker_runtime.chat_proxy_for("preset:anthropic")
+            r = httpx.post(f"{endpoint['base_url'].rstrip('/')}/v1/messages",
+                           headers={"x-api-key": endpoint["api_key"],
+                                    "anthropic-version": "2023-06-01"},
+                           json={"model": "m", "max_tokens": 1, "messages": []})
+            assert r.status_code == 200
+            assert up.seen["x_api_key"] == SECRET
+            assert up.seen["auth"] == "", "x-api-key style 不发 Bearer"
+        finally:
+            up.stop()
+            if broker_runtime._client is not None:
+                broker_runtime._client.close()
+            broker_runtime._client = None
+
+    def test_anthropic_enrollment_fail_closed(self, monkeypatch):
+        from foxclaw.core.model_router import ModelRouter
+        from foxclaw.security import broker_runtime
+
+        monkeypatch.setenv("ANTHROPIC_API_KEY", SECRET)
+        monkeypatch.setattr(broker_runtime, "broker_enabled", lambda: True)
+        monkeypatch.setattr(broker_runtime, "_mirrored_presets", set())
+
+        def boom():
+            raise broker_runtime.BrokerUnavailable("进程退出")
+
+        monkeypatch.setattr(broker_runtime, "get_broker_client", boom)
+        router = ModelRouter.__new__(ModelRouter)
+        client, err = router._build_client("anthropic", "m")
+        assert client is None and "fail-closed" in err
+        assert os.environ.get("ANTHROPIC_API_KEY") == SECRET, "收编失败不得擦 env(可重试)"
 
 
 class TestModelRouterCustomProxy:
