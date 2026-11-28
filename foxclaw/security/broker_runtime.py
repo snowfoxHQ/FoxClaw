@@ -120,6 +120,57 @@ def chat_proxy_for(name: str) -> dict:
             "api_key": client.session_token}
 
 
+# ── preset providers 凭证收编(基准 §8.2/T01 收尾) ──────────────────────────
+
+# 仅 OpenAI 兼容家族可走回环代理;anthropic/google 为非 OpenAI 协议 SDK,
+# 代理不适用(维持 env 注入,记录为已知例外);local 无真实凭证,无需收编。
+_PRESET_PROXY_PROVIDERS = frozenset({"openai", "deepseek", "qwen", "minimax", "generic"})
+_mirrored_presets: set[str] = set()
+
+
+def preset_mirrored(provider: str) -> bool:
+    """该 preset provider 的 key 是否已收编进 Broker(供路由探测在 env 擦除后仍可见)。"""
+    return provider in _mirrored_presets
+
+
+def _preset_env(provider: str) -> tuple[str, str]:
+    """读取 preset provider 的 (env key, upstream base)。"""
+    if provider == "openai":
+        return os.environ.get("OPENAI_API_KEY", ""), "https://api.openai.com/v1"
+    if provider == "deepseek":
+        return os.environ.get("DEEPSEEK_API_KEY", ""), "https://api.deepseek.com/v1"
+    if provider == "qwen":
+        return (os.environ.get("DASHSCOPE_API_KEY", ""),
+                "https://dashscope.aliyuncs.com/compatible-mode/v1")
+    if provider == "minimax":
+        return (os.environ.get("MINIMAX_API_KEY", ""),
+                os.environ.get("MINIMAX_BASE_URL", "https://api.minimaxi.com/v1"))
+    key = os.environ.get("LLM_API_KEY") or os.environ.get("GENERIC_LLM_API_KEY") or ""
+    base = os.environ.get("LLM_BASE_URL") or os.environ.get("GENERIC_LLM_BASE_URL") or ""
+    return key, base
+
+
+def ensure_preset_upstream(provider: str) -> dict:
+    """preset provider 凭证收编:env key → Broker Vault + 回环代理登记。
+
+    幂等(同 ref 覆盖入库);成功返回 chat_proxy 形状端点,调用方应随后擦除
+    os.environ 中的明文 key。Broker 不可达 → 抛异常,由调用方 fail-closed
+    (§5.2:不回退到进程内明文 key)。
+    """
+    if provider not in _PRESET_PROXY_PROVIDERS:
+        raise BrokerUnavailable(f"{provider} 不支持凭证收编(非 OpenAI 兼容家族)")
+    key, base = _preset_env(provider)
+    if not key or not base:
+        raise BrokerUnavailable(f"{provider} 未配置 API Key 或 BASE_URL,无法收编")
+    client = get_broker_client()
+    ref = f"llm:preset:{provider}"
+    client.vault_store(ref, "llm_api_key", key)
+    client.register_chat_upstream(ref, base)
+    _mirrored_presets.add(provider)
+    # chat_proxy_for 参数是 URL 段(代理侧自加 "llm:" 前缀),不是完整 ref
+    return chat_proxy_for(f"preset:{provider}")
+
+
 def _install_task_hook() -> None:
     """把 TaskContext 终态接到撤销钩子(idempotent)。"""
     global _hook_installed

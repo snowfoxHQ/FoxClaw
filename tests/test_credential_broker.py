@@ -1087,6 +1087,93 @@ class TestChatProxyE2E:
                 client.close()
 
 
+class TestPresetEnrollment:
+    """§8.2/T01 收尾:preset OpenAI 兼容家族凭证收编(env key → Vault + 回环代理)。"""
+
+    def test_preset_build_uses_proxy_and_scrubs_env(self, test_dir, monkeypatch):
+        """真实 Broker 子进程:收编后 SDK 仅持会话令牌,os.environ 明文被擦除。"""
+        import httpx
+
+        from foxclaw.core.model_router import ModelRouter
+        from foxclaw.security import broker_runtime
+
+        up = _Upstream()
+        up.start()
+        monkeypatch.setenv("FOXCLAW_CREDENTIAL_BROKER", "1")
+        monkeypatch.setenv("FOXCLAW_DATA_DIR", str(test_dir))
+        monkeypatch.setenv("FOXCLAW_CRED_VAULT", "memory")
+        monkeypatch.setenv("LLM_API_KEY", SECRET)
+        monkeypatch.setenv("LLM_BASE_URL", up.url)  # generic 指向假上游,避免测试流量出公网
+        monkeypatch.setattr(broker_runtime, "_client", None)
+        monkeypatch.setattr(broker_runtime, "_mirrored_presets", set())
+        try:
+            router = ModelRouter(provider="generic")
+            assert router.provider_state == "READY"
+            endpoint = broker_runtime.chat_proxy_for("preset:generic")
+            client = router._client
+            assert str(client.api_key) == broker_runtime.get_broker_client().session_token, \
+                "SDK 客户端只持有会话令牌,不是真 key"
+            assert str(client.base_url).startswith("http://127.0.0.1:")
+            assert os.environ.get("LLM_API_KEY") is None, "收编成功后必须擦除明文 env"
+            assert broker_runtime.preset_mirrored("generic")
+            # 端到端:经回环代理调用,上游收到真 key(Bearer 注入在 Broker 内完成)
+            r = httpx.post(f"{endpoint['base_url'].rstrip('/')}/chat/completions",
+                           headers={"Authorization": f"Bearer {endpoint['api_key']}"},
+                           json={"model": "m"})
+            assert r.status_code == 200
+            assert up.seen["auth"] == f"Bearer {SECRET}"
+        finally:
+            up.stop()
+            if broker_runtime._client is not None:
+                broker_runtime._client.close()
+            broker_runtime._client = None
+
+    def test_preset_disabled_keeps_env_path(self, test_dir, monkeypatch):
+        from foxclaw.core.model_router import ModelRouter
+        from foxclaw.security import broker_runtime
+
+        monkeypatch.delenv("FOXCLAW_CREDENTIAL_BROKER", raising=False)
+        monkeypatch.setenv("FOXCLAW_DATA_DIR", str(test_dir))
+        monkeypatch.setenv("DEEPSEEK_API_KEY", SECRET)
+        monkeypatch.setattr(broker_runtime, "_mirrored_presets", set())
+        router = ModelRouter(provider="deepseek")
+        assert router.provider_state == "READY"
+        assert router._client.api_key == SECRET, "开关关闭 = 零行为变化(env 路径不变)"
+        assert os.environ.get("DEEPSEEK_API_KEY") == SECRET
+
+    def test_preset_enrollment_fail_closed(self, monkeypatch):
+        from foxclaw.core.model_router import ModelRouter
+        from foxclaw.security import broker_runtime
+
+        monkeypatch.setenv("DEEPSEEK_API_KEY", SECRET)
+        monkeypatch.setattr(broker_runtime, "broker_enabled", lambda: True)
+        monkeypatch.setattr(broker_runtime, "_mirrored_presets", set())
+
+        def boom():
+            raise broker_runtime.BrokerUnavailable("进程退出")
+
+        monkeypatch.setattr(broker_runtime, "get_broker_client", boom)
+        router = ModelRouter.__new__(ModelRouter)  # 直接测 _build_client
+        client, err = router._build_client("deepseek", "m")
+        assert client is None and "fail-closed" in err
+        assert os.environ.get("DEEPSEEK_API_KEY") == SECRET, "收编失败不得擦 env(可重试)"
+
+    def test_detection_and_fallback_see_mirrored_providers(self, monkeypatch):
+        from foxclaw.core.model_router import ModelRouter
+        from foxclaw.security import broker_runtime
+
+        for env in ("DEEPSEEK_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY",
+                    "LLM_PROVIDER", "FOXCLAW_PROVIDER"):
+            monkeypatch.delenv(env, raising=False)
+        monkeypatch.setattr(broker_runtime, "_mirrored_presets", {"deepseek"})
+        assert ModelRouter()._auto_detect() == "deepseek", \
+            "env 擦除后,已收编 provider 对路由探测仍可见"
+        router = ModelRouter(provider="openai")
+        assert "deepseek" in router._fallback_order()
+        monkeypatch.setattr(broker_runtime, "_mirrored_presets", set())
+        assert ModelRouter()._auto_detect() == "stub"
+
+
 class TestModelRouterCustomProxy:
     def _router(self, test_dir):
         import os as _os

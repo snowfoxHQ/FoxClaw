@@ -179,6 +179,26 @@ PROVIDER_ENV = {
     "generic":   "LLM_API_KEY",
 }
 
+# §8.2/T01 收尾:preset 收编成功后从 os.environ 擦除的明文 key 变量
+_PRESET_KEY_ENVS = {
+    "openai":   ("OPENAI_API_KEY",),
+    "deepseek": ("DEEPSEEK_API_KEY",),
+    "qwen":     ("DASHSCOPE_API_KEY",),
+    "minimax":  ("MINIMAX_API_KEY",),
+    "generic":  ("LLM_API_KEY", "GENERIC_LLM_API_KEY"),
+}
+
+
+def _preset_mirrored(p: str) -> bool:
+    """该 preset provider 的 key 是否已收编进 Broker(env 擦除后探测仍要可见)。"""
+    if p not in _PRESET_KEY_ENVS:
+        return False
+    try:
+        from ..security import broker_runtime
+        return broker_runtime.preset_mirrored(p)
+    except Exception:
+        return False
+
 
 def _chunk_text(text, size: int = 8):
     """把文本切成小块逐个 yield(stub/降级时模拟流式,按字符定长,兼容中英)。"""
@@ -242,7 +262,7 @@ class ModelRouter:
         if forced and forced in PROVIDER_ENV:
             return forced
         for p in ["anthropic", "openai", "deepseek", "google", "qwen", "local", "minimax", "generic"]:
-            if os.environ.get(PROVIDER_ENV[p]):
+            if os.environ.get(PROVIDER_ENV[p]) or _preset_mirrored(p):
                 return p
         return "stub"
 
@@ -313,6 +333,29 @@ class ModelRouter:
                         extra = {str(k): str(v) for k, v in parsed.items()}
                 if not (key and base):
                     return None, f"未配置 {p} 的 API Key 或 BASE_URL(检查 .env)"
+                # §8.2/T01 收尾:preset OpenAI 兼容家族经 Broker 收编——env key
+                # 镜像进 Vault + 回环代理登记,SDK 仅持会话令牌,成功后擦明文 env。
+                # 收编失败 fail-closed(§5.2),不回退进程内明文 key。
+                if p in ("openai", "deepseek", "qwen", "minimax", "generic"):
+                    from ..security import broker_runtime
+                    if broker_runtime.broker_enabled():
+                        try:
+                            endpoint = broker_runtime.ensure_preset_upstream(p)
+                        except Exception as e:
+                            return None, f"preset 凭证收编失败(fail-closed): {e}"
+                        for _env in _PRESET_KEY_ENVS[p]:
+                            os.environ.pop(_env, None)
+                        try:
+                            client = (OpenAI(api_key=endpoint["api_key"],
+                                             base_url=endpoint["base_url"],
+                                             timeout=30.0, max_retries=2,
+                                             default_headers=extra) if extra else
+                                      OpenAI(api_key=endpoint["api_key"],
+                                             base_url=endpoint["base_url"],
+                                             timeout=30.0, max_retries=2))
+                        except Exception as e:
+                            return None, f"构造 client 失败: {e}"
+                        return client, ""
                 return (OpenAI(api_key=key, base_url=base, timeout=30.0, max_retries=2,
                                default_headers=extra) if extra else
                         OpenAI(api_key=key, base_url=base, timeout=30.0, max_retries=2),
@@ -349,7 +392,8 @@ class ModelRouter:
         """调用顺序:active 优先,再按优先级补上其它已配 key 的 provider。"""
         order = [self.provider]
         for p in ["anthropic", "openai", "deepseek", "google", "qwen", "local", "minimax", "generic"]:
-            if p != self.provider and os.environ.get(PROVIDER_ENV.get(p, ""), ""):
+            if p != self.provider and (os.environ.get(PROVIDER_ENV.get(p, ""), "")
+                                       or _preset_mirrored(p)):
                 order.append(p)
         return order
 
