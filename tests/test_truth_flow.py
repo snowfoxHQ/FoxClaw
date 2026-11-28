@@ -20,6 +20,16 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 
 def main():
+    # 防跨测试 env 泄漏:断言依赖 stub 路由(run_task 结果内容确定)。任何先前
+    # 测试泄漏的非空 provider key/显式 provider 都会让路由放弃 stub → LLM 全
+    # 失败 → 真值内容含「本次任务未完成」→ 命中 M2 视野测试被拒 → 召回空
+    # (曾致 flaky;泄漏源已修,此处为纵深防御)。
+    for _k in ("DEEPSEEK_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY",
+               "GOOGLE_API_KEY", "DASHSCOPE_API_KEY", "FOXCLAW_API_KEY",
+               "FOXCLAW_PROVIDER", "FOXCLAW_MODEL", "FOXCLAW_MODEL_FAST",
+               "FOXCLAW_MODEL_SMART", "LLM_API_KEY", "GENERIC_LLM_API_KEY",
+               "MINIMAX_API_KEY"):
+        os.environ[_k] = ""
     print("=" * 60)
     print("真值流 · 全路径触发(P2)")
     print("=" * 60)
@@ -44,6 +54,11 @@ def main():
 
         print("\n【3】共享真值记录:直连任务经 TruthPipeline 产生 shared 记录,跨 Agent 可见")
         shared = os_.hmr.recall(query="分析我的月度开支 处理", agent_id="office", top_k=10)
+        print(f"    [diag] recall(office) 共 {len(shared)} 条")
+        for m in shared[:5]:
+            print(f"    [diag]   shared={m.get('shared')} owner={m.get('owner') or m.get('agent_id')} vis={m.get('visibility')} content={str(m.get('content',''))[:40]!r}")
+        shared_any = os_.hmr.recall(query="分析我的月度开支 处理", agent_id=None, top_k=10)
+        print(f"    [diag] recall(None) 共 {len(shared_any)} 条")
         shared_hits = [m for m in shared if m.get("shared")]
         assert shared_hits, "直连任务应产生 shared=True 真值记录(修复:此前仅分发路径有)"
         print(f"  ✓ office 召回到 {len(shared_hits)} 条共享真值记录(来自 finance 的直连任务)")

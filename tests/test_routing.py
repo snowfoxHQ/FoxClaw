@@ -4,6 +4,27 @@ import pytest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+# 本文件直接读写 os.environ(不走 monkeypatch),且主用例是 xfail(strict=False
+# ——测试体照常运行,可能中途 assert 失败提前退出)。不恢复则 provider env
+# 泄漏到后续测试:曾致 test_truth_flow flaky(FOXCLAW_PROVIDER=deepseek 残留
+# → 路由放弃 stub → LLM 全失败 → 真值内容命中 M2 视野测试被拒 → 召回空)。
+_ROUTING_ENV_KEYS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "DEEPSEEK_API_KEY",
+                     "GOOGLE_API_KEY", "DASHSCOPE_API_KEY", "FOXCLAW_API_KEY",
+                     "FOXCLAW_PROVIDER", "FOXCLAW_MODEL", "FOXCLAW_MODEL_FAST",
+                     "FOXCLAW_MODEL_SMART", "LLM_API_KEY", "GENERIC_LLM_API_KEY",
+                     "MINIMAX_API_KEY")
+
+
+@pytest.fixture(autouse=True)
+def _restore_routing_env():
+    before = {k: os.environ.get(k) for k in _ROUTING_ENV_KEYS}
+    yield
+    for k, v in before.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
+
 
 @pytest.mark.xfail(
     reason="pre-existing 失败:本地 stub 无外部 API 时,fallback 链全模型降级后断言 '全部模型失败' 不一致;需真实 provider 配置(fast/smart 多档)才能过。",
