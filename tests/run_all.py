@@ -164,6 +164,8 @@ TESTS = [
      "断点恢复(checkpoint)"),
     ("test_credential_broker.py",
      "凭证隔离 G1(Vault/Broker/审计/IPC,fail-closed)"),
+    ("test_drift_guards.py",
+     "防漂移门禁(宪章:默认值快照/冷启动回归/import 门禁)"),
     ("test_secrets.py",
      "密钥处理(脱敏/不留痕)"),
     ("test_sensitive_write.py",
