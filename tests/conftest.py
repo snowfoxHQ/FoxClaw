@@ -46,6 +46,8 @@ os.environ.setdefault("FOXCLAW_DATA_DIR", tempfile.mkdtemp(prefix="foxclaw_test_
 # CI/回归环境多为无 OS 凭据库的 headless Linux,这里统一显式放开旧回退,
 # 让存量用例(走 _add / McpStore 落盘)保持原语义;fail-closed 行为由
 # test_secrets 的专用用例(delenv 后断言)单独钉住。
+# 【保质期】本放开与 FOXCLAW_ALLOW_OBF_SECRETS 开关是迁移期阀门:
+# 基准 §8.2 独立低权限服务账户落地(真正的安全存储路径)后一并删除。
 os.environ.setdefault("FOXCLAW_ALLOW_OBF_SECRETS", "1")
 
 

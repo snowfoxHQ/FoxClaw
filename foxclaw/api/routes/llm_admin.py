@@ -60,6 +60,12 @@ def _save_key(name: str, key: str) -> dict:
     `FOXCLAW_ALLOW_OBF_SECRETS=1` 恢复旧回退行为。读取侧始终兼容旧的
     `api_key_obf` 记录。两个键总是成对写,免得「旧密文 + 新标记」并存导致
     has_key 与读取路径对不上。
+
+    【保质期】`FOXCLAW_ALLOW_OBF_SECRETS` 是迁移期阀门,不是永久配置:
+    凭证隔离基准 §8.2 的后续增强(独立低权限服务账户/等价的跨平台安全存储)
+    在 foxclaw 落地、headless 环境有了真正的安全存储路径后,本开关连同回退
+    分支、tests/conftest.py 的放开与 test_secrets.py 的 opt-in 用例一并删除,
+    headless 凭证存储一律走安全路径。
     """
     key = (key or "").strip()
     if not key:

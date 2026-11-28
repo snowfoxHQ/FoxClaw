@@ -15,6 +15,11 @@
 旧格式兼容:已存在的明文 headers(无 `headers_kr` 标记)照常读取;下次 save
 时按上述规则迁移。server 被移除/改配置后,keyring 中不再被引用的条目会被
 `_cleanup_stale_entries` 清掉,不留孤儿凭证。
+
+【保质期】`FOXCLAW_ALLOW_OBF_SECRETS` 是迁移期阀门(与 llm_admin._save_key
+同款):凭证隔离基准 §8.2 的后续增强(独立低权限服务账户/等价的跨平台安全
+存储)在 foxclaw 落地、headless 环境有了真正的安全存储路径后,本开关连同
+回退分支、tests/conftest.py 的放开与 test_secrets.py 的 opt-in 用例一并删除。
 """
 from __future__ import annotations
 import json
