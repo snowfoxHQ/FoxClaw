@@ -34,7 +34,7 @@ Foxclaw can see the screen and operate the mouse, keyboard, windows, clipboard, 
 - **Everything is auditable**: every allow, deny and pending confirmation enters the unified audit chain.
 - **Local by default**: the server listens on localhost only; exposing it requires an access key.
 
-See [docs/配置指南.md](docs/配置指南.md) for the specific settings.
+See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for the specific settings.
 
 Desktop control is currently Windows-only. Confirmation replies over messaging channels are not wired yet — the web UI has confirmation cards, so a desktop write started from a channel stays pending.
 

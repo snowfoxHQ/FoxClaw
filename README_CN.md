@@ -167,7 +167,7 @@ FoxClaw 可以操作电脑，但不会因为具备操作能力就默认获得执
 - 网页端已提供确认卡片。
 - 从消息渠道发起的桌面写操作，目前会停留在待确认状态。
 
-详细配置见：[docs/配置指南.md](docs/配置指南.md)。
+详细配置见：[docs/CONFIGURATION_CN.md](docs/CONFIGURATION_CN.md)。
 
 ---
 
