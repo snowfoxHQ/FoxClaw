@@ -122,11 +122,14 @@ class DesktopService:
         ok, why, path = _scope.check_path(a.get("path", ""))
         if not ok:
             return {"ok": False, "scope_denied": True, "error": f"文件操作被范围限制拒绝:{why}"}
+        expected = a.get("expected_fingerprint")
+        if expected is not None and not isinstance(expected, dict):
+            return {"ok": False, "error": "expected_fingerprint 必须是对象或省略"}
         if sub == "write":
             return await self._run(file_write_sync, path, a.get("content", ""),
-                                   bool(a.get("append", False)))
+                                   bool(a.get("append", False)), expected)
         if sub == "delete":
-            return await self._run(file_delete_sync, path)
+            return await self._run(file_delete_sync, path, expected)
         if sub == "read":
             return await self._run(file_read_sync, path)
         # 未知子动作明确拒绝
