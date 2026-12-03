@@ -26,7 +26,6 @@ def file_read_sync(path: str, limit: int = 1_000_000) -> dict:
     if len(data) > limit:
         return {"ok": False, "error": f"文件过大({len(data)}B > {limit}B)，拒绝读取"}
     text = data.decode("utf-8", errors="replace")
-    st = p.stat()
     return {
         "ok": True,
         "path": str(p),

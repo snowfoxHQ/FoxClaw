@@ -1,8 +1,6 @@
 """C3: 文件读取后若被外部修改,写入/删除必须拒绝,不静默覆盖。"""
 from __future__ import annotations
 
-import pytest
-
 from foxclaw.desktop.file_ops import (
     file_delete_sync,
     file_read_sync,
