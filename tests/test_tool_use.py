@@ -257,7 +257,7 @@ def test_desktop_tool_capabilities():
         assert cap["destructive"] is False and cap["parallel_safe"] is True
     cap = T.tool_capability("desktop_act")
     assert cap["side_effect"] == "write" and cap["read_only"] is False
-    assert cap["destructive"] is False, "工具级不标 destructive(避免触发 SC-05 critical 契约)"
+    assert cap["destructive"] is False, "工具级不标 destructive(避免误触关键工具契约)"
 
 
 def test_desktop_act_not_critical():
