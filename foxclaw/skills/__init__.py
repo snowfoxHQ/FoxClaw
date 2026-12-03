@@ -184,7 +184,11 @@ class SkillAdapter :
         self .sentinel =sentinel 
         if executor is None :
             from .executor import GovernanceExecutor 
-            executor =GovernanceExecutor (start_monitor =False )
+            import os as _os
+            # 独立构造的 adapter 没有生产装配注入的共享 executor；配置了 serve 时
+            # 必须启动健康监控，否则健康状态永久为 unreachable、serve 模式一直 fail-closed。
+            _use_serve =bool (_os.environ.get ("FOXCLAW_SERVE_URL","").strip ())
+            executor =GovernanceExecutor (start_monitor =_use_serve )
         self .executor =executor 
         self .skill_policy :SkillPolicy |None =None 
         from .permission import PermissionRules 

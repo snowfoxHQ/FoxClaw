@@ -582,9 +582,11 @@ def test_write_entrypoints_are_routed_and_api_paths_use_the_wrappers ():
     if any (kw .arg =="decision_id"and "serve:"in ast .unparse (kw .value )
     for kw in c .keywords )]
     assert len (claim_calls )==1 ,"认领执行必须绑定契约任务身份(decision_id=serve:{cid})"
-    assert "self.executor.route(skill)"in skill_source 
-    assert "executor.route(spec)"in action_source 
-    assert "executor.route(spec)"in desktop_source 
+    # 用正则容忍源码中的空格差异(tokenize 重写可能插入空格),断言的是调用关系而非字面排版。
+    import re as _re
+    assert _re.search(r"executor\s*\.\s*route\s*\(\s*skill\s*\)", skill_source)
+    assert _re.search(r"executor\s*\.\s*route\s*\(\s*spec\s*\)", action_source)
+    assert _re.search(r"executor\s*\.\s*route\s*\(\s*spec\s*\)", desktop_source)
     assert "_invoke_desktop_act"in agent_source and "cap(action=action"in agent_source 
     assert "os_instance().browser_act"in api_browser 
     assert "os_instance().desktop_act"in api_desktop 

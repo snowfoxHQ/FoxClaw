@@ -273,6 +273,18 @@ async def health_ready():
         else:
             comps["embedding"] = "ok"
     comps["mcp_server"] = "on" if getattr(o, "mcp_manager", None) is not None else "off"
+    # 双模执行治理:仅当配置了治理服务时展示其健康态,未配置的用户看不到这一项。
+    # 状态映射:ok → ok,degraded/unreachable → down;未配置 → off(不影响顶层就绪)。
+    _exec = getattr(o, "execution_executor", None)
+    _serve_cfg = os.environ.get("FOXCLAW_SERVE_URL", "").strip()
+    if _exec is not None and _serve_cfg:
+        try:
+            _h = _exec.health if hasattr(_exec, "health") else _exec.svc.health
+            _st = str(_h.get("status", "unreachable")) if isinstance(_h, dict) else "unreachable"
+            comps["serve"] = ("ok" if _st == "ok"
+                              else "down" if _st in ("degraded", "unreachable") else _st)
+        except Exception:
+            comps["serve"] = "down"
     down = [k for k, v in comps.items() if v == "down"]
     # 保管链状态单列,不进 components/degraded:保管缺失只影响"以后保存凭证"
     # (503),不影响服务运行——已存好的 key 照常可用。顶层 ok 语义未动。
