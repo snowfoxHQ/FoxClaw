@@ -56,9 +56,9 @@ def test_governance_switch_defaults_snapshot():
     """治理开关默认值快照:任何默认值变化都必须有意更新此快照。"""
     for env, default, rel, why in _GOVERNANCE_SWITCHES:
         src = (_PROJECT_ROOT / rel).read_text(encoding="utf-8")
-        # 匹配 os.environ.get("ENV", "<default>") 的字面默认值
+        # 匹配 os.environ.get("ENV", "<default>") 的字面默认值;容忍源码中的空格差异。
         pat = re.compile(
-            r'environ\.get\(\s*"' + re.escape(env) + r'"\s*,\s*'
+            r'environ\s*\.\s*get\s*\(\s*"' + re.escape(env) + r'"\s*,\s*'
             r'(?:f?")([^"]*)("|\'|\))')
         m = pat.search(src)
         assert m is not None, f"{env} 的读取点在 {rel} 中找不到 —— 若移除了该开关,须同步更新宪章与本快照"

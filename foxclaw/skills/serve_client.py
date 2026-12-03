@@ -4,15 +4,15 @@
 本模块只负责「和 Serve 说上话」:五工具调用、健康探针、降级告警、
 不确定结果(网络异常后受理状态未知)的记忆与幂等重查。
 """
-from __future__ import annotations 
+from __future__ import annotations
 
-import json 
-import os 
-import threading 
-import time 
-import uuid 
-from pathlib import Path 
-from urllib .parse import urlparse 
+import json
+import os
+import threading
+import time
+import uuid
+from pathlib import Path
+from urllib .parse import urlparse
 
 from .serve_types import (
 _STATUS_CATEGORIES ,
@@ -30,29 +30,29 @@ class ServeClient :
     token :str |None =None ,token_file :str |None =None ,
     health_interval :float |None =None ,client =None ,
     start_monitor :bool =True ):
-        self .serve_url =(serve_url if serve_url is not None else 
+        self .serve_url =(serve_url if serve_url is not None else
         os .environ .get ("FOXCLAW_SERVE_URL","")).strip ()
         raw_token =token if token is not None else os .environ .get ("FOXCLAW_SERVE_TOKEN","")
-        self ._token_file =(token_file if token_file is not None else 
+        self ._token_file =(token_file if token_file is not None else
         os .environ .get ("FOXCLAW_SERVE_TOKEN_FILE","")).strip ()
         if not raw_token and self ._token_file :
             raw_token =Path (self ._token_file ).expanduser ().read_text (encoding ="utf-8").strip ()
         self ._token =raw_token .strip ()
-        self ._client =client 
+        self ._client =client
         interval =health_interval if health_interval is not None else float (
         os .environ .get ("FOXCLAW_SERVE_HEALTH_INTERVAL","").strip ()or "30")
         if interval <=0 :
             raise ValueError ("FOXCLAW_SERVE_HEALTH_INTERVAL 必须大于 0")
-        self .health_interval =interval 
+        self .health_interval =interval
         parsed =urlparse (self .serve_url )
-        if self .serve_url and (parsed .scheme not in ("http","https")or not parsed .hostname 
+        if self .serve_url and (parsed .scheme not in ("http","https")or not parsed .hostname
         or parsed .username or parsed .password ):
             raise ValueError ("FOXCLAW_SERVE_URL 必须是无内嵌凭证的 http(s) URL")
         self ._health_lock =threading .RLock ()
         self ._health ={"status":"unreachable","checked_at":None ,"reason":"未探测"}
-        self ._alert =None 
+        self ._alert =None
         self ._stop =threading .Event ()
-        self ._thread =None 
+        self ._thread =None
         self ._known_contracts :dict [str ,str ]={}
         self ._uncertain_keys :set [str ]=set ()
         self ._known_lock =threading .Lock ()
@@ -68,16 +68,16 @@ class ServeClient :
         elif not self ._token :
             self ._health ["reason"]="未配置 Serve bearer token"
 
-    @staticmethod 
+    @staticmethod
     def _category (status :str )->ServeCategory :
         return _STATUS_CATEGORIES .get (status ,ServeCategory .UNKNOWN )
 
-    @property 
+    @property
     def health (self )->dict :
         with self ._health_lock :
             return dict (self ._health )
 
-    @property 
+    @property
     def executor_mode (self )->str |None :
         """租户执行模式(health 能力明细): 'client'=client_delegated / 'server' / None=未知。
 
@@ -88,13 +88,13 @@ class ServeClient :
         for info in tenants .values ():
             mode =str ((info or {}).get ("executor")or "").strip ().lower ()
             if mode :
-                return mode 
-        return None 
+                return mode
+        return None
 
-    @property 
+    @property
     def recent_degradation (self )->dict |None :
         with self ._health_lock :
-            return dict (self ._alert )if self ._alert else None 
+            return dict (self ._alert )if self ._alert else None
 
     def close (self )->None :
         self ._stop .set ()
@@ -106,22 +106,22 @@ class ServeClient :
         if self ._client is not None :
             out =self ._client .call_tool (tool ,args )
         else :
-            from .mcp_client import call_streamable_http_tool 
+            from .mcp_client import call_streamable_http_tool
             out =call_streamable_http_tool (self .serve_url ,self ._headers (),tool ,args ,
             timeout =10.0 )
         if out .get ("isError"):
             raise RuntimeError ("MCP tool returned an error")
         structured =out .get ("structured")
         if isinstance (structured ,dict ):
-            return structured 
+            return structured
         content =out .get ("content","")
         try :
             decoded =json .loads (content )
         except (TypeError ,ValueError ):
-            raise RuntimeError ("MCP tool response was not a structured object")from None 
+            raise RuntimeError ("MCP tool response was not a structured object")from None
         if not isinstance (decoded ,dict ):
             raise RuntimeError ("MCP tool response was not an object")
-        return decoded 
+        return decoded
 
     def probe (self )->dict :
         if not self .serve_url or not self ._token :
@@ -138,17 +138,17 @@ class ServeClient :
                     reason =""
             except Exception as exc :
                 state ="unreachable"
-                reason =type (exc ).__name__ 
+                reason =type (exc ).__name__
         snapshot ={"status":state ,"checked_at":time .time (),"reason":reason }
         if state in ("ok","degraded"):
         # 保留租户能力明细(执行模式等),供路由决策
             try :
                 snapshot ["tenants"]=data .get ("tenants")or {}
             except Exception :
-                pass 
+                pass
         with self ._health_lock :
             previous =self ._health .get ("status")
-            self ._health =snapshot 
+            self ._health =snapshot
             if state !="ok":
                 self ._alert ={"at":snapshot ["checked_at"],"status":state ,
                 "reason":reason or "Serve health degraded"}
@@ -166,9 +166,9 @@ class ServeClient :
         alert ={"at":time .time (),"status":status ,"skill_id":skill_id ,
         "message":"auto 模式因 Serve 不可用而降级到本地执行"}
         with self ._health_lock :
-            self ._alert =alert 
+            self ._alert =alert
 
-    @staticmethod 
+    @staticmethod
     def _operation_args (skill ,args :dict )->dict :
         """Allow only declared operation parameters; exclude task/memory/context payloads."""
         if getattr (skill ,"arg_passthrough",False ):
@@ -176,17 +176,17 @@ class ServeClient :
         # Serve 契约必须携带同一参数。声明式白名单只用于技能参数(剥离 context 载荷)。
             return dict (args or {})
         params =getattr (skill ,"params",None )or {}
-        properties =params .get ("properties")if isinstance (params ,dict )else None 
+        properties =params .get ("properties")if isinstance (params ,dict )else None
         allowed =set (properties if isinstance (properties ,dict )else params )
         return {key :value for key ,value in (args or {}).items ()if key in allowed }
 
     def submit (self ,skill ,args :dict ,idempotency_key :str |None =None )->ServeResult :
-        key =idempotency_key or uuid .uuid4 ().hex 
+        key =idempotency_key or uuid .uuid4 ().hex
         intent =str (getattr (skill ,"id",""))
         operation_args =self ._operation_args (skill ,args )
         with self ._known_lock :
             known_contract_id =self ._known_contracts .get (key )
-            previously_uncertain =key in self ._uncertain_keys 
+            previously_uncertain =key in self ._uncertain_keys
         if previously_uncertain and not known_contract_id :
             return ServeResult (
             "unknown_outcome",ServeCategory .UNAVAILABLE ,
@@ -198,7 +198,7 @@ class ServeClient :
                 if previous .status !="expired":
                     return ServeResult (previous .status ,previous .category ,previous .data ,
                     previous .message ,key )
-                key =uuid .uuid4 ().hex 
+                key =uuid .uuid4 ().hex
             except Exception as exc :
                 with self ._known_lock :
                     self ._uncertain_keys .add (key )
@@ -221,7 +221,7 @@ class ServeClient :
                     return ServeResult (queried .status ,queried .category ,queried .data ,
                     queried .message ,key )
                 except Exception :
-                    pass 
+                    pass
             else :
                 with self ._known_lock :
                     self ._uncertain_keys .add (key )
@@ -230,7 +230,7 @@ class ServeClient :
             idempotency_key =key )
         status =str (data .get ("status")or "unknown")
         if status =="expired":
-            key =uuid .uuid4 ().hex 
+            key =uuid .uuid4 ().hex
             try :
                 data =self ._call ("serve_submit_action",{
                 "action_intent":intent ,"args":operation_args ,
@@ -245,7 +245,7 @@ class ServeClient :
         with self ._known_lock :
             self ._uncertain_keys .discard (key )
             if contract_id :
-                self ._known_contracts [key ]=contract_id 
+                self ._known_contracts [key ]=contract_id
         return ServeResult (status ,self ._category (status ),data ,
         str (data .get ("reason")or ""),key )
 
@@ -274,7 +274,7 @@ class ServeClient :
     def journal_entry (self ,contract_id :str )->dict |None :
         with self ._known_lock :
             entry =self ._execution_journal .get (contract_id )
-            return dict (entry )if entry else None 
+            return dict (entry )if entry else None
 
     def claim_execution (self ,contract_id :str )->ServeResult :
         """原提交者一次性认领:返回 execution_grant + 精确 steps(未脱敏参数)。

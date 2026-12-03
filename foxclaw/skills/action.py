@@ -4,9 +4,9 @@ browser Web 动作/api/browser/act)与 Agent 技能路径正交,但共用同一 
 不直接执行 browser_service.act,先经 check_action 归一化意图 + 授权,deny/confirm
 未放行一律 fail-closed 拒绝(与 的 observe 对称,不 import permission)。
 """
-from __future__ import annotations 
+from __future__ import annotations
 
-from types import SimpleNamespace 
+from types import SimpleNamespace
 
 # browser action → (side_effect, external)。与 intent.py 的 effect 严格一致;未知 type 宁紧勿松。
 _BROWSER_ACTION_META ={
@@ -45,14 +45,14 @@ executor =None )->dict :
     if confirms is not None and confirmed :
         ok ,why =confirms .consume (session ,confirm_nonce ,action =spec .id ,args =args )
         if not ok :
-            confirmed =False 
-            nonce_reject =why 
+            confirmed =False
+            nonce_reject =why
     verdict =policy_gate .check_action (spec ,args ,rules =rules ,confirmed =confirmed )
     if verdict .level =="deny":
         return {"ok":False ,"denied":True ,"reason":verdict .reason ,
         "level":verdict .level ,"decision_id":verdict .decision_id ,
         "execution_backend":"blocked"}
-    route =(executor .route (spec )if executor is not None 
+    route =(executor .route (spec )if executor is not None
     and spec .side_effect !="read"else None )
     if route is not None and route .backend =="blocked":
         return {"ok":False ,"denied":True ,"reason":route .message ,
@@ -70,12 +70,12 @@ executor =None )->dict :
             out ["confirm_nonce"]=ch ["nonce"]
             out ["confirm_expires_at"]=ch ["expires_at"]
         if nonce_reject :
-            out ["nonce_reject"]=nonce_reject 
-        return out 
+            out ["nonce_reject"]=nonce_reject
+        return out
     result =await act (args or {"type":type_ })
     if isinstance (result ,dict ):
         result =dict (result )
         result ["execution_backend"]="local"
         if route is not None and route .degraded :
-            result ["execution_warning"]=route .message 
-    return result 
+            result ["execution_warning"]=route .message
+    return result

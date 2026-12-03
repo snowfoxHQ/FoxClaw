@@ -9,16 +9,16 @@ CognitivePipeline —— 显式分阶段认知管线:抽壳)。
 Step 1 只实现 recall / act 两个 stage(等价于 模板的召回+领域执行)。
 异常(如 HarnessBlockedError)向上抛出,由 base.run_task 统一兜底/emit——保持 行为。
 """
-from __future__ import annotations 
-import asyncio 
-import inspect 
-import os 
-from dataclasses import dataclass ,field 
-from typing import Any ,Callable 
-from .stage_meta import named_stage 
+from __future__ import annotations
+import asyncio
+import inspect
+import os
+from dataclasses import dataclass ,field
+from typing import Any ,Callable
+from .stage_meta import named_stage
 
 
-@dataclass 
+@dataclass
 class PipelineContext :
     """一次任务在管线里流动的共享上下文。stage 读它、也写它。
 
@@ -28,26 +28,26 @@ class PipelineContext :
     反对的是"跨任务/并发共享可变状态"(改一半被读到不一致);ctx 不属于该反模式,可变安全。
     并发隔离由 test_pipeline.py::test_concurrent_ctx_isolation 锁定(24 并发任务零串)。
     (会话指针 _session_id/_parent_node_id 另经 contextvar 隔离,见 base.py。)"""
-    agent :Any 
-    task :str 
+    agent :Any
+    task :str
     context :dict =field (default_factory =dict )
     session_id :str =""
     perceived :dict =field (default_factory =dict )
     memories :list =field (default_factory =list )
     plan :dict =field (default_factory =dict )
     route :dict =field (default_factory =dict )
-    result :Any =None 
+    result :Any =None
     extra :dict =field (default_factory =dict )
     verified :dict =field (default_factory =dict )
     reflect :dict =field (default_factory =dict )
     trace :list =field (default_factory =list )
-    stop_event :Any =None 
-    interrupted :bool =False 
-    sched :Any =None 
+    stop_event :Any =None
+    interrupted :bool =False
+    sched :Any =None
     target :str =""
-    plan_obj :Any =None 
+    plan_obj :Any =None
     step_routes :list =field (default_factory =list )
-    multi_agent :bool =False 
+    multi_agent :bool =False
     dispatch_result :dict =field (default_factory =dict )
 
 
@@ -56,11 +56,11 @@ def _emit_stage (ctx :"PipelineContext",stage_name :str )->None :
     经 ctx.agent._caps 解析脊柱;无中枢(standalone/假 Agent)则优雅跳过。
     payload 刻意极小(只 agent/session/stage)——这类高频事件给重放/审计用,
     WS 投影会把 agent.cognition.* 过滤掉不广播(避免泛洪,见 api._register_spine_projection)。"""
-    agent =ctx .agent 
+    agent =ctx .agent
     caps =getattr (agent ,"_caps",None )
-    spine =caps .get ("event_spine")if caps is not None else None 
+    spine =caps .get ("event_spine")if caps is not None else None
     if spine is None :
-        return 
+        return
     try :
         spine .publish (f"agent.cognition.{stage_name }",{
         "agent_id":getattr (agent ,"AGENT_ID","?"),
@@ -68,14 +68,14 @@ def _emit_stage (ctx :"PipelineContext",stage_name :str )->None :
         "stage":stage_name ,
         },source =getattr (agent ,"AGENT_ID","pipeline"))
     except Exception :
-        pass 
+        pass
 
 
 def _stop_requested (ctx :"PipelineContext")->bool :
     """协作式中断检查点。stop_event 置位 → 请求在下一个 stage 边界 / 重试迭代前停止。
     duck-type 于 `.is_set()`(threading.Event 与 asyncio.Event 皆可,与 stream_reply→model_router
     的 stop_event **同一约定**)。默认 `ctx.stop_event=None` → 恒 False → 行为逐字不变(opt-in)。"""
-    ev =ctx .stop_event 
+    ev =ctx .stop_event
     return ev is not None and ev .is_set ()
 
 
@@ -89,24 +89,24 @@ class CognitivePipeline :
         """on_stage(name, ctx)(D1,opt-in):每个 stage 完成后回调一次,供流式路径
         (`run_task_stream`)逐 stage 吐进度。默认 None → 不调用,行为逐字不变。
         回调异常被吞(fail-safe):流式反馈绝不拖垮任务执行。"""
-        from foxclaw .core .tracing import span as _span 
+        from foxclaw .core .tracing import span as _span
         for stage in self .stages :
             if _stop_requested (ctx ):
-                ctx .interrupted =True 
-                break 
+                ctx .interrupted =True
+                break
             name =getattr (stage ,"stage_name",getattr (stage ,"__name__","stage"))
             with _span (f"stage.{name }",agent =getattr (ctx .agent ,"AGENT_ID","")):
                 r =stage (ctx )
                 if inspect .isawaitable (r ):
-                    await r 
+                    await r
             ctx .trace .append (name )
             _emit_stage (ctx ,name )
             if on_stage is not None :
                 try :
                     on_stage (name ,ctx )
                 except Exception :
-                    pass 
-        return ctx 
+                    pass
+        return ctx
 
 
 @named_stage ("perceive")
@@ -123,30 +123,30 @@ async def stage_perceive (ctx :PipelineContext )->None :
     "has_context":bool (ctx .context ),
     }
     if not (ctx .context or {}).get ("_perceive"):
-        return 
+        return
     _caps =getattr (ctx .agent ,"_caps",None )
-    observe =_caps .get ("observe")if _caps is not None else None 
+    observe =_caps .get ("observe")if _caps is not None else None
     if observe is None :
-        return 
+        return
     try :
         result =await observe (source ="browser",scope ="page:*",sensitivity ="private")
     except Exception :
-        return 
+        return
     if not result .allowed :
         ctx .perceived .update ({"denied":result .reason ,"decision_id":result .decision_id })
-        return 
+        return
     ctx .perceived .update ({
     "allowed":True ,"source":result .source ,"scope":result .scope ,
     "wrapped":result .wrapped ,"taint":result .taint ,
     })
-    from ..agents .mixins ._context import _taint_raise 
+    from ..agents .mixins ._context import _taint_raise
     _taint_raise (ctx .agent ,result .taint )
 
 
 @named_stage ("recall")
 async def stage_recall (ctx :PipelineContext )->None :
     """召回相关记忆(等价 模板的 _recall_memory(_recall_query, top_k))。"""
-    a =ctx .agent 
+    a =ctx .agent
     ctx .memories =a ._recall_memory (a ._recall_query (ctx .task ),top_k =a ._recall_topk )
 
 
@@ -165,12 +165,12 @@ def _record_plan_node (ctx :PipelineContext )->None :
     agent =getattr (ctx ,"agent",None )
     think =getattr (agent ,"_think",None )
     if think is None :
-        return 
+        return
     try :
         think (content =_plan_text (ctx .plan ),node_type ="plan",conf =0.8 ,
         metadata =dict (ctx .plan ))
     except Exception :
-        pass 
+        pass
 
 
 @named_stage ("plan")
@@ -187,7 +187,7 @@ def stage_plan (ctx :PipelineContext )->None :
  经 `/api/ahs/*`),完全绕过本管线。"把 skill 接入管线的 act 阶段"是独立路线项
  (见 「后续路线项 · Skill 接入认知管线」),属行为改变的特性,
  须 opt-in + 建模 confirm 挂起 + fail-safe,不在本 stage 顺手做。"""
-    from ..planning import planner as P 
+    from ..planning import planner as P
     task =(ctx .task or "").strip ()
     if any (k in task for k in P .PARALLEL_TRIGGERS ):
         steps =P .split_on (task ,P .PARALLEL_TRIGGERS +P .LIST_SEPS )
@@ -201,8 +201,8 @@ def stage_plan (ctx :PipelineContext )->None :
     _record_plan_node (ctx )
 
 
-AUTO_ROUTE_THRESHOLD =0.6 
-AUTO_ROUTE_READ_ONLY =True 
+AUTO_ROUTE_THRESHOLD =0.6
+AUTO_ROUTE_READ_ONLY =True
 
 
 def _is_read_only (skill )->bool :
@@ -226,7 +226,7 @@ def _route_policy (agent ,context :dict )->dict :
     if p is None :
         p =getattr (agent ,"ROUTE_SKILL_POLICY",None )
     if p is None and os .environ .get ("FOXCLAW_ROUTE_SKILL","")=="0":
-        p =False 
+        p =False
     if p is False :
         return {"enabled":False ,"threshold":AUTO_ROUTE_THRESHOLD ,"read_only":True }
     if p is None or p is True :
@@ -252,26 +252,26 @@ def stage_route (ctx :PipelineContext )->None :
     ctx .route ={"target":"self","reason":"领域 Agent 自处理"}
     policy =_route_policy (ctx .agent ,ctx .context )
     if not policy ["enabled"]:
-        return 
+        return
     reg =getattr (ctx .agent ,"skill_registry",None )
     if reg is None :
-        return 
+        return
     try :
-        from ..skills .pipeline import route as skill_route 
+        from ..skills .pipeline import route as skill_route
         r =skill_route (ctx .task ,reg )
     except Exception :
-        return 
+        return
     if r .primary and r .confidence >=policy ["threshold"]:
         sk =reg .get (r .primary )
         if policy ["read_only"]and sk is not None and not _is_read_only (sk ):
-            return 
+            return
         if sk is not None and getattr (sk ,"external",False ):
             try :
-                from ..core .personal_data import is_personal_query 
+                from ..core .personal_data import is_personal_query
                 if is_personal_query (ctx .task ):
-                    return 
+                    return
             except Exception :
-                pass 
+                pass
         ctx .route ={"target":"skill","skill_id":r .primary ,
         "confidence":round (float (r .confidence ),3 ),
         "reason":f"router 选中 skill「{r .primary }」"
@@ -303,14 +303,14 @@ def _confirmed_for (context :dict ,sid :str )->bool :
     pending_action.skill_id(推荐调用方回传该 id 作 _confirmed)。"""
     c =context .get ("_confirmed")
     if not c :
-        return False 
+        return False
     if c is True :
-        return True 
+        return True
     if isinstance (c ,str ):
-        return c ==sid 
+        return c ==sid
     if isinstance (c ,dict ):
-        return c .get ("skill_id")==sid 
-    return False 
+        return c .get ("skill_id")==sid
+    return False
 
 
 def _origin_explicitly_requested (ctx ,skill )->bool :
@@ -326,22 +326,22 @@ def _origin_explicitly_requested (ctx ,skill )->bool :
  """
     context =ctx .context or {}
     if "_no_emit"in context :
-        return False 
+        return False
     if not context .get ("sender_trusted"):
-        return False 
+        return False
     if getattr (skill ,"destructive",False ):
-        return False 
+        return False
     if getattr (skill ,"side_effect","write")=="pay":
-        return False 
+        return False
     task_text =str (getattr (ctx ,"task","")or "")
     if not task_text :
-        return False 
+        return False
     sid =str (getattr (skill ,"id","")or "")
     name =str (getattr (skill ,"name","")or "")
     for token in (sid .split (":",1 )[-1 ],name ):
         if token and token in task_text :
-            return True 
-    return False 
+            return True
+    return False
 
 
 async def _act_via_skill (ctx :"PipelineContext"):
@@ -355,33 +355,33 @@ async def _act_via_skill (ctx :"PipelineContext"):
  标记 pending/status 回传;**绝不 fail-open**(呼应)。把它提升为 run_task 顶层
  needs_confirmation 是 Step3。
  · 同步 invoke 放 to_thread,避免阻塞事件循环(与 _call_llm 一致)。"""
-    agent =ctx .agent 
+    agent =ctx .agent
     reg =getattr (agent ,"skill_registry",None )
     adp =getattr (agent ,"skill_adapter",None )
     if reg is None or adp is None :
-        return None 
+        return None
     sid =(ctx .route or {}).get ("skill_id")
     if not isinstance (sid ,str )or not sid :
-        return None 
+        return None
     skill =reg .get (sid )
     if skill is None :
-        return None 
-    from ..skills .pipeline import _build_args 
-    from ..skills import set_loop_session ,reset_loop_session 
-    from ..skills .permission import set_eval_context ,clear_eval_context 
+        return None
+    from ..skills .pipeline import _build_args
+    from ..skills import set_loop_session ,reset_loop_session
+    from ..skills .permission import set_eval_context ,clear_eval_context
     args =_build_args (skill ,ctx .task ,{})
     confirmed =_confirmed_for (ctx .context ,sid )
     # 污点信息随 dispatch 传递，污点门槛（会话碰过敏感数据 →
     # 外发/副作用须确认)在 skill dispatch 路径形同虚设。与 skillbox/tool_exec 同口径:
     # untrusted 来源至少抬到 TAINT_PERSONAL。懒导入避免 agents⇄pipeline 模块环。
-    from ..core import injection_guard as _ig 
-    from ..agents .mixins ._context import _taint_get ,_untrusted_get 
+    from ..core import injection_guard as _ig
+    from ..agents .mixins ._context import _taint_get ,_untrusted_get
     _taint =_taint_get (agent )
     if _untrusted_get (agent ):
         _taint =max (_taint ,_ig .TAINT_PERSONAL )
         # critical 标志(send/pay/destructive):前端据此决定是否弹交互式审批卡
         # (只有最危险的交互才出审批 UI,普通 needs_confirmation 仍是文本提示)。
-    from ..core .confirm_nonce import is_critical as _is_critical 
+    from ..core .confirm_nonce import is_critical as _is_critical
     _critical =_is_critical (getattr (skill ,"side_effect","write"),
     bool (getattr (skill ,"destructive",False )))
     # critical(send/pay/destructive)的 confirmed=True 必须配有效 nonce,
@@ -413,7 +413,7 @@ async def _act_via_skill (ctx :"PipelineContext"):
         return ({"skill":sid ,"output":res .output ,"status":res .status },extra )
         # C1:pending 时判定「有没有人在看」——无人值守下显式批准档动作转为
         # 摆出决策 + 停(parked),前端/回复措辞据此调整;信号 fail-closed(无记录=无人)。
-    from ..core import presence as _presence 
+    from ..core import presence as _presence
     _att =_presence .attended (getattr (ctx ,"session_id",""))
     return ({"skill":sid ,"status":res .status ,"message":res .message ,
     "pending":res .status =="needs_confirmation",
@@ -437,8 +437,8 @@ async def stage_act (ctx :PipelineContext )->None :
     if (ctx .route or {}).get ("target")=="skill"and _skill_dispatch_enabled (ctx .agent ,ctx .context ):
         r =await _act_via_skill (ctx )
         if r is not None :
-            ctx .result ,ctx .extra =r 
-            return 
+            ctx .result ,ctx .extra =r
+            return
     ctx .result ,ctx .extra =await ctx .agent ._execute (
     ctx .task ,ctx .context ,ctx .session_id ,ctx .memories )
 
@@ -453,13 +453,13 @@ def stage_verify (ctx :PipelineContext )->None :
     成为一等的管线值,供 Step 3 的 reflect 决策(低置信重试)。行为逐字不变。
 
     走到本 stage 即代表 act 未被 BLOCK(否则已在 act 抛异常中断)。"""
-    a =ctx .agent 
+    a =ctx .agent
     try :
         nodes =a .thought_chain .get_chain (ctx .session_id ,a .AGENT_ID )
     except Exception :
         nodes =[]
     warns =sum (1 for n in nodes if getattr (n ,"harness_status","")=="WARN")
-    deltas =[n .harness_delta for n in nodes 
+    deltas =[n .harness_delta for n in nodes
     if getattr (n ,"harness_delta",None )is not None ]
     ctx .verified ={
     "passed":True ,
@@ -495,25 +495,25 @@ async def stage_reflect (ctx :PipelineContext )->None :
  **fail-safe**:重试自身若出错(如重跑又漂移到 BLOCK),回滚到重试前的结果并停止——
  重试只会改善、绝不让结果变差(呼应 的守门人 fail-safe 教训)。"""
     policy =_reflect_policy (ctx .agent ,ctx .context )
-    decision ,retries ="accept",0 
+    decision ,retries ="accept",0
     if policy ["enabled"]:
         while (ctx .verified .get ("last_delta",0.0 )>policy ["drift_threshold"]
         and retries <policy ["max_retries"]):
             if _stop_requested (ctx ):
-                ctx .interrupted =True 
+                ctx .interrupted =True
                 decision ="interrupted"
-                break 
-            prev_result ,prev_extra =ctx .result ,ctx .extra 
+                break
+            prev_result ,prev_extra =ctx .result ,ctx .extra
             try :
-                retries +=1 
+                retries +=1
                 decision ="retry"
                 ctx .result ,ctx .extra =await ctx .agent ._execute (
                 ctx .task ,ctx .context ,ctx .session_id ,ctx .memories )
                 stage_verify (ctx )
             except Exception :
-                ctx .result ,ctx .extra =prev_result ,prev_extra 
+                ctx .result ,ctx .extra =prev_result ,prev_extra
                 decision ="retry_reverted"
-                break 
+                break
         if decision =="retry"and ctx .verified .get ("last_delta",0.0 )<=policy ["drift_threshold"]:
             decision ="retry_accepted"
     ctx .reflect ={"decision":decision ,"retries":retries ,

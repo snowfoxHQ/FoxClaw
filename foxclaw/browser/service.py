@@ -19,31 +19,31 @@ BrowserService —— 浏览器的异步安全接入层。
 对外方法都是 async，直接 await 即可；内部 _*_sync 方法只在工作线程上跑。
 """
 
-import asyncio 
-import importlib .util 
-import threading 
-from concurrent .futures import ThreadPoolExecutor 
-from typing import Optional ,TYPE_CHECKING 
+import asyncio
+import importlib .util
+import threading
+from concurrent .futures import ThreadPoolExecutor
+from typing import Optional ,TYPE_CHECKING
 
 
 if TYPE_CHECKING :
-    from .session .session_manager import SessionManager 
+    from .session .session_manager import SessionManager
 
 class BrowserService :
 
     def __init__ (self ,headless :bool =True ):
-        self ._headless =headless 
-        self ._session :"SessionManager | None"=None 
-        self ._executor :Optional [ThreadPoolExecutor ]=None 
-        self ._closed =False 
-        self ._launch_error :Optional [str ]=None 
+        self ._headless =headless
+        self ._session :"SessionManager | None"=None
+        self ._executor :Optional [ThreadPoolExecutor ]=None
+        self ._closed =False
+        self ._launch_error :Optional [str ]=None
         self ._guard =threading .Lock ()
 
-    @staticmethod 
+    @staticmethod
     def available ()->bool :
         """playwright 包是否可导入。注意：这不保证 chromium 内核已 install，
         内核缺失会在首次 launch 时暴露，由 _launch_error 记录并透出。"""
-        return importlib .util .find_spec ("playwright")is not None 
+        return importlib .util .find_spec ("playwright")is not None
 
     def status (self )->dict :
         return {
@@ -61,20 +61,20 @@ class BrowserService :
             if self ._executor is None :
                 self ._executor =ThreadPoolExecutor (
                 max_workers =1 ,thread_name_prefix ="foxclaw-browser")
-            return self ._executor 
+            return self ._executor
 
     def _ensure_session_sync (self ):
         """在工作线程上惰性构造会话（首次 launch chromium）。"""
         if self ._session is None :
-            from .session .session_manager import SessionManager 
+            from .session .session_manager import SessionManager
             self ._session =SessionManager (headless =self ._headless )
-        return self ._session 
+        return self ._session
 
     def _perceive_sync (self )->dict :
         return self ._ensure_session_sync ().snapshot ().to_dict ()
 
     def _act_sync (self ,action_dict :dict )->dict :
-        from .action .action_types import WebAction 
+        from .action .action_types import WebAction
         session =self ._ensure_session_sync ()
         return session .execute (WebAction .from_dict (action_dict ))
 
@@ -83,7 +83,7 @@ class BrowserService :
             try :
                 self ._session .close ()
             finally :
-                self ._session =None 
+                self ._session =None
 
     async def _run (self ,fn ,*args ):
         loop =asyncio .get_running_loop ()
@@ -117,9 +117,9 @@ class BrowserService :
         """释放浏览器会话并关停专用工作线程（幂等）。挂到 Foxclaw teardown。"""
         with self ._guard :
             if self ._closed :
-                return 
-            self ._closed =True 
-            executor =self ._executor 
+                return
+            self ._closed =True
+            executor =self ._executor
         if executor is not None :
             try :
                 loop =asyncio .get_running_loop ()
@@ -138,7 +138,7 @@ class BrowserService :
     def _handle_error (self ,e :Exception )->dict :
         msg =str (e )
         if "playwright install"in msg or "Executable doesn't exist"in msg :
-            self ._launch_error =msg 
+            self ._launch_error =msg
             return {"ok":False ,"available":False ,
             "error":"playwright 已装但缺 chromium 内核，请运行：playwright install chromium"}
         return {"ok":False ,"error":f"{type (e ).__name__ }: {msg }"}

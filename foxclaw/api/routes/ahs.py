@@ -4,28 +4,28 @@
 晚绑定读取;路由用 `@app` 装饰器在 import 时注册。
 """
 
-import asyncio 
-import uuid 
-from typing import Literal ,Optional ,cast 
+import asyncio
+import uuid
+from typing import Literal ,Optional ,cast
 
-from fastapi import HTTPException 
-from pydantic import BaseModel 
+from fastapi import HTTPException
+from pydantic import BaseModel
 
-import foxclaw .api as _api 
-from ..import app 
+import foxclaw .api as _api
+from ..import app
 
 
 class AHSRunPayload (BaseModel ):
-    task :str 
-    confirmed :bool =False 
-    resume_state :Optional [dict ]=None 
+    task :str
+    confirmed :bool =False
+    resume_state :Optional [dict ]=None
     confirm_nonce :str =""
 
 
 @app .get ("/api/ahs/skills")
 async def ahs_list_skills ():
     """列出注册的 skill(含信任分级 trust + 封杀标记 blocked)。"""
-    pol =_api .os_instance ().skill_policy 
+    pol =_api .os_instance ().skill_policy
     out =_api .os_instance ().skill_registry .catalog ()
     for s in out :
         s ["blocked"]=pol .is_blocked (s .get ("id",""))
@@ -33,7 +33,7 @@ async def ahs_list_skills ():
 
 
 class PolicyDenyPayload (BaseModel ):
-    id :str 
+    id :str
 
 
 @app .get ("/api/ahs/policy")
@@ -62,35 +62,35 @@ async def ahs_policy_undeny (skill_id :str ):
 
 
 class SkillInstallPayload (BaseModel ):
-    id :str 
-    name :str 
+    id :str
+    name :str
     description :str =""
-    kind :str 
+    kind :str
     triggers :list =[]
     side_effect :str ="write"
-    destructive :bool =False 
-    external :bool =True 
+    destructive :bool =False
+    external :bool =True
     params :dict ={}
     endpoint :str =""
     http_method :str ="GET"
     http_headers :dict ={}
     param_location :str ="auto"
-    allow_local :bool =False 
-    timeout :float =10.0 
+    allow_local :bool =False
+    timeout :float =10.0
     mcp_server :str =""
     mcp_tool :str =""
-    execution_backend :Literal ["local","serve","auto"]|None =None 
-    requires_audit :bool =False 
-    acknowledged :bool =False 
+    execution_backend :Literal ["local","serve","auto"]|None =None
+    requires_audit :bool =False
+    acknowledged :bool =False
 
 
 class SkillPatchPayload (BaseModel ):
-    enabled :bool 
+    enabled :bool
 
 
 class SkillTestPayload (BaseModel ):
     args :dict ={}
-    confirmed :bool =False 
+    confirmed :bool =False
     mode :str ="strict"
     confirm_nonce :str =""
     idempotency_key :str =""
@@ -116,13 +116,13 @@ def _validate_install (p :"SkillInstallPayload"):
 async def ahs_install_skill (p :SkillInstallPayload ):
     """安装/注册一个 web_api|mcp 技能(过安装审核门 + 持久化)。同 id 覆盖更新。"""
     _validate_install (p )
-    from foxclaw .skills import SideEffect ,SkillKind ,SkillSpec 
-    from foxclaw .skills .review import review_install 
-    reg =_api .os_instance ().skill_registry 
+    from foxclaw .skills import SideEffect ,SkillKind ,SkillSpec
+    from foxclaw .skills .review import review_install
+    reg =_api .os_instance ().skill_registry
     _existing =reg .get (p .id )
     if _existing is not None and _existing .source =="builtin":
         raise HTTPException (409 ,"该 id 属于内置技能,不能覆盖")
-    existed =_existing is not None 
+    existed =_existing is not None
     spec =SkillSpec (
     id =p .id ,name =p .name ,description =p .description ,
     kind =cast (SkillKind ,p .kind ),triggers =list (p .triggers ),
@@ -146,7 +146,7 @@ async def ahs_install_skill (p :SkillInstallPayload ):
 @app .patch ("/api/ahs/skills/{skill_id}")
 async def ahs_patch_skill (skill_id :str ,p :SkillPatchPayload ):
     """启停一个技能(内置/用户均可,持久化)。"""
-    reg =_api .os_instance ().skill_registry 
+    reg =_api .os_instance ().skill_registry
     sp =reg .get (skill_id )
     if sp is None :
         raise HTTPException (404 ,"技能不存在")
@@ -158,7 +158,7 @@ async def ahs_patch_skill (skill_id :str ,p :SkillPatchPayload ):
 @app .delete ("/api/ahs/skills/{skill_id}")
 async def ahs_delete_skill (skill_id :str ):
     """删除用户安装的技能;内置技能不可删(只能停用)。"""
-    reg =_api .os_instance ().skill_registry 
+    reg =_api .os_instance ().skill_registry
     sp =reg .get (skill_id )
     if sp is None :
         raise HTTPException (404 ,"技能不存在")
@@ -172,7 +172,7 @@ async def ahs_delete_skill (skill_id :str ):
 @app .post ("/api/ahs/skills/{skill_id}/test")
 async def ahs_test_skill (skill_id :str ,p :SkillTestPayload ):
     """单技能测试调用:走真实权限管线/断路器/SSRF。副作用未确认 → needs_confirmation。"""
-    reg =_api .os_instance ().skill_registry 
+    reg =_api .os_instance ().skill_registry
     sp =reg .get (skill_id )
     if sp is None :
         raise HTTPException (404 ,"技能不存在")
@@ -184,19 +184,19 @@ async def ahs_test_skill (skill_id :str ,p :SkillTestPayload ):
 
 
 class McpServerPayload (BaseModel ):
-    id :str 
+    id :str
     name :str =""
-    url :str 
+    url :str
     headers :dict ={}
     transport :str ="streamable_http"
-    acknowledged :bool =False 
+    acknowledged :bool =False
 
 
 @app .post ("/api/ahs/mcp/servers")
 async def mcp_add_server (p :McpServerPayload ):
     """接入一个远程 MCP server:审核→连接拉工具→批量注册 mcp 技能→持久化。"""
-    from foxclaw .skills .review import review_mcp_server 
-    from foxclaw .skills .mcp_client import tool_to_spec 
+    from foxclaw .skills .review import review_mcp_server
+    from foxclaw .skills .mcp_client import tool_to_spec
     if p .transport not in ("streamable_http","sse"):
         raise HTTPException (400 ,"transport 只能是 streamable_http 或 sse")
     if not (p .url .startswith ("http://")or p .url .startswith ("https://")):
@@ -217,10 +217,10 @@ async def mcp_add_server (p :McpServerPayload ):
             _api .os_instance ().mcp_store .save (_api .os_instance ().mcp_manager .servers ())
     except Exception as e :
         raise HTTPException (502 ,f"连接 MCP server 失败: {e }")
-    reg =_api .os_instance ().skill_registry 
-    n =0 
+    reg =_api .os_instance ().skill_registry
+    n =0
     for tool in tools :
-        reg .register (tool_to_spec (p .id ,tool ));n +=1 
+        reg .register (tool_to_spec (p .id ,tool ));n +=1
     _api .os_instance ().skill_store .save (reg )
     _api .os_instance ().sync_mcp_servers_to_sentinel ()
     return {"ok":True ,"server":{k :cfg [k ]for k in ("id","name","url","transport")},
@@ -230,7 +230,7 @@ async def mcp_add_server (p :McpServerPayload ):
 @app .get ("/api/ahs/mcp/servers")
 async def mcp_list_servers ():
     """列出已接入 MCP server(工具数由注册表派生,无需连接)。"""
-    reg =_api .os_instance ().skill_registry 
+    reg =_api .os_instance ().skill_registry
     all_sk =reg .all_including_disabled ()
     out =[]
     for c in _api .os_instance ().mcp_manager .servers ():
@@ -243,10 +243,10 @@ async def mcp_list_servers ():
 @app .delete ("/api/ahs/mcp/servers/{server_id}")
 async def mcp_remove_server (server_id :str ):
     """移除 server + 其注册的所有 mcp 技能。"""
-    mgr =_api .os_instance ().mcp_manager 
+    mgr =_api .os_instance ().mcp_manager
     if not mgr .remove_server (server_id ):
         raise HTTPException (404 ,"server 不存在")
-    reg =_api .os_instance ().skill_registry 
+    reg =_api .os_instance ().skill_registry
     removed =[s .id for s in reg .all_including_disabled ()
     if s .kind =="mcp"and s .mcp_server ==server_id ]
     for sid in removed :
@@ -260,8 +260,8 @@ async def mcp_remove_server (server_id :str ):
 @app .post ("/api/ahs/mcp/servers/{server_id}/refresh")
 async def mcp_refresh_server (server_id :str ):
     """重连拉工具:新增/更新技能,删除已消失的工具技能。"""
-    from foxclaw .skills .mcp_client import tool_to_spec 
-    mgr =_api .os_instance ().mcp_manager 
+    from foxclaw .skills .mcp_client import tool_to_spec
+    mgr =_api .os_instance ().mcp_manager
     if not any (s ["id"]==server_id for s in mgr .servers ()):
         raise HTTPException (404 ,"server 不存在")
     sentinel =getattr (_api .current_os (),"sentinel",None )
@@ -272,7 +272,7 @@ async def mcp_refresh_server (server_id :str ):
             tools =await asyncio .to_thread (mgr .list_tools ,server_id )
     except Exception as e :
         raise HTTPException (502 ,f"刷新失败: {e }")
-    reg =_api .os_instance ().skill_registry 
+    reg =_api .os_instance ().skill_registry
     fresh =set ()
     for tool in tools :
         spec =tool_to_spec (server_id ,tool );reg .register (spec );fresh .add (spec .id )
@@ -287,21 +287,21 @@ class MdSkillPayload (BaseModel ):
     content :str =""
     package_b64 :str =""
     id :str =""
-    acknowledged :bool =False 
+    acknowledged :bool =False
 
 
 class MdSkillPatchPayload (BaseModel ):
-    enabled :bool |None =None 
-    triggers :list |None =None 
+    enabled :bool |None =None
+    triggers :list |None =None
 
 
 @app .post ("/api/ahs/md-skills")
 async def md_install (p :MdSkillPayload ):
     """上传/注册一个 SKILL.md 指令技能(单 .md 文本 或 OpenClaw zip 包)。解析→审核→持久化。"""
-    from foxclaw .skills .markdown_skill import parse_skill_md ,extract_skill_package 
+    from foxclaw .skills .markdown_skill import parse_skill_md ,extract_skill_package
     content ,want_id ,want_version =p .content ,(p .id or None ),""
     if p .package_b64 :
-        import base64 as _b64 
+        import base64 as _b64
         try :
             content ,meta =extract_skill_package (_b64 .b64decode (p .package_b64 ))
         except ValueError as e :
@@ -315,12 +315,12 @@ async def md_install (p :MdSkillPayload ):
     except ValueError as e :
         raise HTTPException (400 ,f"SKILL.md 解析失败: {e }")
     if want_version and not skill .version :
-        skill .version =want_version 
+        skill .version =want_version
     if not p .acknowledged :
         raise HTTPException (409 ,detail ={"needs_ack":True ,"warnings":[
         "此技能会把内容注入你 AI 的提示词、影响其行为,仅从可信来源安装"]})
-    reg =_api .os_instance ().md_skills 
-    existed =reg .get (skill .id )is not None 
+    reg =_api .os_instance ().md_skills
+    existed =reg .get (skill .id )is not None
     reg .register (skill )
     _api .os_instance ().md_store .save (reg )
     return {"ok":True ,"skill":skill .to_meta (),"created":not existed }
@@ -328,7 +328,7 @@ async def md_install (p :MdSkillPayload ):
 
 @app .get ("/api/ahs/md-skills")
 async def md_list ():
-    pol =_api .os_instance ().skill_policy 
+    pol =_api .os_instance ().skill_policy
     out =_api .os_instance ().md_skills .catalog ()
     for s in out :
         s ["blocked"]=pol .is_blocked (s .get ("id",""))
@@ -345,7 +345,7 @@ async def md_get (skill_id :str ):
 
 @app .patch ("/api/ahs/md-skills/{skill_id}")
 async def md_patch (skill_id :str ,p :MdSkillPatchPayload ):
-    reg =_api .os_instance ().md_skills 
+    reg =_api .os_instance ().md_skills
     s =reg .get (skill_id )
     if s is None :
         raise HTTPException (404 ,"指令技能不存在")
@@ -359,7 +359,7 @@ async def md_patch (skill_id :str ,p :MdSkillPatchPayload ):
 
 @app .delete ("/api/ahs/md-skills/{skill_id}")
 async def md_delete (skill_id :str ):
-    reg =_api .os_instance ().md_skills 
+    reg =_api .os_instance ().md_skills
     if reg .get (skill_id )is None :
         raise HTTPException (404 ,"指令技能不存在")
     reg .unregister (skill_id )
@@ -375,7 +375,7 @@ async def ahs_run (payload :AHSRunPayload ):
     (确认后带 confirmed=True + resume_state 重发本接口)。
     关键操作还需带 confirm_nonce(响应里的 pending_confirmation.confirm_nonce);
     缺/错/过期 → 仍返回 pending_confirmation 并换发新码,不会执行。"""
-    from foxclaw .skills import set_loop_session ,reset_loop_session 
+    from foxclaw .skills import set_loop_session ,reset_loop_session
     sid =(payload .resume_state or {}).get ("task_id")or f"ahs_{uuid .uuid4 ().hex [:8 ]}"
     token =set_loop_session (sid )
     try :
@@ -399,11 +399,11 @@ async def ahs_run (payload :AHSRunPayload ):
 @app .get ("/api/serve/contracts/{contract_id}")
 async def serve_query_contract (contract_id :str ):
     """查询 Serve 契约状态；steps.args 保留服务端的 redacted_fields 与 *** 脱敏值。"""
-    executor =_api .os_instance ().execution_executor 
+    executor =_api .os_instance ().execution_executor
     try :
         result =await asyncio .to_thread (executor .query_contract ,contract_id )
     except Exception as exc :
-        raise HTTPException (503 ,f"Serve 契约查询失败({type (exc ).__name__ })")from None 
+        raise HTTPException (503 ,f"Serve 契约查询失败({type (exc ).__name__ })")from None
     return {"status":result .status ,"category":result .category .value ,
     "contract":result .data ,"execution_backend":"serve"}
 
@@ -411,7 +411,7 @@ async def serve_query_contract (contract_id :str ):
 @app .get ("/api/ahs/breaker")
 async def ahs_breaker_status ():
     """断路器状态:各 skill 的失败计数与开闸情况。"""
-    br =_api .os_instance ().skill_adapter .breaker 
+    br =_api .os_instance ().skill_adapter .breaker
     return {"breakers":{sid :br .status (sid )for sid in br ._entries }}
 
 

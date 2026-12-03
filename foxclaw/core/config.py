@@ -12,10 +12,10 @@
 刻意只做三层(不照搬范式六层):够 Foxclaw 用,且**立即接线**到 SkillPolicy 的 deny 治理
 (管理员强制 deny 某 skill、用户不可 undeny),不是「建了没接线」的孤儿设施。
 """
-from __future__ import annotations 
-import os 
-import json 
-from pathlib import Path 
+from __future__ import annotations
+import os
+import json
+from pathlib import Path
 
 
 class LayeredConfig :
@@ -32,14 +32,14 @@ class LayeredConfig :
         for layer in (self .policy ,self .user ,self .runtime ):
             if key in layer :
                 return layer [key ]
-        return default 
+        return default
 
     def merged_set (self ,key :str )->set :
         """集合类(deny 等):三层并集,只增不减(高层只能加严)。"""
         out :set =set ()
         for layer in (self .policy ,self .user ,self .runtime ):
             out |=set (layer .get (key )or [])
-        return out 
+        return out
 
     def policy_locked (self ,key :str )->set :
         """policy 层锁定的项 —— 不可被下层覆盖/撤销(deny 铁律)。"""
@@ -61,5 +61,5 @@ def load_policy_layer (data_dir =None )->dict :
                 d =json .loads (p .read_text (encoding ="utf-8"))
                 deny |=set (d .get ("deny")or [])
             except Exception :
-                pass 
+                pass
     return {"deny":sorted (deny )}

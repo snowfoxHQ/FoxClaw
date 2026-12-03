@@ -15,19 +15,19 @@ nonce 证明调用方已看到本次待确认操作；
 
 线程安全 + 有界:nonce 来自外部,无界集合等于开一个内存耗尽面。
 """
-from __future__ import annotations 
+from __future__ import annotations
 
-import hashlib 
-import json 
-import secrets 
-import threading 
-import time 
-from dataclasses import dataclass ,field 
-from typing import Optional ,Tuple 
+import hashlib
+import json
+import secrets
+import threading
+import time
+from dataclasses import dataclass ,field
+from typing import Optional ,Tuple
 
 CRITICAL_SIDE_EFFECTS =("send","pay")
 
-DEFAULT_TTL =300.0 
+DEFAULT_TTL =300.0
 
 
 def action_fingerprint (action :str ,args :dict )->str :
@@ -46,10 +46,10 @@ def action_fingerprint (action :str ,args :dict )->str :
 
 def is_critical (side_effect :str ,destructive :bool =False )->bool :
     """该动作是否必须走 nonce 二次确认。"""
-    return bool (destructive )or (side_effect or "")in CRITICAL_SIDE_EFFECTS 
+    return bool (destructive )or (side_effect or "")in CRITICAL_SIDE_EFFECTS
 
 
-@dataclass 
+@dataclass
 class PendingConfirm :
     """一条待确认记录。
 
@@ -58,13 +58,13 @@ class PendingConfirm :
       · "session" —— 用户在批准时明确扩大范围(「以后同类都放行」),TTL 内
                      同会话同动作类可复用,不校验参数指纹;过期即废。
     """
-    nonce :str 
-    action :str 
-    fingerprint :str 
+    nonce :str
+    action :str
+    fingerprint :str
     session :str =""
     issued :float =field (default_factory =time .time )
-    expires :float =0.0 
-    used :bool =False 
+    expires :float =0.0
+    used :bool =False
     scope :str ="single"
 
     def to_dict (self )->dict :
@@ -81,7 +81,7 @@ class ConfirmationBroker :
     clock =time .time ):
         self .ttl =float (ttl )
         self .max_pending =max (8 ,int (max_pending ))
-        self ._clock =clock 
+        self ._clock =clock
         self ._items :dict [str ,PendingConfirm ]={}
         self ._lock =threading .Lock ()
 
@@ -102,7 +102,7 @@ class ConfirmationBroker :
             if len (self ._items )>=self .max_pending :
                 oldest =min (self ._items .values (),key =lambda it :it .issued )
                 self ._items .pop (oldest .nonce ,None )
-            self ._items [item .nonce ]=item 
+            self ._items [item .nonce ]=item
         return {"nonce":item .nonce ,"action":item .action ,
         "expires_at":item .expires ,"ttl":ttl ,"scope":item .scope }
 
@@ -146,7 +146,7 @@ class ConfirmationBroker :
                 return True ,"ok"
             if args is not None and item .fingerprint !=action_fingerprint (item .action ,args ):
                 return False ,"args_mismatch"
-            item .used =True 
+            item .used =True
             self ._items .pop (nonce ,None )
             return True ,"ok"
 

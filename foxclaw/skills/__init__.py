@@ -8,15 +8,15 @@ Foxclaw Skill 接入层 — 助手的"万能工具箱",同时是对外生态兼�
   只读类(read)直接调;有副作用类(write/send/pay)需确认后执行。
 """
 
-import contextvars 
-import json 
-import threading 
-from dataclasses import dataclass ,field ,asdict 
-from typing import TYPE_CHECKING ,Any ,Callable ,Literal ,Optional 
+import contextvars
+import json
+import threading
+from dataclasses import dataclass ,field ,asdict
+from typing import TYPE_CHECKING ,Any ,Callable ,Literal ,Optional
 
 if TYPE_CHECKING :
-    from .mcp_client import McpManager 
-    from .policy import SkillPolicy 
+    from .mcp_client import McpManager
+    from .policy import SkillPolicy
 
 
 SkillKind =Literal ["local","mcp","web_api"]
@@ -40,24 +40,24 @@ class _ClaimedTask :
     """认领执行的任务身份壳:Broker Grant 绑定 task_id=contract_id。"""
 
     def __init__ (self ,contract_id :str ):
-        self .task_id =contract_id 
+        self .task_id =contract_id
 
 
-@dataclass 
+@dataclass
 class SkillSpec :
     """一个 skill 的统一描述(对齐 SKILL.md / MCP tool 的结构)。"""
-    id :str 
-    name :str 
-    description :str 
+    id :str
+    name :str
+    description :str
     kind :SkillKind ="local"
     triggers :list =field (default_factory =list )
     side_effect :SideEffect ="write"
-    destructive :bool =False 
-    external :bool =False 
-    read_only :Optional [bool ]=None 
+    destructive :bool =False
+    external :bool =False
+    read_only :Optional [bool ]=None
     params :dict =field (default_factory =dict )
-    handler :Optional [Callable ]=None 
-    compensate :Optional [Callable ]=None 
+    handler :Optional [Callable ]=None
+    compensate :Optional [Callable ]=None
     mcp_server :str =""
     mcp_tool :str =""
     endpoint :str =""
@@ -66,12 +66,12 @@ class SkillSpec :
     secret_ref :str =""
     auth_scheme :str ="bearer"
     param_location :str ="auto"
-    timeout :float =10.0 
-    allow_local :bool =False 
-    enabled :bool =True 
+    timeout :float =10.0
+    allow_local :bool =False
+    enabled :bool =True
     source :str ="builtin"
-    execution_backend :Literal ["local","serve","auto"]|None =None 
-    requires_audit :bool =False 
+    execution_backend :Literal ["local","serve","auto"]|None =None
+    requires_audit :bool =False
 
     def trust_level (self )->str :
         """信任分级(治理信号)。外部 kind 优先(不管谁注册):mcp 调外部 server=低、
@@ -86,21 +86,21 @@ class SkillSpec :
 
     def to_dict (self )->dict :
         d ={k :v for k ,v in asdict (self ).items ()if k !="handler"}
-        d ["has_handler"]=self .handler is not None 
+        d ["has_handler"]=self .handler is not None
         d ["trust"]=self .trust_level ()
-        return d 
+        return d
 
 
-@dataclass 
+@dataclass
 class SkillResult :
-    skill_id :str 
-    success :bool 
+    skill_id :str
+    success :bool
     output :dict =field (default_factory =dict )
     status :str ="done"
     message :str =""
-    loop_warning :Optional [dict ]=None 
+    loop_warning :Optional [dict ]=None
     confirm_nonce :str =""
-    confirm_expires_at :float =0.0 
+    confirm_expires_at :float =0.0
     execution_backend :str =""
     contract_id :str =""
     idempotency_key :str =""
@@ -118,12 +118,12 @@ class SkillRegistry :
 
     def register (self ,spec :SkillSpec ):
         with self ._lock :
-            self ._skills [spec .id ]=spec 
+            self ._skills [spec .id ]=spec
 
     def unregister (self ,skill_id :str )->bool :
         """移除一个 skill(供 ability skill 重新同步时清理陈旧项)。返回是否存在并被移除。"""
         with self ._lock :
-            return self ._skills .pop (skill_id ,None )is not None 
+            return self ._skills .pop (skill_id ,None )is not None
 
     def all (self )->list :
         with self ._lock :
@@ -140,12 +140,12 @@ class SkillRegistry :
 
     def match (self ,task :str )->Optional [SkillSpec ]:
         """按触发词匹配最合适的 skill(命中最多者胜)。"""
-        best ,best_score =None ,0 
+        best ,best_score =None ,0
         for s in self .all ():
             score =sum (1 for t in s .triggers if t in task )
             if score >best_score :
-                best ,best_score =s ,score 
-        return best 
+                best ,best_score =s ,score
+        return best
 
     def catalog (self )->list :
         return [s .to_dict ()for s in self .all ()]
@@ -163,12 +163,12 @@ def _mark_untrusted (out ):
             out ["trust"]="untrusted"
             if out .get ("content"):
                 out ["content"]=_UNTRUSTED_PREFIX +str (out ["content"])
-            return out 
+            return out
         if isinstance (out ,str ):
-            return _UNTRUSTED_PREFIX +out 
+            return _UNTRUSTED_PREFIX +out
         return {"trust":"untrusted","content":_UNTRUSTED_PREFIX +str (out )}
     except Exception :
-        return out 
+        return out
 
 
 class SkillAdapter :
@@ -177,28 +177,28 @@ class SkillAdapter :
     def __init__ (self ,registry :SkillRegistry ,mcp_clients :dict |None =None ,
     rules =None ,breaker =None ,hooks =None ,policy_gate =None ,sentinel =None ,
     confirms =None ,executor =None ):
-        self .registry =registry 
-        self .confirms =confirms 
+        self .registry =registry
+        self .confirms =confirms
         self .mcp_clients :dict |McpManager =mcp_clients or {}
-        self .policy_gate =policy_gate 
-        self .sentinel =sentinel 
+        self .policy_gate =policy_gate
+        self .sentinel =sentinel
         if executor is None :
-            from .executor import GovernanceExecutor 
+            from .executor import GovernanceExecutor
             import os as _os
             # 独立构造的 adapter 没有生产装配注入的共享 executor；配置了 serve 时
             # 必须启动健康监控，否则健康状态永久为 unreachable、serve 模式一直 fail-closed。
             _use_serve =bool (_os.environ.get ("FOXCLAW_SERVE_URL","").strip ())
             executor =GovernanceExecutor (start_monitor =_use_serve )
-        self .executor =executor 
-        self .skill_policy :SkillPolicy |None =None 
-        from .permission import PermissionRules 
+        self .executor =executor
+        self .skill_policy :SkillPolicy |None =None
+        from .permission import PermissionRules
         self .rules =rules or PermissionRules ()
-        from .lifecycle import CircuitBreaker ,HookManager 
+        from .lifecycle import CircuitBreaker ,HookManager
         self .breaker =breaker if breaker is not None else CircuitBreaker ()
         self .hooks =hooks if hooks is not None else HookManager ()
         self ._loop_detectors :dict ={}
         self ._loop_lock =threading .RLock ()
-        self ._loop_detectors_max =256 
+        self ._loop_detectors_max =256
 
     def _detector_for (self ,session_key :Optional [str ]):
         """取当前会话的循环检测器(按 session 分槽);无会话用共享默认槽(向后兼容)。"""
@@ -210,11 +210,11 @@ class SkillAdapter :
                     for k in list (self ._loop_detectors ):
                         if k !="__default__":
                             del self ._loop_detectors [k ]
-                            break 
-                from ..harness .loop_detection import ToolLoopDetector 
+                            break
+                from ..harness .loop_detection import ToolLoopDetector
                 d =ToolLoopDetector ()
-                self ._loop_detectors [key ]=d 
-            return d 
+                self ._loop_detectors [key ]=d
+            return d
 
     def invoke (self ,skill :SkillSpec ,args :dict ,
     confirmed :bool =False ,mode :str ="strict",
@@ -234,8 +234,8 @@ class SkillAdapter :
         `pre_approved`:原始请求已明确包含该动作(调用方确定性判定),
         Stage 4 常规确认免除——不重复问一遍用户已经说过的事;pay/destructive 不适用。
         """
-        from .permission import evaluate 
-        from foxclaw .core .tracing import span as _span 
+        from .permission import evaluate
+        from foxclaw .core .tracing import span as _span
         args =args or {}
         with _span ("skill.invoke",id =skill .id ,kind =skill .kind ):
             return self ._invoke_inner (skill ,args ,confirmed ,mode ,evaluate ,
@@ -253,10 +253,10 @@ class SkillAdapter :
  correlation_id 用权限裁决的 decision_id:同一 invoke 的「裁决→执行」可 join);
  早于权限管线的出口(封杀/pre钩子)没有裁决,correlation_id 为空。
  审计失败绝不影响调用(审计器内部已兜异常)。"""
-        gate =self .policy_gate 
-        auditor =getattr (gate ,"auditor",None )if gate is not None else None 
+        gate =self .policy_gate
+        auditor =getattr (gate ,"auditor",None )if gate is not None else None
         if auditor is None :
-            return 
+            return
         auditor .record (layer ="skill",actor ="",
         action =f"invoke:{skill .id }",verdict =outcome ,reason =reason ,
         detail =detail or {},
@@ -269,7 +269,7 @@ class SkillAdapter :
     idempotency_key :str ="")->SkillResult :
 
         _is_write =getattr (skill ,"side_effect","write")!="read"
-        pol =self .skill_policy 
+        pol =self .skill_policy
         if pol is not None and pol .is_blocked (skill .id ):
             self ._audit_terminal (skill ,None ,"deny","该技能已被策略封杀(deny)",
             {"gate":"skill_policy"})
@@ -285,9 +285,9 @@ class SkillAdapter :
             message =f"pre钩子阻断: {pre .reason }",
             execution_backend ="blocked"if _is_write else "")
         if pre .modified_args is not None :
-            args =pre .modified_args 
+            args =pre .modified_args
 
-        from ..core .confirm_nonce import is_critical as _is_critical 
+        from ..core .confirm_nonce import is_critical as _is_critical
         _session =_loop_session .get ()or ""
         _critical =_is_critical (getattr (skill ,"side_effect","write"),
         bool (getattr (skill ,"destructive",False )))
@@ -296,16 +296,16 @@ class SkillAdapter :
             _ok ,_why =self .confirms .consume (
             _session ,confirm_nonce ,action =f"skill:{skill .id }",args =args )
             if not _ok :
-                confirmed =False 
-                _nonce_reject =_why 
+                confirmed =False
+                _nonce_reject =_why
 
-        verdict =None 
+        verdict =None
         if self .policy_gate is not None :
             verdict =self .policy_gate .check_action (
             skill ,args ,rules =self .rules ,confirmed =confirmed ,mode =mode ,
             taint_level =taint_level ,taint_threshold =taint_threshold ,
             pre_approved =pre_approved )
-            decision =verdict .raw 
+            decision =verdict .raw
         else :
             decision =evaluate (skill ,args ,rules =self .rules ,
             confirmed =confirmed ,mode =mode ,
@@ -317,7 +317,7 @@ class SkillAdapter :
             return SkillResult (skill .id ,False ,status ="blocked",
             message =f"权限拒绝(阶段{decision .stage }): {decision .reason }",
             execution_backend ="blocked"if _is_write else "")
-        _route =self .executor .route (skill )if _is_write else None 
+        _route =self .executor .route (skill )if _is_write else None
         if _route is not None and _route .backend =="blocked":
             return SkillResult (skill .id ,False ,status ="blocked",
             message =_route .message ,execution_backend ="blocked")
@@ -336,7 +336,7 @@ class SkillAdapter :
             message =_msg ,
             execution_backend ="blocked"if _is_write else "",
             **_extra )
-        _downgrade =decision .trust_downgrade 
+        _downgrade =decision .trust_downgrade
 
         if not self .breaker .allow (skill .id ):
             st =self .breaker .status (skill .id )
@@ -352,7 +352,7 @@ class SkillAdapter :
                 submitted =self .executor .submit (skill ,args ,idempotency_key =idempotency_key )
                 if submitted .category .value =="accepted":
                     requires_approval =bool (submitted .data .get ("requires_approval"))
-                    contract =submitted .contract_id 
+                    contract =submitted .contract_id
                     if requires_approval :
                         res =SkillResult (
                         skill .id ,False ,output =submitted .data ,
@@ -390,7 +390,7 @@ class SkillAdapter :
                 self .breaker .record_failure (skill .id )
                 self .hooks .fire ("on_error",skill .id ,{"result":res .to_dict ()})
             self ._audit_terminal (
-            skill ,verdict ,("success"if res .success else 
+            skill ,verdict ,("success"if res .success else
             "pending"if res .status in ("needs_approval","submitted")
             else "failed"),
             res .message ,{"kind":skill .kind ,
@@ -400,7 +400,7 @@ class SkillAdapter :
             if loop .stuck :
                 res .loop_warning =loop .to_dict ()
                 self .hooks .fire ("on_loop",skill .id ,{"loop":loop .to_dict ()})
-            return res 
+            return res
         except Exception as e :
             self .breaker .record_failure (skill .id )
             self .hooks .fire ("on_error",skill .id ,{"error":str (e )})
@@ -427,9 +427,9 @@ class SkillAdapter :
             execution_backend ="serve",contract_id =contract_id )
         grant =str (claimed .data .get ("execution_grant")or "")
         steps =claimed .data .get ("steps")or []
-        res :Optional [SkillResult ]=None 
+        res :Optional [SkillResult ]=None
         if len (steps )==1 and str (steps [0 ].get ("tool")or "")==skill .id :
-            from ..agents .mixins ._context import _active_tc 
+            from ..agents .mixins ._context import _active_tc
 
             step_args =dict (steps [0 ].get ("args")or {})
             _tc_token =_active_tc .set (_ClaimedTask (contract_id ))
@@ -439,9 +439,9 @@ class SkillAdapter :
                     res =self ._dispatch (skill ,step_args ,False ,
                     decision_id =f"serve:{contract_id }")
                     res .execution_backend ="serve-claim"
-                    res .contract_id =contract_id 
+                    res .contract_id =contract_id
                     outcome ="succeeded"if res .success else "failed"
-                    reason =res .message or outcome 
+                    reason =res .message or outcome
                 except Exception as e :# 执行异常也必须回报,不能让契约悬死
                     res ,outcome ,reason =None ,"failed",f"本地执行异常: {e }"
             finally :
@@ -471,8 +471,8 @@ class SkillAdapter :
         if reported .status in {"succeeded","failed","partial","executed_unaudited"}:
             if res is not None :
                 msg =f"认领执行已回报({reported .status })"
-                res .message =f"{res .message }；{msg }"if res .message else msg 
-                return res 
+                res .message =f"{res .message }；{msg }"if res .message else msg
+                return res
             return SkillResult (skill .id ,outcome =="succeeded",
             status ="done"if outcome =="succeeded"else "blocked",
             message =reason ,execution_backend ="serve-claim",
@@ -499,14 +499,14 @@ class SkillAdapter :
             if downgrade and res .success :
                 res .output ={"_untrusted":True ,"data":res .output }
                 res .message +="(来源不可信,结果不可驱动后续危险操作)"
-            return res 
+            return res
         elif skill .kind =="web_api":
             if skill .secret_ref and self .sentinel is not None :
                 return self ._invoke_web_via_sentinel (skill ,args )
             if skill .secret_ref :
                 broker_res =self ._invoke_web_via_broker (skill ,args ,decision_id )
                 if broker_res is not None :
-                    return broker_res 
+                    return broker_res
             return self ._invoke_web (skill ,args )
         else :
             return SkillResult (skill .id ,False ,status ="blocked",
@@ -548,7 +548,7 @@ class SkillAdapter :
             return SkillResult (skill .id ,False ,status ="not_connected",
             message ="未配置 endpoint")
         try :
-            import httpx 
+            import httpx
         except ImportError :
             return SkillResult (skill .id ,False ,status ="blocked",
             message ="缺少 httpx 依赖,无法发起 Web API 调用")
@@ -563,15 +563,15 @@ class SkillAdapter :
         headers ={"User-Agent":"Foxclaw/1.0"}
         headers .update (skill .http_headers or {})
         args =args or {}
-        loc =skill .param_location 
+        loc =skill .param_location
         if loc =="auto":
             loc ="query"if method in ("GET","DELETE")else "json"
         req_kwargs :dict [str ,Any ]={"headers":headers ,"timeout":skill .timeout ,
         "follow_redirects":False }
         if loc =="query":
-            req_kwargs ["params"]=args 
+            req_kwargs ["params"]=args
         else :
-            req_kwargs ["json"]=args 
+            req_kwargs ["json"]=args
 
         try :
             with httpx .Client ()as client :
@@ -621,19 +621,19 @@ class SkillAdapter :
         任务身份:活动 TaskContext(_active_tc)优先,回退循环会话 _loop_session;
         两者皆缺 → blocked（Grant 必须绑定任务）。
         """
-        from ..security import broker_runtime 
+        from ..security import broker_runtime
 
         if not broker_runtime .broker_enabled ():
-            return None 
+            return None
         task_id =""
         try :
-            from ..agents .mixins ._context import _active_tc 
+            from ..agents .mixins ._context import _active_tc
 
             tc =_active_tc .get ()
             if tc is not None :
                 task_id =str (getattr (tc ,"task_id","")or "")
         except Exception :
-            pass 
+            pass
         if not task_id :
             task_id =str (_loop_session .get ()or "")
         if not task_id :
@@ -662,7 +662,7 @@ class SkillAdapter :
             message =f"Broker 授权拒绝: {d .get ('reason')}")
         method =(skill .http_method or "GET").upper ()
         args =args or {}
-        loc =skill .param_location 
+        loc =skill .param_location
         if loc =="auto":
             loc ="query"if method in ("GET","DELETE")else "json"
         op ={"kind":"http","task_id":task_id ,"principal_id":principal_id ,
@@ -672,9 +672,9 @@ class SkillAdapter :
         "headers":dict (skill .http_headers or {}),
         "allow_local":bool (getattr (skill ,"allow_local",False ))}
         if loc =="query":
-            op ["params"]=args 
+            op ["params"]=args
         else :
-            op ["json"]=args 
+            op ["json"]=args
         out =client .execute (d ["grant"]["grant_id"],op )
         if out .get ("decision")!="OK":
             reason =str (out .get ("reason")or "受控请求失败")
@@ -688,7 +688,7 @@ class SkillAdapter :
         output ={"status_code":out .get ("status_code"),"data":data },
         message ="Web API 调用成功(经 Broker 受控执行)")
 
-    @staticmethod 
+    @staticmethod
     def _ssrf_check (url :str ,allow_local :bool =False )->str |None :
         """返回拦截原因(非空=拒绝),None=放行。委托模块级 ssrf_check(单一真源)。"""
         return ssrf_check (url ,allow_local =allow_local )
@@ -700,8 +700,8 @@ def ssrf_check (url :str ,allow_local :bool =False )->str |None :
     主进程 SkillAdapter 与守门人进程共用 —— 两者采用同一校验标准，
     allow_local=True 放行本地/内网(对接本地服务,默认关)。
     """
-    import ipaddress 
-    from urllib .parse import urlparse 
+    import ipaddress
+    from urllib .parse import urlparse
     try :
         u =urlparse (url )
     except Exception :
@@ -712,7 +712,7 @@ def ssrf_check (url :str ,allow_local :bool =False )->str |None :
     if not host :
         return "缺少 host"
     if allow_local :
-        return None 
+        return None
     if host .lower ()in ("localhost","metadata.google.internal"):
         return f"内部主机: {host }"
     CLOUD_METADATA ={"169.254.169.254","100.100.100.200",
@@ -721,14 +721,14 @@ def ssrf_check (url :str ,allow_local :bool =False )->str |None :
         return f"云元数据地址: {host }"
     try :
         ip =ipaddress .ip_address (host )
-        if (ip .is_private or ip .is_loopback or ip .is_link_local 
+        if (ip .is_private or ip .is_loopback or ip .is_link_local
         or ip .is_reserved or ip .is_multicast ):
             return f"内网/保留地址: {host }"
         if isinstance (ip ,ipaddress .IPv4Address )and ip in ipaddress .ip_network ("100.64.0.0/10"):
             return f"运营商级 NAT 段: {host }"
     except ValueError :
-        pass 
-    return None 
+        pass
+    return None
 
 
 def _demo_calc (expression :str ="")->dict :
@@ -778,7 +778,7 @@ def build_default_registry ()->SkillRegistry :
     side_effect ="write",external =True ,mcp_server ="google-calendar",mcp_tool ="create_event",
     params ={"title":"str","start":"str","end":"str"}))
 
-    return reg 
+    return reg
 
 
 __all__ =["SkillSpec","SkillResult","SkillRegistry","SkillAdapter",

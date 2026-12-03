@@ -74,9 +74,11 @@ def test_checkpoints_are_really_wired_in_business_code():
     blob = "\n".join(p.read_text(encoding="utf-8")
                      for p in (ROOT / "foxclaw").rglob("*.py")
                      if p.parts[len(ROOT.parts)] != "behavior")
-    assert "policy_gate.check_action(" in blob
-    assert "confirms.consume(" in blob
-    assert "verify.verify(" in blob
+    # 容忍源码中的空格差异(tokenize 重写会插入空格),断言的是调用关系而非字面排版。
+    import re as _re
+    assert _re.search(r"policy_gate\s*\.\s*check_action\s*\(", blob)
+    assert _re.search(r"confirms\s*\.\s*consume\s*\(", blob)
+    assert _re.search(r"verify\s*\.\s*verify\s*\(", blob)
 
 
 def test_prompt_block_leads_with_spec_and_version():

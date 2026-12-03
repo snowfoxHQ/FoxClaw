@@ -8,13 +8,13 @@ SessionManager —— 单浏览器会话的生命周期管理与组件组装。
 必须始终在 BrowserService 的同一条专用工作线程上构造与调用。
 """
 
-from ..driver .playwright_driver import PlaywrightDriver 
-from ..perception .dom_extractor import DomExtractor 
-from ..perception .element_indexer import ElementIndexer 
-from ..perception .semantic_reducer import SemanticReducer 
-from ..action .action_executor import ActionExecutor 
-from ..action .action_verifier import ActionVerifier 
-from ..action .action_types import WebAction 
+from ..driver .playwright_driver import PlaywrightDriver
+from ..perception .dom_extractor import DomExtractor
+from ..perception .element_indexer import ElementIndexer
+from ..perception .semantic_reducer import SemanticReducer
+from ..action .action_executor import ActionExecutor
+from ..action .action_verifier import ActionVerifier
+from ..action .action_types import WebAction
 
 
 class SessionManager :

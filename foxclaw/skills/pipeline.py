@@ -11,23 +11,23 @@ AHS 执行链 (Execution Pipeline) —— Agent Harness Skills 标准的全面�
 router / planner / composition 在这里实现;guard / breaker / hooks 复用
 permission.py + lifecycle.py;contract 复用 SkillResult。
 """
-from __future__ import annotations 
-import asyncio 
-import inspect 
-import re 
-from dataclasses import dataclass ,field 
-from typing import Optional 
+from __future__ import annotations
+import asyncio
+import inspect
+import re
+from dataclasses import dataclass ,field
+from typing import Optional
 
-from ..planning import planner as P 
+from ..planning import planner as P
 
 
-@dataclass 
+@dataclass
 class RouteResult :
-    primary :Optional [str ]=None 
-    confidence :float =0.0 
+    primary :Optional [str ]=None
+    confidence :float =0.0
     candidates :list =field (default_factory =list )
-    fallback :Optional [str ]=None 
-    needs_composition :bool =False 
+    fallback :Optional [str ]=None
+    needs_composition :bool =False
     reason :str =""
 
 
@@ -48,21 +48,21 @@ def route (task :str ,registry ,fallback_id :str |None =None )->RouteResult :
     needs_composition =r .needs_composition ,reason =r .reason )
 
 
-@dataclass 
+@dataclass
 class PlanTask :
-    id :str 
-    name :str 
-    suggested_skill :Optional [str ]=None 
+    id :str
+    name :str
+    suggested_skill :Optional [str ]=None
     dependencies :list =field (default_factory =list )
 
 
-@dataclass 
+@dataclass
 class Plan :
-    intent :str 
+    intent :str
     tasks :list =field (default_factory =list )
     flow_type :str ="sequential"
     steps :list =field (default_factory =list )
-    needs_input :bool =False 
+    needs_input :bool =False
     missing :list =field (default_factory =list )
 
 
@@ -99,32 +99,32 @@ def plan (task :str ,registry )->Plan :
     return Plan (intent =task ,tasks =tasks ,flow_type =flow ,steps =steps )
 
 
-@dataclass 
+@dataclass
 class StageResult :
-    stage :int 
-    skill_id :str 
-    result :dict 
+    stage :int
+    skill_id :str
+    result :dict
 
 
-@dataclass 
+@dataclass
 class CompositionResult :
-    mode :str 
+    mode :str
     stages :list =field (default_factory =list )
     final_output :dict =field (default_factory =dict )
     failed :list =field (default_factory =list )
-    rolled_back :bool =False 
-    rollback_clean :bool =True 
+    rolled_back :bool =False
+    rollback_clean :bool =True
     rollback_log :list =field (default_factory =list )
     needs_manual :list =field (default_factory =list )
-    pending_confirmation :Optional [dict ]=None 
+    pending_confirmation :Optional [dict ]=None
     completed_steps :list =field (default_factory =list )
 
-    @property 
+    @property
     def is_pending (self )->bool :
         """是否处于待确认暂停态。"""
-        return self .pending_confirmation is not None 
+        return self .pending_confirmation is not None
 
-    @property 
+    @property
     def is_failed (self )->bool :
         return bool (self .failed )
 
@@ -155,20 +155,20 @@ def _rollback (executed ,registry ,res :CompositionResult ,adapter =None ):
     executed: [(skill_id, output)] 按执行顺序。
     只回滚有副作用(非只读)的;有 compensate 的调用补偿,无的标记需人工处理。
     """
-    res .rolled_back =True 
+    res .rolled_back =True
     for sid ,output in reversed (executed ):
         skill =registry .get (sid )
         if skill is None :
-            continue 
+            continue
         side_effect =getattr (skill ,"side_effect","read")
         if side_effect =="read":
-            continue 
+            continue
         comp =getattr (skill ,"compensate",None )
         if comp is not None :
             try :
                 if adapter is not None :
                     executor =getattr (adapter ,"executor",None )
-                    route =executor .route (skill )if executor is not None else None 
+                    route =executor .route (skill )if executor is not None else None
                     if route is not None and route .backend !="local":
                         raise RuntimeError (route .message or "补偿操作未获准本地执行")
                     gate =getattr (adapter ,"policy_gate",None )
@@ -185,12 +185,12 @@ def _rollback (executed ,registry ,res :CompositionResult ,adapter =None ):
             except Exception as e :
                 res .rollback_log .append ({"skill":sid ,"status":"compensate_failed",
                 "detail":f"补偿失败: {e }"})
-                res .rollback_clean =False 
+                res .rollback_clean =False
                 res .needs_manual .append (sid )
         else :
             res .rollback_log .append ({"skill":sid ,"status":"manual_required",
             "detail":f"{side_effect } 操作无补偿动作,需人工处理"})
-            res .rollback_clean =False 
+            res .rollback_clean =False
             res .needs_manual .append (sid )
 
 
@@ -200,13 +200,13 @@ def _invoke (adapter ,skill ,args :dict ,confirmed :bool ,confirm_nonce :str ):
     测试/第三方 adapter 常只实现 `invoke(skill, args, confirmed=, mode=)`;用签名探测
     而不是 try/except TypeError —— 后者会把 invoke 内部真正的 TypeError 当"签名不兼容"吞掉。
     """
-    fn =adapter .invoke 
+    fn =adapter .invoke
     try :
-        params =inspect .signature (fn ).parameters 
-        accepts =("confirm_nonce"in params 
+        params =inspect .signature (fn ).parameters
+        accepts =("confirm_nonce"in params
         or any (p .kind is p .VAR_KEYWORD for p in params .values ()))
     except (TypeError ,ValueError ):
-        accepts =False 
+        accepts =False
     if accepts :
         return fn (skill ,args ,confirmed =confirmed ,confirm_nonce =confirm_nonce )
     return fn (skill ,args ,confirmed =confirmed )
@@ -230,11 +230,11 @@ resume_state :dict |None =None )->CompositionResult :
     upstream ={}
     executed =[]
 
-    resume_at =None 
+    resume_at =None
     resume_pending =resume_state or {}
     if resume_state :
         for tid ,sid ,output in resume_state .get ("completed_steps",[]):
-            upstream [sid ]=output 
+            upstream [sid ]=output
             executed .append ((sid ,output ))
             res .completed_steps .append ((tid ,sid ,output ))
         resume_at =resume_state .get ("resume_at")
@@ -242,11 +242,11 @@ resume_state :dict |None =None )->CompositionResult :
     for i ,t in enumerate (plan_obj .tasks ,1 ):
         if resume_at :
             if t .id !=resume_at :
-                continue 
-            resume_at =None 
-        sid =t .suggested_skill 
+                continue
+            resume_at =None
+        sid =t .suggested_skill
         if not sid or not registry .get (sid ):
-            res .failed .append (t .id );continue 
+            res .failed .append (t .id );continue
         skill =registry .get (sid )
         call_args =_build_args (skill ,t .name ,upstream )
         _nonce =(resume_state or {}).get ("confirm_nonce","")or ""
@@ -255,15 +255,15 @@ resume_state :dict |None =None )->CompositionResult :
         and (resume_state or {}).get ("contract_id")):
             try :
                 status =adapter .executor .query_contract (
-                (resume_state or {})["contract_id"]).status 
+                (resume_state or {})["contract_id"]).status
             except Exception :
                 status ="unknown"
             if status in {"pending","executing","approved","unknown"}:
                 res .pending_confirmation =dict (resume_pending )
                 res .final_output ={"pending":True ,"at":t .id ,
                 "contract_id":resume_pending ["contract_id"]}
-                return res 
-            from .import SkillResult 
+                return res
+            from .import SkillResult
             if status =="authorized":
             # 客户端委派：审批通过 → 原提交者认领并本地精确执行
                 out =adapter .claim_and_execute (skill ,resume_pending ["contract_id"])
@@ -285,7 +285,7 @@ resume_state :dict |None =None )->CompositionResult :
             out =_invoke (adapter ,skill ,call_args ,confirmed ,_nonce )
         res .stages .append (StageResult (stage =i ,skill_id =sid ,result =out .to_dict ()))
         if out .success :
-            upstream [sid ]=out .output 
+            upstream [sid ]=out .output
             executed .append ((sid ,out .output ))
             res .completed_steps .append ((t .id ,sid ,out .output ))
         elif out .status in ("needs_confirmation","needs_approval"):
@@ -312,45 +312,45 @@ resume_state :dict |None =None )->CompositionResult :
             "completed":[s [0 ]for s in res .completed_steps ],
             }
             if out .status =="needs_approval":
-                res .final_output ["contract_id"]=out .contract_id 
-            return res 
+                res .final_output ["contract_id"]=out .contract_id
+            return res
         else :
             res .failed .append (t .id )
             res .final_output ={"error":out .message ,"failed_at":t .id }
             if out .idempotency_key :
-                res .final_output ["idempotency_key"]=out .idempotency_key 
+                res .final_output ["idempotency_key"]=out .idempotency_key
             _rollback (executed ,registry ,res ,adapter =adapter )
-            return res 
-    res .final_output =upstream 
-    return res 
+            return res
+    res .final_output =upstream
+    return res
 
 
-@dataclass 
+@dataclass
 class PipelineResult :
-    task :str 
-    route :dict 
-    plan :dict 
-    composition :dict 
-    success :bool 
-    summary :str 
+    task :str
+    route :dict
+    plan :dict
+    composition :dict
+    success :bool
+    summary :str
 
-    @property 
+    @property
     def pending_confirmation (self )->dict |None :
         """待确认状态(若无则 None)。结构见 compose 的 pending_confirmation。"""
         return self .composition .get ("pending_confirmation")
 
-    @property 
+    @property
     def is_pending (self )->bool :
         """是否处于待确认暂停态(此时 success=False,但语义是"暂停等确认")。"""
-        return self .pending_confirmation is not None 
+        return self .pending_confirmation is not None
 
 
 class AHSPipeline :
     """AHS 执行链编排器:一条龙跑通 router→planner→composition,全程过 guard+breaker+hooks。"""
 
     def __init__ (self ,registry ,adapter ):
-        self .registry =registry 
-        self .adapter =adapter 
+        self .registry =registry
+        self .adapter =adapter
 
     def run (self ,task :str ,confirmed :bool =False ,
     resume_state :dict |None =None ,confirm_nonce :str ="")->PipelineResult :
@@ -373,7 +373,7 @@ class AHSPipeline :
 
         self .adapter .hooks .fire ("session_end","",{"task":task })
 
-        success =not c .failed and bool (c .stages )and not c .pending_confirmation 
+        success =not c .failed and bool (c .stages )and not c .pending_confirmation
         if c .pending_confirmation :
             if c .pending_confirmation .get ("kind")=="serve":
                 summary =c .pending_confirmation .get ("message","已提交 Serve 审批")

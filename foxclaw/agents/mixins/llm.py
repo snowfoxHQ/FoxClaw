@@ -2,8 +2,8 @@
 
 从 `foxclaw/agents/base.py` 搬移出来的 `_call_llm`。
 """
-from ._context import _reasoning_inject ,_act_stream 
-from typing import Any 
+from ._context import _reasoning_inject ,_act_stream
+from typing import Any
 
 
 def _new_call_status ():
@@ -13,18 +13,18 @@ def _new_call_status ():
     绑定,asyncio.to_thread 复制传播,并发任务互不串扰。无收集器时仍返回
     独立对象(不注册),调用路径照常填终态。
     """
-    from ...core .call_status import CallStatus ,current_collector 
+    from ...core .call_status import CallStatus ,current_collector
     st =CallStatus ()
     col =current_collector ()
     if col is not None :
         col .add (st )
-    return st 
+    return st
 
 
 class LlmMixin :
-    AGENT_ID :str 
-    router :Any 
-    system_prompt :str 
+    AGENT_ID :str
+    router :Any
+    system_prompt :str
     async def _call_llm (
     self ,
     messages :list [dict ],
@@ -44,18 +44,18 @@ class LlmMixin :
 
         pre_reasoning 注入:`_reasoning_inject` contextvar 被设置时(钩子注入了上下文),前插
         为一条 user 消息 → 影响本次推理。默认 None 不注入,行为逐字不变。"""
-        import asyncio 
+        import asyncio
         inj =_reasoning_inject .get ()
         if inj :
             merged =list (messages )
             for i in range (len (merged )-1 ,-1 ,-1 ):
                 if merged [i ].get ("role")=="user":
                     m =dict (merged [i ]);m ["content"]=str (inj )+"\n\n"+(m .get ("content")or "")
-                    merged [i ]=m 
-                    break 
+                    merged [i ]=m
+                    break
             else :
-                merged =[{"role":"user","content":str (inj )}]+merged 
-            messages =merged 
+                merged =[{"role":"user","content":str (inj )}]+merged
+            messages =merged
         sc =_act_stream .get ()
         # act 路径 LLM 自主工具循环：现有 stream_reply
         # 路径挂了 _reply_with_tools,run_task→CognitivePipeline act→_call_llm 走
@@ -67,7 +67,7 @@ class LlmMixin :
         # 回落下方 complete,原行为逐字不变。流式路径(_act_stream 置位)不在此
         # 接,保持 stream_reply 既有工具循环。
         if sc is None :
-            from ...core .tools import tool_use_enabled as _tool_use_enabled 
+            from ...core .tools import tool_use_enabled as _tool_use_enabled
             if _tool_use_enabled ()and self .router .supports_tools ():
                 _task =next ((str (m .get ("content")or "")for m in reversed (messages )
                 if m .get ("role")=="user"),"")
@@ -81,7 +81,7 @@ class LlmMixin :
                 except Exception :
                     _final =None # 工具循环任何异常 → 回落普通调用,不阻断任务
                 if _final is not None :
-                    return _final .text 
+                    return _final .text
         if sc is not None :
             on_token =sc .get ("on_token")
             stop_event =sc .get ("stop_event")
@@ -96,13 +96,13 @@ class LlmMixin :
                         try :
                             on_token (chunk )
                         except Exception :
-                            pass 
+                            pass
                 return "".join (parts )
 
             try :
                 return await asyncio .to_thread (_stream_collect )
             except Exception :
-                pass 
+                pass
         return await asyncio .to_thread (
         self .router .complete ,
         self .system_prompt ,messages ,max_tokens ,self .AGENT_ID ,

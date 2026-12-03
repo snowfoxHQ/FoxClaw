@@ -17,14 +17,14 @@ PlaywrightDriver —— 默认底层驱动实现。
   故本 driver 必须由 BrowserService 的专用工作线程独占构造与调用（见 service.py）。
 """
 
-import os 
-import time 
-from typing import List ,Any 
+import os
+import time
+from typing import List ,Any
 
-from .base_driver import BaseDriver 
+from .base_driver import BaseDriver
 
 
-_MAX_BLOCKED =50 
+_MAX_BLOCKED =50
 
 
 ROLE_SELECTOR_MAP ={
@@ -42,11 +42,11 @@ ROLE_SELECTOR_MAP ={
 class PlaywrightDriver (BaseDriver ):
 
     def __init__ (self ,headless :bool =True ,guard_requests :bool |None =None ):
-        from playwright .sync_api import sync_playwright 
+        from playwright .sync_api import sync_playwright
 
-        self ._pw =None 
-        self ._browser =None 
-        self ._page =None 
+        self ._pw =None
+        self ._browser =None
+        self ._page =None
         self .blocked_requests :list [tuple [str ,str ]]=[]
         try :
             self ._pw =sync_playwright ().start ()
@@ -59,7 +59,7 @@ class PlaywrightDriver (BaseDriver ):
                 self ._page .route ("**/*",self ._on_route )
         except Exception :
             self ._safe_teardown ()
-            raise 
+            raise
 
     def _on_route (self ,route )->None :
         """路由层准入:放行公网 http(s),拦下内网 / 非 http(s) 请求。
@@ -67,7 +67,7 @@ class PlaywrightDriver (BaseDriver ):
         Playwright 的 sync 回调在浏览器真正发请求**之前**执行,所以 abort 能挡住
         连接建立阶段，避免请求实际发出。
         """
-        from ..action .url_policy import validate_request_url 
+        from ..action .url_policy import validate_request_url
 
         try :
             url =route .request .url or ""
@@ -82,12 +82,12 @@ class PlaywrightDriver (BaseDriver ):
             try :
                 route .abort ("blockedbyclient")
             except Exception :
-                pass 
-            return 
+                pass
+            return
         try :
             route .continue_ ()
         except Exception :
-            pass 
+            pass
 
     def _safe_teardown (self ):
         """尽力释放已创建的资源，任一步失败都不影响其余步骤。"""
@@ -98,10 +98,10 @@ class PlaywrightDriver (BaseDriver ):
             try :
                 closer ()
             except Exception :
-                pass 
-        self ._page =None 
-        self ._browser =None 
-        self ._pw =None 
+                pass
+        self ._page =None
+        self ._browser =None
+        self ._pw =None
 
     def _require_page (self ):
         """取当前页面；未打开或已拆卸时立刻报错，而不是等 None 属性访问炸。
@@ -115,7 +115,7 @@ class PlaywrightDriver (BaseDriver ):
             raise RuntimeError (
             "browser session is not open: driver was closed or failed to launch"
             )
-        return self ._page 
+        return self ._page
 
     def navigate (self ,url :str )->None :
         self ._require_page ().goto (url ,wait_until ="domcontentloaded")
@@ -151,7 +151,7 @@ class PlaywrightDriver (BaseDriver ):
         handle .fill (text )
 
     def scroll (self ,direction :str )->None :
-        delta =600 if direction =="down"else -600 
+        delta =600 if direction =="down"else -600
         self ._require_page ().mouse .wheel (0 ,delta )
 
     def wait (self ,seconds :float )->None :
@@ -161,7 +161,7 @@ class PlaywrightDriver (BaseDriver ):
         return self ._require_page ().inner_text ("body")
 
     def current_url (self )->str :
-        return self ._require_page ().url 
+        return self ._require_page ().url
 
     def current_title (self )->str :
         return self ._require_page ().title ()

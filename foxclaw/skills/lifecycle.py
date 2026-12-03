@@ -10,28 +10,28 @@
 
 对应  第二期(稳健性)。
 """
-from __future__ import annotations 
-import time 
-import fnmatch 
-import threading 
-from collections import deque 
-from dataclasses import dataclass 
-from typing import Callable ,Optional ,Literal 
+from __future__ import annotations
+import time
+import fnmatch
+import threading
+from collections import deque
+from dataclasses import dataclass
+from typing import Callable ,Optional ,Literal
 
-from .hooks_spec import HookEvent 
+from .hooks_spec import HookEvent
 
 
 CircuitState =Literal ["closed","open","half_open"]
 
 
-@dataclass 
+@dataclass
 class _BreakerEntry :
-    failures :int =0 
+    failures :int =0
     state :CircuitState ="closed"
-    opened_at :float =0.0 
-    probe_in_flight :bool =False 
-    probe_started_at :float =0.0 
-    probe_successes :int =0 
+    opened_at :float =0.0
+    probe_in_flight :bool =False
+    probe_started_at :float =0.0
+    probe_successes :int =0
 
 
 class CircuitBreaker :
@@ -46,10 +46,10 @@ class CircuitBreaker :
 
     def __init__ (self ,threshold :int =3 ,cooldown :float =30.0 ,
     recovery_threshold :int =1 ,probe_timeout :float =60.0 ):
-        self .threshold =threshold 
-        self .cooldown =cooldown 
+        self .threshold =threshold
+        self .cooldown =cooldown
         self .recovery_threshold =max (1 ,recovery_threshold )
-        self .probe_timeout =probe_timeout 
+        self .probe_timeout =probe_timeout
         self ._entries :dict [str ,_BreakerEntry ]={}
         self ._lock =threading .RLock ()
 
@@ -68,38 +68,38 @@ class CircuitBreaker :
         with self ._lock :
             e =self ._get (sid )
             if e .state =="closed":
-                return True 
+                return True
             if e .state =="open":
                 if time .time ()-e .opened_at >=self .cooldown :
                     e .state ="half_open"
-                    e .probe_in_flight =True 
+                    e .probe_in_flight =True
                     e .probe_started_at =time .time ()
-                    e .probe_successes =0 
-                    return True 
-                return False 
+                    e .probe_successes =0
+                    return True
+                return False
             if e .state =="half_open":
                 if e .probe_in_flight :
                     if time .time ()-e .probe_started_at >=self .probe_timeout :
-                        e .probe_in_flight =False 
+                        e .probe_in_flight =False
                     else :
-                        return False 
-                e .probe_in_flight =True 
+                        return False
+                e .probe_in_flight =True
                 e .probe_started_at =time .time ()
-                return True 
-            return False 
+                return True
+            return False
 
     def record_success (self ,sid :str ):
         with self ._lock :
             e =self ._get (sid )
             if e .state =="half_open":
-                e .probe_in_flight =False 
-                e .probe_successes +=1 
+                e .probe_in_flight =False
+                e .probe_successes +=1
                 if e .probe_successes >=self .recovery_threshold :
                     e .state ="closed"
-                    e .failures =0 
-                    e .probe_successes =0 
+                    e .failures =0
+                    e .probe_successes =0
             else :
-                e .failures =0 
+                e .failures =0
                 e .state ="closed"
 
     def record_failure (self ,sid :str ):
@@ -108,10 +108,10 @@ class CircuitBreaker :
             if e .state =="half_open":
                 e .state ="open"
                 e .opened_at =time .time ()
-                e .probe_in_flight =False 
-                e .probe_successes =0 
-                return 
-            e .failures +=1 
+                e .probe_in_flight =False
+                e .probe_successes =0
+                return
+            e .failures +=1
             if e .failures >=self .threshold :
                 e .state ="open"
                 e .opened_at =time .time ()
@@ -119,7 +119,7 @@ class CircuitBreaker :
     def status (self ,sid :str )->dict :
         with self ._lock :
             e =self ._get (sid )
-            state =e .state 
+            state =e .state
             if e .state =="open"and time .time ()-e .opened_at >=self .cooldown :
                 state ="half_open"
             return {"state":state ,"failures":e .failures ,
@@ -141,29 +141,29 @@ class CircuitBreaker :
         with self ._lock :
             e =self ._get (sid )
             if e .state =="open":
-                return (time .time ()-e .opened_at )<self .cooldown 
+                return (time .time ()-e .opened_at )<self .cooldown
             if e .state =="half_open":
-                return e .probe_in_flight and (time .time ()-e .probe_started_at )<self .probe_timeout 
-            return False 
+                return e .probe_in_flight and (time .time ()-e .probe_started_at )<self .probe_timeout
+            return False
 
 
-@dataclass 
+@dataclass
 class Hook :
-    event :HookEvent 
-    matcher :str 
-    handler :Callable 
+    event :HookEvent
+    matcher :str
+    handler :Callable
     name :str =""
 
     def matches (self ,skill_id :str )->bool :
         return fnmatch .fnmatch (skill_id or "",self .matcher )
 
 
-@dataclass 
+@dataclass
 class HookResult :
-    blocked :bool =False 
+    blocked :bool =False
     reason :str =""
-    modified_args :Optional [dict ]=None 
-    additional_context :Optional [str ]=None 
+    modified_args :Optional [dict ]=None
+    additional_context :Optional [str ]=None
 
 
 class HookManager :
@@ -177,13 +177,13 @@ class HookManager :
     """
 
     def __init__ (self ,timeout :float =10.0 ,audit_limit :int =2000 ):
-        self .timeout =timeout 
+        self .timeout =timeout
         self ._hooks :list [Hook ]=[]
         self .audit_log :deque =deque (maxlen =max (100 ,audit_limit ))
 
     def register (self ,event :HookEvent ,handler :Callable ,
     matcher :str ="*",name :str =""):
-        from .hooks_spec import normalize_hook ,is_valid_hook 
+        from .hooks_spec import normalize_hook ,is_valid_hook
         norm =normalize_hook (event )
         if not is_valid_hook (norm ):
             self .audit_log .append ({
@@ -196,21 +196,21 @@ class HookManager :
     def _run_one (self ,hook :Hook ,ctx :dict )->dict :
         """执行单个 hook,计时 + 容错。返回 hook 的返回值(dict)或 {}。"""
         t0 =time .time ()
-        outcome ,err ={},None 
+        outcome ,err ={},None
         try :
             ret =hook .handler (ctx )
             if isinstance (ret ,dict ):
-                outcome =ret 
+                outcome =ret
         except Exception as e :
             err =str (e )
-        dt =time .time ()-t0 
-        timed_out =dt >self .timeout 
+        dt =time .time ()-t0
+        timed_out =dt >self .timeout
         self .audit_log .append ({
         "event":hook .event ,"hook":hook .name ,"matcher":hook .matcher ,
         "duration_ms":round (dt *1000 ,1 ),"timed_out":timed_out ,
         "error":err ,
         })
-        return {}if err else outcome 
+        return {}if err else outcome
 
     def fire (self ,event :HookEvent ,skill_id :str ="",ctx :dict |None =None )->HookResult :
         """触发某事件的所有匹配 hook。仅 before_tool_call(原 pre_skill)的 block 生效;
@@ -229,15 +229,15 @@ class HookManager :
         ctx_parts =[]
         for hook in self ._hooks :
             if hook .event !=event :
-                continue 
+                continue
             if event in TOOL_SCOPED_HOOKS and not hook .matches (skill_id ):
-                continue 
+                continue
             out =self ._run_one (hook ,ctx )
             if event in BLOCKING_HOOKS :
                 if out .get ("block"):
-                    result .blocked =True 
+                    result .blocked =True
                     result .reason =out .get ("reason",f"被 {event } 钩子阻断")
-                    return result 
+                    return result
                 if out .get ("modified_args")is not None :
                     result .modified_args =out ["modified_args"]
             if event in CONTEXT_HOOKS :
@@ -246,7 +246,7 @@ class HookManager :
                     ctx_parts .append (str (inj ))
         if ctx_parts :
             result .additional_context ="\n".join (ctx_parts )
-        return result 
+        return result
 
     def recent_audit (self ,n :int =20 )->list :
         return list (self .audit_log )[-n :]

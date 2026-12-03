@@ -1,9 +1,9 @@
 """Serve governance result types and status mapping."""
-from __future__ import annotations 
+from __future__ import annotations
 
-from dataclasses import dataclass ,field 
-from enum import Enum 
-from typing import Literal 
+from dataclasses import dataclass ,field
+from enum import Enum
+from typing import Literal
 
 
 class ServeCategory (str ,Enum ):
@@ -71,13 +71,13 @@ _STATUS_CATEGORIES ={
 
 @dataclass (frozen =True )
 class ServeResult :
-    status :str 
-    category :ServeCategory 
+    status :str
+    category :ServeCategory
     data :dict =field (default_factory =dict )
     message :str =""
     idempotency_key :str =""
 
-    @property 
+    @property
     def contract_id (self )->str :
         return str (self .data .get ("contract_id")or "")
 
@@ -86,4 +86,4 @@ class ServeResult :
 class RouteDecision :
     backend :Literal ["local","serve","blocked"]
     message :str =""
-    degraded :bool =False 
+    degraded :bool =False

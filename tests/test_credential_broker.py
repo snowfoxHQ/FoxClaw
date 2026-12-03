@@ -3,19 +3,19 @@
 全部离线:http 用 httpx.MockTransport;IPC 用进程内回环 HTTP 服务器。
 基准文档:snowserve 仓库 docs/凭证隔离与受控使用机制开发基准.md(已冻结 v1.0)。
 """
-import json 
-import os 
-import subprocess 
-import sys 
-import threading 
-import time 
-from http .server import BaseHTTPRequestHandler ,ThreadingHTTPServer 
-from pathlib import Path 
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from http .server import BaseHTTPRequestHandler ,ThreadingHTTPServer
+from pathlib import Path
 
 sys .path .insert (0 ,str (Path (__file__ ).parent .parent ))
 
-import httpx 
-import pytest 
+import httpx
+import pytest
 
 from foxclaw .security import (
 CredentialAuditLog ,
@@ -26,8 +26,8 @@ FileGrantStore ,
 VaultUnavailable ,
 mint_authorization_proof ,
 )
-from foxclaw .security .broker_client import BrokerUnavailable ,CredentialBrokerClient 
-from foxclaw .security .broker_service import build_broker 
+from foxclaw .security .broker_client import BrokerUnavailable ,CredentialBrokerClient
+from foxclaw .security .broker_service import build_broker
 
 SECRET ="sk-test-secret-123"
 PROOF_KEY =bytes (range (32 ))
@@ -38,7 +38,7 @@ class _FakeKeyring :
         self .store ={}
 
     def set_password (self ,service ,user ,value ):
-        self .store [(service ,user )]=value 
+        self .store [(service ,user )]=value
 
     def get_password (self ,service ,user ):
         return self .store .get ((service ,user ))
@@ -47,21 +47,21 @@ class _FakeKeyring :
         self .store .pop ((service ,user ),None )
 
 
-@pytest .fixture 
+@pytest .fixture
 def fake_kr (monkeypatch ):
-    from foxclaw .security import vault as vault_mod 
+    from foxclaw .security import vault as vault_mod
 
     kr =_FakeKeyring ()
     monkeypatch .setattr (vault_mod ,"_keyring_mod",lambda :kr )
-    return kr 
+    return kr
 
 
 class _Clock :
     def __init__ (self ,t :float =1000.0 ):
-        self .t =t 
+        self .t =t
 
     def __call__ (self )->float :
-        return self .t 
+        return self .t
 
 
 def _audit (test_dir )->CredentialAuditLog :
@@ -88,7 +88,7 @@ def _seeded_vault ()->CredentialVault :
     """预置 ref1 → SECRET 的 memory vault(Broker 授权要求 ref 存在)。"""
     v =CredentialVault (backend ="memory")
     v .store ("ref1","api_key",SECRET )
-    return v 
+    return v
 
 
 def _broker (audit ,vault =None ,clock =None ,transport =None )->CredentialBroker :
@@ -108,14 +108,14 @@ def _echo_transport ()->httpx .MockTransport :
 class TestVault :
     def test_roundtrip (self ,fake_kr ):
         v =CredentialVault ()
-        assert v .exists ("ref1")is False 
+        assert v .exists ("ref1")is False
         v .store ("ref1","api_key",SECRET )
-        assert v .exists ("ref1")is True 
+        assert v .exists ("ref1")is True
         assert v .retrieve ("ref1")==SECRET .encode ("utf-8")
-        assert fake_kr .store [("foxclaw.cred","ref1")]==SECRET 
+        assert fake_kr .store [("foxclaw.cred","ref1")]==SECRET
 
     def test_fail_closed_without_keyring (self ,monkeypatch ):
-        from foxclaw .security import vault as vault_mod 
+        from foxclaw .security import vault as vault_mod
 
         monkeypatch .setattr (vault_mod ,"_keyring_mod",lambda :None )
         v =CredentialVault ()
@@ -129,7 +129,7 @@ class TestVault :
         v .store ("ref1","api_key",SECRET )
         assert v .retrieve ("ref1")==SECRET .encode ("utf-8")
         v .delete ("ref1")
-        assert v .exists ("ref1")is False 
+        assert v .exists ("ref1")is False
 
     def test_rejects_bad_ref (self ,fake_kr ):
         with pytest .raises (ValueError ):
@@ -197,7 +197,7 @@ def _op (**kw )->dict :
     resource ="https://api.example.com/v1/x",auth_scheme ="bearer",
     allow_local =False )
     base .update (kw )
-    return base 
+    return base
 
 
 class TestExecute :
@@ -241,7 +241,7 @@ class TestExecute :
 
     def test_revoked_grant_denied (self ,test_dir ):
         b ,gid =_authorized_grant (test_dir )
-        assert b .revoke (gid )["revoked"]is True 
+        assert b .revoke (gid )["revoked"]is True
         assert b .execute (gid ,_op ())["decision"]=="DENY"
 
     def test_unknown_grant_denied (self ,test_dir ):
@@ -254,7 +254,7 @@ class TestExecute :
         d =b .authorize (_req (resource =r2 ,authorization_proof =_proof (resource =r2 )))
         assert d ["decision"]=="GRANTED"
         gid2 =d ["grant"]["grant_id"]
-        assert b .revoke_task ("t1")["revoked"]==2 
+        assert b .revoke_task ("t1")["revoked"]==2
         assert b .execute (gid1 ,_op ())["decision"]=="DENY"
         assert b .execute (gid2 ,_op (resource ="https://api.example.com/v1/y"))["decision"]=="DENY"
 
@@ -268,19 +268,19 @@ class TestAudit :
         b .execute (gid ,_op ())
         b .execute (gid ,_op (kind ="shell"))# DENY 也入链
         ok ,reason =CredentialAuditLog (Path (test_dir )/"credential_audit.jsonl").verify ()
-        assert ok ,reason 
+        assert ok ,reason
 
     def test_no_secret_material_in_audit (self ,test_dir ):
         b ,gid =_authorized_grant (test_dir )
         b .execute (gid ,_op ())
         text =(Path (test_dir )/"credential_audit.jsonl").read_text (encoding ="utf-8")
-        assert SECRET not in text 
+        assert SECRET not in text
 
     def test_denials_are_recorded (self ,test_dir ):
         b ,_ =_authorized_grant (test_dir )
         b .execute ("nope",_op ())
         text =(Path (test_dir )/"credential_audit.jsonl").read_text (encoding ="utf-8")
-        assert "DENIED"in text 
+        assert "DENIED"in text
 
 
         # ── 独立进程 + IPC───────────────────────────────────────────
@@ -295,7 +295,7 @@ class _EchoHandler (BaseHTTPRequestHandler ):
         self .wfile .write (body )
 
     def log_message (self ,*args ):
-        pass 
+        pass
 
 
 class TestBrokerIPC :
@@ -303,7 +303,7 @@ class TestBrokerIPC :
         srv =ThreadingHTTPServer (("127.0.0.1",0 ),_EchoHandler )
         threading .Thread (target =srv .serve_forever ,daemon =True ).start ()
         url =f"http://127.0.0.1:{srv .server_port }/v1/x"
-        client =None 
+        client =None
         try :
             client =CredentialBrokerClient (data_dir =test_dir ,vault_backend ="memory")
             client .vault_store ("ref1","api_key",SECRET )
@@ -319,7 +319,7 @@ class TestBrokerIPC :
             assert client .execute (gid ,_op (resource =url ,allow_local =True ))["decision"]=="DENY"
             audit =CredentialAuditLog (Path (test_dir )/"credential_audit.jsonl")
             ok ,reason =audit .verify ()
-            assert ok ,reason 
+            assert ok ,reason
         finally :
             if client is not None :
                 client .close ()
@@ -339,14 +339,14 @@ class TestBrokerIPC :
         cwd =str (Path (__file__ ).parent .parent ),env =env )
         try :
             def ask (payload ):
-                assert proc .stdin is not None and proc .stdout is not None 
+                assert proc .stdin is not None and proc .stdout is not None
                 proc .stdin .write (json .dumps (payload )+"\n")
                 proc .stdin .flush ()
                 return json .loads (proc .stdout .readline ())
 
             assert ask ({"id":1 ,"op":"ping"})["ok"]is False # 缺 session
-            assert ask ({"id":2 ,"op":"ping","session":"wrong"})["ok"]is False 
-            assert ask ({"id":3 ,"op":"ping","session":"correct-token"})["result"]["pong"]is True 
+            assert ask ({"id":2 ,"op":"ping","session":"wrong"})["ok"]is False
+            assert ask ({"id":3 ,"op":"ping","session":"correct-token"})["result"]["pong"]is True
         finally :
             proc .kill ()
 
@@ -399,7 +399,7 @@ class TestBrokerSsrf :
 
 class TestSkillAdapterBrokerPath :
     def _skill (self ):
-        from foxclaw .skills import SkillSpec 
+        from foxclaw .skills import SkillSpec
 
         return SkillSpec (id ="w1",name ="w",description ="",kind ="web_api",
         endpoint ="https://api.example.com/v1/x",secret_ref ="ref1",
@@ -407,12 +407,12 @@ class TestSkillAdapterBrokerPath :
         side_effect ="write",external =True )
 
     def _adapter (self ):
-        from foxclaw .skills import SkillAdapter ,SkillRegistry 
+        from foxclaw .skills import SkillAdapter ,SkillRegistry
 
         return SkillAdapter (SkillRegistry ())
 
     def _patch_rt (self ,monkeypatch ,client =None ,enabled =True ,spawn_error =None ):
-        from foxclaw .security import broker_runtime 
+        from foxclaw .security import broker_runtime
 
         monkeypatch .setattr (broker_runtime ,"broker_enabled",lambda :enabled )
         if spawn_error is not None :
@@ -420,44 +420,44 @@ class TestSkillAdapterBrokerPath :
             lambda :(_ for _ in ()).throw (spawn_error ))
         else :
             monkeypatch .setattr (broker_runtime ,"get_broker_client",lambda :client )
-        return broker_runtime 
+        return broker_runtime
 
     def test_disabled_returns_none (self ,monkeypatch ):
         adapter =self ._adapter ()
         self ._patch_rt (monkeypatch ,enabled =False )
-        assert adapter ._invoke_web_via_broker (self ._skill (),{},"d-1")is None 
+        assert adapter ._invoke_web_via_broker (self ._skill (),{},"d-1")is None
 
     def test_missing_task_identity_blocked (self ,monkeypatch ):
-        from foxclaw .skills import reset_loop_session ,set_loop_session 
+        from foxclaw .skills import reset_loop_session ,set_loop_session
 
         token =set_loop_session (None )# 强制无会话上下文
         try :
             adapter =self ._adapter ()
             self ._patch_rt (monkeypatch ,client =object ())
             res =adapter ._invoke_web_via_broker (self ._skill (),{},"d-1")
-            assert res is not None and res .success is False 
+            assert res is not None and res .success is False
             assert "缺少任务身份"in res .message ,"Grant 必须绑定任务身份"
         finally :
             reset_loop_session (token )# contextvar 必须复位,防跨用例污染
 
     def test_happy_path_binds_decision_and_task (self ,monkeypatch ):
-        import json as _json 
+        import json as _json
 
-        from foxclaw .skills import reset_loop_session ,set_loop_session 
+        from foxclaw .skills import reset_loop_session ,set_loop_session
 
         seen ={}
 
         class FakeClient :
             def mint_proof (self ,**kw ):
-                seen ["proof"]=kw 
+                seen ["proof"]=kw
                 return "p"
 
             def authorize (self ,req ):
-                seen ["req"]=req 
+                seen ["req"]=req
                 return {"decision":"GRANTED","grant":{"grant_id":"g1"}}
 
             def execute (self ,gid ,op ):
-                seen ["op"]=op 
+                seen ["op"]=op
                 return {"decision":"OK","status_code":200 ,
                 "body":_json .dumps ({"ok":1 })}
 
@@ -466,8 +466,8 @@ class TestSkillAdapterBrokerPath :
             adapter =self ._adapter ()
             self ._patch_rt (monkeypatch ,client =FakeClient ())
             res =adapter ._invoke_web_via_broker (self ._skill (),{"q":"1"},"d-77")
-            assert res is not None and res .success is True 
-            assert res .output ["status_code"]==200 
+            assert res is not None and res .success is True
+            assert res .output ["status_code"]==200
             assert seen ["proof"]["decision_id"]=="d-77","证明必须绑定裁决号"
             assert seen ["proof"]["task_id"]=="sess-42"
             assert seen ["req"]["decision_id"]=="d-77"
@@ -478,19 +478,19 @@ class TestSkillAdapterBrokerPath :
             reset_loop_session (token )
 
     def test_broker_down_fails_closed (self ,monkeypatch ):
-        from foxclaw .skills import reset_loop_session ,set_loop_session 
+        from foxclaw .skills import reset_loop_session ,set_loop_session
 
         token =set_loop_session ("sess-1")
         try :
             adapter =self ._adapter ()
             self ._patch_rt (monkeypatch ,spawn_error =BrokerUnavailable ("进程退出"))
             res =adapter ._invoke_web_via_broker (self ._skill (),{},"")
-            assert res is not None and res .success is False and "fail-closed"in res .message 
+            assert res is not None and res .success is False and "fail-closed"in res .message
         finally :
             reset_loop_session (token )
 
     def test_authorize_denied_blocked (self ,monkeypatch ):
-        from foxclaw .skills import reset_loop_session ,set_loop_session 
+        from foxclaw .skills import reset_loop_session ,set_loop_session
 
         class FakeClient :
             def mint_proof (self ,**kw ):
@@ -504,7 +504,7 @@ class TestSkillAdapterBrokerPath :
             adapter =self ._adapter ()
             self ._patch_rt (monkeypatch ,client =FakeClient ())
             res =adapter ._invoke_web_via_broker (self ._skill (),{},"")
-            assert res is not None and res .success is False 
+            assert res is not None and res .success is False
             assert "Broker 授权拒绝"in res .message ,"拒绝不得回退到无凭证旧路径"
         finally :
             reset_loop_session (token )
@@ -560,7 +560,7 @@ class TestGrantStore :
 
 class TestTaskTerminalHook :
     def test_hook_fires_once_on_terminal (self ):
-        from foxclaw .core import task_context as tc 
+        from foxclaw .core import task_context as tc
 
         fired =[]
         tc .on_task_terminal (lambda tid ,st :fired .append ((tid ,st )))
@@ -571,7 +571,7 @@ class TestTaskTerminalHook :
         assert fired ==[("task-hook-1","COMPLETED")]
 
     def test_hook_exception_does_not_break_settlement (self ):
-        from foxclaw .core import task_context as tc 
+        from foxclaw .core import task_context as tc
 
         tc .on_task_terminal (lambda tid ,st :(_ for _ in ()).throw (RuntimeError ("boom")))
         ctx =tc .TaskContext .create ("task-hook-2","goal")
@@ -579,8 +579,8 @@ class TestTaskTerminalHook :
         assert ctx .status =="FAILED"
 
     def test_terminal_settlement_triggers_broker_revoke (self ,monkeypatch ):
-        from foxclaw .core import task_context as tc 
-        from foxclaw .security import broker_runtime 
+        from foxclaw .core import task_context as tc
+        from foxclaw .security import broker_runtime
 
         calls =[]
 
@@ -603,22 +603,22 @@ class TestTaskTerminalHook :
 
 class TestBrokerRuntime :
     def test_disabled_raises (self ,monkeypatch ):
-        from foxclaw .security import broker_runtime 
+        from foxclaw .security import broker_runtime
 
         monkeypatch .setattr (broker_runtime ,"_client",None )
         monkeypatch .delenv ("FOXCLAW_CREDENTIAL_BROKER",raising =False )
         with pytest .raises (BrokerUnavailable ):
             broker_runtime .get_broker_client ()
-        assert broker_runtime .broker_enabled ()is False 
+        assert broker_runtime .broker_enabled ()is False
 
     def test_notify_without_client_is_noop (self ,monkeypatch ):
-        from foxclaw .security import broker_runtime 
+        from foxclaw .security import broker_runtime
 
         monkeypatch .setattr (broker_runtime ,"_client",None )
         broker_runtime .notify_task_ended ("t1")# 不抛异常
 
     def test_notify_calls_revoke_task (self ,monkeypatch ):
-        from foxclaw .security import broker_runtime 
+        from foxclaw .security import broker_runtime
 
         calls =[]
 
@@ -639,8 +639,8 @@ class TestLlmAdminBrokerPath :
     MATCH ={"name":"m1","base_url":"https://api.example.com/v1/","model":"gpt-test"}
 
     def _patch_rt (self ,monkeypatch ,client =None ,enabled =True ,spawn_error =None ):
-        from foxclaw .api .routes import llm_admin 
-        from foxclaw .security import broker_runtime 
+        from foxclaw .api .routes import llm_admin
+        from foxclaw .security import broker_runtime
 
         monkeypatch .setattr (broker_runtime ,"broker_enabled",lambda :enabled )
         if spawn_error is not None :
@@ -648,11 +648,11 @@ class TestLlmAdminBrokerPath :
             lambda :(_ for _ in ()).throw (spawn_error ))
         else :
             monkeypatch .setattr (broker_runtime ,"get_broker_client",lambda :client )
-        return llm_admin 
+        return llm_admin
 
     def test_disabled_returns_none (self ,monkeypatch ):
         llm_admin =self ._patch_rt (monkeypatch ,enabled =False )
-        assert llm_admin ._broker_test_custom (self .MATCH ,"gpt-test")is None 
+        assert llm_admin ._broker_test_custom (self .MATCH ,"gpt-test")is None
 
     def test_broker_down_fails_closed (self ,monkeypatch ):
         llm_admin =self ._patch_rt (monkeypatch ,
@@ -669,7 +669,7 @@ class TestLlmAdminBrokerPath :
                 return {"decision":"DENY","reason":"凭证引用不存在: 'llm:m1'"}
 
         llm_admin =self ._patch_rt (monkeypatch ,client =FakeClient ())
-        assert llm_admin ._broker_test_custom (self .MATCH ,"gpt-test")is None 
+        assert llm_admin ._broker_test_custom (self .MATCH ,"gpt-test")is None
 
     def test_other_deny_returns_error (self ,monkeypatch ):
         class FakeClient :
@@ -696,7 +696,7 @@ class TestLlmAdminBrokerPath :
                 return {"decision":"GRANTED","grant":{"grant_id":"g1"}}
 
             def execute (self ,gid ,op ):
-                seen ["op"]=op 
+                seen ["op"]=op
                 return {"decision":"OK","status_code":200 ,
                 "body":json .dumps ({"choices":[{"message":{"content":"pong"}}]})}
 
@@ -723,18 +723,18 @@ class TestLlmAdminBrokerPath :
                 return {"decision":"GRANTED","grant":{"grant_id":"g"}}
 
             def execute (self ,gid ,op ):
-                seen ["op"]=op 
+                seen ["op"]=op
                 return {"decision":"OK","status_code":200 ,
                 "body":json .dumps ({"choices":[{"message":{"content":"pong"}}]})}
 
         llm_admin =self ._patch_rt (monkeypatch ,client =FakeClient ())
         match =dict (self .MATCH ,base_url ="http://127.0.0.1:11434/v1")
         out =llm_admin ._broker_test_custom (match ,"gpt-test")
-        assert out ["ok"]is True 
-        assert seen ["op"]["allow_local"]is True 
+        assert out ["ok"]is True
+        assert seen ["op"]["allow_local"]is True
 
     def test_loopback_base_helper (self ):
-        from foxclaw .api .routes import llm_admin 
+        from foxclaw .api .routes import llm_admin
 
         assert llm_admin ._loopback_base ("http://127.0.0.1:11434/v1")
         assert llm_admin ._loopback_base ("http://localhost:8080")
@@ -746,15 +746,15 @@ class TestLlmAdminBrokerPath :
 
     def test_loopback_e2e_with_real_broker (self ,test_dir ,monkeypatch ):
         """真实 Broker 进程 + 回环假上游:连通性测试应通过。"""
-        from foxclaw .api .routes import llm_admin 
-        from foxclaw .security import broker_runtime 
+        from foxclaw .api .routes import llm_admin
+        from foxclaw .security import broker_runtime
 
         up =_Upstream ()
         port =up .start ()
         monkeypatch .setenv ("FOXCLAW_CREDENTIAL_BROKER","1")
         monkeypatch .setenv ("FOXCLAW_DATA_DIR",str (test_dir ))
         monkeypatch .setenv ("FOXCLAW_CRED_VAULT","memory")
-        broker_runtime ._client =None 
+        broker_runtime ._client =None
         try :
             client =broker_runtime .get_broker_client ()
             client .vault_store ("llm:m1","llm_api_key",SECRET )
@@ -766,11 +766,11 @@ class TestLlmAdminBrokerPath :
             up .stop ()
             if broker_runtime ._client is not None :
                 broker_runtime ._client .close ()
-            broker_runtime ._client =None 
+            broker_runtime ._client =None
 
     def test_save_key_mirrors_into_broker_vault (self ,monkeypatch ,fake_kr ):
-        from foxclaw .api .routes import llm_admin 
-        from foxclaw .security import broker_runtime 
+        from foxclaw .api .routes import llm_admin
+        from foxclaw .security import broker_runtime
 
         stored =[]
 
@@ -781,12 +781,12 @@ class TestLlmAdminBrokerPath :
         monkeypatch .setattr (broker_runtime ,"broker_enabled",lambda :True )
         monkeypatch .setattr (broker_runtime ,"get_broker_client",lambda :FakeClient ())
         fields =llm_admin ._save_key ("m9",SECRET )
-        assert fields ["api_key_kr"]is True 
+        assert fields ["api_key_kr"]is True
         assert stored ==[("llm:m9","llm_api_key",SECRET )]
 
     def test_save_key_broker_mirror_failure_is_nonfatal (self ,monkeypatch ,fake_kr ):
-        from foxclaw .api .routes import llm_admin 
-        from foxclaw .security import broker_runtime 
+        from foxclaw .api .routes import llm_admin
+        from foxclaw .security import broker_runtime
 
         class BoomClient :
             def vault_store (self ,ref ,ctype ,secret ):
@@ -795,7 +795,7 @@ class TestLlmAdminBrokerPath :
         monkeypatch .setattr (broker_runtime ,"broker_enabled",lambda :True )
         monkeypatch .setattr (broker_runtime ,"get_broker_client",lambda :BoomClient ())
         fields =llm_admin ._save_key ("m9",SECRET )# 不抛异常
-        assert fields ["api_key_kr"]is True 
+        assert fields ["api_key_kr"]is True
 
     def test_delete_cleans_broker_ref (self ,monkeypatch ):
         deleted =[]
@@ -804,8 +804,8 @@ class TestLlmAdminBrokerPath :
             def vault_delete (self ,ref ):
                 deleted .append (ref )
 
-        from foxclaw .api .routes import llm_admin 
-        from foxclaw .security import broker_runtime 
+        from foxclaw .api .routes import llm_admin
+        from foxclaw .security import broker_runtime
 
         monkeypatch .setattr (broker_runtime ,"broker_enabled",lambda :True )
         monkeypatch .setattr (broker_runtime ,"get_broker_client",lambda :FakeClient ())
@@ -855,13 +855,13 @@ class TestCrossBackendGrant :
 class TestBrokerRespawn :
     class _FakeProc :
         def __init__ (self ,alive ):
-            self ._alive =alive 
+            self ._alive =alive
 
         def poll (self ):
-            return None if self ._alive else 1 
+            return None if self ._alive else 1
 
     def _fake_cls (self ,registered ):
-        outer =self 
+        outer =self
 
         class FakeCls :
             instances =[]
@@ -869,16 +869,16 @@ class TestBrokerRespawn :
             def __init__ (self ,data_dir ,vault_backend =None ):
                 self ._proc =outer ._FakeProc (alive =False )# 每个实例都立即"死亡"
                 self .session_token ="sess"
-                self .closed =False 
+                self .closed =False
                 self .chat_proxy_info =lambda :{"port":12345 }
                 self .register_chat_upstream =lambda ref ,base :registered .append ((ref ,base ))
                 self .close =lambda :setattr (self ,"closed",True )
                 FakeCls .instances .append (self )
 
-        return FakeCls 
+        return FakeCls
 
     def test_dead_broker_respawns_and_replays_upstreams (self ,test_dir ,monkeypatch ):
-        from foxclaw .security import broker_runtime 
+        from foxclaw .security import broker_runtime
 
         monkeypatch .setenv ("FOXCLAW_CREDENTIAL_BROKER","1")
         monkeypatch .setenv ("FOXCLAW_DATA_DIR",str (test_dir ))
@@ -889,43 +889,43 @@ class TestBrokerRespawn :
         registered :list =[]
         monkeypatch .setattr ("foxclaw.security.broker_client.CredentialBrokerClient",
         self ._fake_cls (registered ))
-        broker_runtime ._client =None 
+        broker_runtime ._client =None
         try :
             c1 =broker_runtime .get_broker_client ()
-            assert c1 is not None 
+            assert c1 is not None
             assert registered ==[("llm:m1","http://127.0.0.1:11434/v1")]
             c2 =broker_runtime .get_broker_client ()# 实例已"死"→ 探活重生
-            assert c2 is not c1 and c1 .closed 
+            assert c2 is not c1 and c1 .closed
             assert registered ==[("llm:m1","http://127.0.0.1:11434/v1")]*2 ,"重生后必须重放 upstream 登记"
         finally :
             if broker_runtime ._client is not None :
                 broker_runtime ._client .close ()
-            broker_runtime ._client =None 
+            broker_runtime ._client =None
 
     def test_real_broker_respawn_ipc (self ,test_dir ,monkeypatch ):
         """真实 Broker 子进程:kill 后 get_broker_client 自动重生且 IPC 可用。"""
-        from foxclaw .security import broker_runtime 
+        from foxclaw .security import broker_runtime
 
         monkeypatch .setenv ("FOXCLAW_CREDENTIAL_BROKER","1")
         monkeypatch .setenv ("FOXCLAW_DATA_DIR",str (test_dir ))
         monkeypatch .setenv ("FOXCLAW_CRED_VAULT","memory")
-        broker_runtime ._client =None 
+        broker_runtime ._client =None
         try :
             c1 =broker_runtime .get_broker_client ()
-            assert c1 ._proc .poll ()is None 
+            assert c1 ._proc .poll ()is None
             c1 ._proc .kill ()
             for _ in range (50 ):
                 if c1 ._proc .poll ()is not None :
-                    break 
+                    break
                 time .sleep (0.02 )
-            assert c1 ._proc .poll ()is not None 
+            assert c1 ._proc .poll ()is not None
             c2 =broker_runtime .get_broker_client ()
             assert c2 is not c1 and c2 ._proc .poll ()is None ,"重生后进程必须存活"
             assert int (c2 .chat_proxy_info ()["port"])>0 ,"重生后 IPC 正常"
         finally :
             if broker_runtime ._client is not None :
                 broker_runtime ._client .close ()
-            broker_runtime ._client =None 
+            broker_runtime ._client =None
 
 
             # ── 聊天凭证代理(模式 A) ────────────────────────────────
@@ -936,18 +936,18 @@ class _Upstream :
 
     def __init__ (self ):
         self .seen ={}
-        self .server =None 
+        self .server =None
 
     def start (self )->int :
-        from http .server import BaseHTTPRequestHandler ,ThreadingHTTPServer 
+        from http .server import BaseHTTPRequestHandler ,ThreadingHTTPServer
 
-        outer =self 
+        outer =self
 
         class H (BaseHTTPRequestHandler ):
             protocol_version ="HTTP/1.0"
 
             def log_message (self ,*a ,**k )->None :
-                pass 
+                pass
 
             def do_POST (self )->None :
                 length =int (self .headers .get ("Content-Length")or 0 )
@@ -970,22 +970,22 @@ class _Upstream :
         if self .server is not None :
             self .server .shutdown ()
 
-    @property 
+    @property
     def url (self )->str :
         return f"http://127.0.0.1:{self .server .server_address [1 ]}"
 
 
 class TestChatProxy :
     def _proxy (self ,ref ="llm:m1"):
-        from foxclaw .security .chat_proxy import ChatProxy 
+        from foxclaw .security .chat_proxy import ChatProxy
 
         v =CredentialVault (backend ="memory")
         v .store (ref ,"llm_api_key",SECRET )
         p =ChatProxy (v ,"sess-tok")
-        return p 
+        return p
 
     def test_injects_real_credential_upstream (self ):
-        import httpx 
+        import httpx
 
         up =_Upstream ()
         up .start ()
@@ -997,7 +997,7 @@ class TestChatProxy :
             headers ={"Authorization":"Bearer sess-tok",
             "Content-Type":"application/json"},
             json ={"model":"gpt-test"})
-            assert r .status_code ==200 and "pong"in r .text 
+            assert r .status_code ==200 and "pong"in r .text
             assert up .seen ["auth"]==f"Bearer {SECRET }","上游必须收到真凭证"
             assert SECRET not in r .text ,"真凭证不得出现在代理响应中"
         finally :
@@ -1005,7 +1005,7 @@ class TestChatProxy :
             p .stop ()
 
     def test_wrong_token_401 (self ):
-        import httpx 
+        import httpx
 
         up =_Upstream ()
         up .start ()
@@ -1015,13 +1015,13 @@ class TestChatProxy :
             proxy_port =p .start ()
             r =httpx .post (f"http://127.0.0.1:{proxy_port }/llm/m1/chat/completions",
             headers ={"Authorization":"Bearer wrong"})
-            assert r .status_code ==401 and SECRET not in r .text 
+            assert r .status_code ==401 and SECRET not in r .text
         finally :
             up .stop ()
             p .stop ()
 
     def test_unregistered_ref_404_no_open_proxy (self ):
-        import httpx 
+        import httpx
 
         up =_Upstream ()
         up .start ()
@@ -1037,7 +1037,7 @@ class TestChatProxy :
             p .stop ()
 
     def test_sse_style_multi_chunk_pass_through (self ):
-        import httpx 
+        import httpx
 
         up =_Upstream ()
         up .start ()
@@ -1049,7 +1049,7 @@ class TestChatProxy :
             f"http://127.0.0.1:{proxy_port }/llm/m1/chat/completions",
             headers ={"Authorization":"Bearer sess-tok"},
             json ={})as r :
-                assert r .status_code ==200 
+                assert r .status_code ==200
                 assert "pong"in "".join (r .iter_text ())
         finally :
             up .stop ()
@@ -1059,7 +1059,7 @@ class TestChatProxy :
 
     def test_auth_style_x_api_key_injection (self ):
         """x-api-key style:入站令牌走 x-api-key 头也认,上游收到真凭证。"""
-        import httpx 
+        import httpx
 
         up =_Upstream ()
         up .start ()
@@ -1073,7 +1073,7 @@ class TestChatProxy :
             "anthropic-version":"2023-06-01",
             "Content-Type":"application/json"},
             json ={"model":"m"})
-            assert r .status_code ==200 and "pong"in r .text 
+            assert r .status_code ==200 and "pong"in r .text
             assert up .seen ["x_api_key"]==SECRET ,"上游必须经 x-api-key 收到真凭证"
             assert up .seen ["auth"]=="","x-api-key style 不得再发 Authorization"
             assert up .seen ["anthropic_version"]=="2023-06-01","版本头须透传"
@@ -1084,7 +1084,7 @@ class TestChatProxy :
 
     def test_session_token_via_any_header_form (self ):
         """会话令牌三通道等价:Bearer / x-api-key / x-goog-api-key 任一都认。"""
-        import httpx 
+        import httpx
 
         up =_Upstream ()
         up .start ()
@@ -1113,23 +1113,23 @@ class TestChatProxy :
 
 class TestChatProxyE2E :
     def test_subprocess_end_to_end (self ,test_dir ):
-        import httpx 
+        import httpx
 
-        from foxclaw .security .broker_client import CredentialBrokerClient 
+        from foxclaw .security .broker_client import CredentialBrokerClient
 
         up =_Upstream ()
         up .start ()
-        client =None 
+        client =None
         try :
             client =CredentialBrokerClient (data_dir =test_dir ,vault_backend ="memory")
             client .vault_store ("llm:m1","llm_api_key",SECRET )
             client .register_chat_upstream ("llm:m1",up .url )
             info =client .chat_proxy_info ()
-            assert int (info .get ("port")or 0 )>0 
+            assert int (info .get ("port")or 0 )>0
             r =httpx .post (f"http://127.0.0.1:{info ['port']}/llm/m1/chat/completions",
             headers ={"Authorization":f"Bearer {client .session_token }"},
             json ={"model":"m"})
-            assert r .status_code ==200 
+            assert r .status_code ==200
             assert up .seen ["auth"]==f"Bearer {SECRET }"
         finally :
             up .stop ()
@@ -1142,10 +1142,10 @@ class TestPresetEnrollment :
 
     def test_preset_build_uses_proxy_and_scrubs_env (self ,test_dir ,monkeypatch ):
         """真实 Broker 子进程:收编后 SDK 仅持会话令牌,os.environ 明文被擦除。"""
-        import httpx 
+        import httpx
 
-        from foxclaw .core .model_router import ModelRouter 
-        from foxclaw .security import broker_runtime 
+        from foxclaw .core .model_router import ModelRouter
+        from foxclaw .security import broker_runtime
 
         up =_Upstream ()
         up .start ()
@@ -1160,7 +1160,7 @@ class TestPresetEnrollment :
             router =ModelRouter (provider ="generic")
             assert router .provider_state =="READY"
             endpoint =broker_runtime .chat_proxy_for ("preset:generic")
-            client =router ._client 
+            client =router ._client
             assert str (client .api_key )==broker_runtime .get_broker_client ().session_token ,"SDK 客户端只持有会话令牌,不是真 key"
             assert str (client .base_url ).startswith ("http://127.0.0.1:")
             assert os .environ .get ("LLM_API_KEY")is None ,"收编成功后必须擦除明文 env"
@@ -1169,17 +1169,17 @@ class TestPresetEnrollment :
             r =httpx .post (f"{endpoint ['base_url'].rstrip ('/')}/chat/completions",
             headers ={"Authorization":f"Bearer {endpoint ['api_key']}"},
             json ={"model":"m"})
-            assert r .status_code ==200 
+            assert r .status_code ==200
             assert up .seen ["auth"]==f"Bearer {SECRET }"
         finally :
             up .stop ()
             if broker_runtime ._client is not None :
                 broker_runtime ._client .close ()
-            broker_runtime ._client =None 
+            broker_runtime ._client =None
 
     def test_preset_disabled_keeps_env_path (self ,test_dir ,monkeypatch ):
-        from foxclaw .core .model_router import ModelRouter 
-        from foxclaw .security import broker_runtime 
+        from foxclaw .core .model_router import ModelRouter
+        from foxclaw .security import broker_runtime
 
         monkeypatch .delenv ("FOXCLAW_CREDENTIAL_BROKER",raising =False )
         monkeypatch .setenv ("FOXCLAW_DATA_DIR",str (test_dir ))
@@ -1188,11 +1188,11 @@ class TestPresetEnrollment :
         router =ModelRouter (provider ="deepseek")
         assert router .provider_state =="READY"
         assert router ._client .api_key ==SECRET ,"开关关闭 = 零行为变化(env 路径不变)"
-        assert os .environ .get ("DEEPSEEK_API_KEY")==SECRET 
+        assert os .environ .get ("DEEPSEEK_API_KEY")==SECRET
 
     def test_preset_enrollment_fail_closed (self ,monkeypatch ):
-        from foxclaw .core .model_router import ModelRouter 
-        from foxclaw .security import broker_runtime 
+        from foxclaw .core .model_router import ModelRouter
+        from foxclaw .security import broker_runtime
 
         monkeypatch .setenv ("DEEPSEEK_API_KEY",SECRET )
         monkeypatch .setattr (broker_runtime ,"broker_enabled",lambda :True )
@@ -1204,12 +1204,12 @@ class TestPresetEnrollment :
         monkeypatch .setattr (broker_runtime ,"get_broker_client",boom )
         router =ModelRouter .__new__ (ModelRouter )# 直接测 _build_client
         client ,err =router ._build_client ("deepseek","m")
-        assert client is None and "fail-closed"in err 
+        assert client is None and "fail-closed"in err
         assert os .environ .get ("DEEPSEEK_API_KEY")==SECRET ,"收编失败不得擦 env(可重试)"
 
     def test_detection_and_fallback_see_mirrored_providers (self ,monkeypatch ):
-        from foxclaw .core .model_router import ModelRouter 
-        from foxclaw .security import broker_runtime 
+        from foxclaw .core .model_router import ModelRouter
+        from foxclaw .security import broker_runtime
 
         for env in ("DEEPSEEK_API_KEY","OPENAI_API_KEY","ANTHROPIC_API_KEY",
         "LLM_PROVIDER","FOXCLAW_PROVIDER"):
@@ -1223,10 +1223,10 @@ class TestPresetEnrollment :
 
     def test_anthropic_enrollment_uses_proxy_and_scrubs_env (self ,test_dir ,monkeypatch ):
         """x-api-key 头族凭证的真实 Broker 子进程 E2E 测试。"""
-        import httpx 
+        import httpx
 
-        from foxclaw .core .model_router import ModelRouter 
-        from foxclaw .security import broker_runtime 
+        from foxclaw .core .model_router import ModelRouter
+        from foxclaw .security import broker_runtime
 
         up =_Upstream ()
         up .start ()
@@ -1240,7 +1240,7 @@ class TestPresetEnrollment :
         try :
             router =ModelRouter (provider ="anthropic")
             assert router .provider_state =="READY"
-            client =router ._client 
+            client =router ._client
             assert str (client .api_key )==broker_runtime .get_broker_client ().session_token ,"SDK 只持会话令牌,不是真 key"
             assert str (client .base_url ).startswith ("http://127.0.0.1:")
             assert os .environ .get ("ANTHROPIC_API_KEY")is None ,"收编成功后必须擦除明文 env"
@@ -1252,18 +1252,18 @@ class TestPresetEnrollment :
             headers ={"x-api-key":endpoint ["api_key"],
             "anthropic-version":"2023-06-01"},
             json ={"model":"m","max_tokens":1 ,"messages":[]})
-            assert r .status_code ==200 
-            assert up .seen ["x_api_key"]==SECRET 
+            assert r .status_code ==200
+            assert up .seen ["x_api_key"]==SECRET
             assert up .seen ["auth"]=="","x-api-key style 不发 Bearer"
         finally :
             up .stop ()
             if broker_runtime ._client is not None :
                 broker_runtime ._client .close ()
-            broker_runtime ._client =None 
+            broker_runtime ._client =None
 
     def test_anthropic_enrollment_fail_closed (self ,monkeypatch ):
-        from foxclaw .core .model_router import ModelRouter 
-        from foxclaw .security import broker_runtime 
+        from foxclaw .core .model_router import ModelRouter
+        from foxclaw .security import broker_runtime
 
         monkeypatch .setenv ("ANTHROPIC_API_KEY",SECRET )
         monkeypatch .setattr (broker_runtime ,"broker_enabled",lambda :True )
@@ -1275,15 +1275,15 @@ class TestPresetEnrollment :
         monkeypatch .setattr (broker_runtime ,"get_broker_client",boom )
         router =ModelRouter .__new__ (ModelRouter )
         client ,err =router ._build_client ("anthropic","m")
-        assert client is None and "fail-closed"in err 
+        assert client is None and "fail-closed"in err
         assert os .environ .get ("ANTHROPIC_API_KEY")==SECRET ,"收编失败不得擦 env(可重试)"
 
 
 class TestModelRouterCustomProxy :
     def _router (self ,test_dir ):
-        import os as _os 
+        import os as _os
 
-        from foxclaw .core .model_router import ModelRouter 
+        from foxclaw .core .model_router import ModelRouter
 
         _os .environ ["FOXCLAW_DATA_DIR"]=str (test_dir )
         (Path (test_dir )/"custom_models.json").write_text (json .dumps ([
@@ -1292,7 +1292,7 @@ class TestModelRouterCustomProxy :
         return ModelRouter .__new__ (ModelRouter )# 只测 _build_custom_client,跳过重初始化
 
     def test_broker_enabled_uses_proxy_and_hides_key (self ,test_dir ,fake_kr ,monkeypatch ):
-        from foxclaw .security import broker_runtime 
+        from foxclaw .security import broker_runtime
 
         monkeypatch .setattr (broker_runtime ,"broker_enabled",lambda :True )
         monkeypatch .setattr (broker_runtime ,"chat_proxy_for",lambda name :{
@@ -1303,7 +1303,7 @@ class TestModelRouterCustomProxy :
         assert client .api_key =="sess-tok","SDK 客户端只持有会话令牌,不是真 key"
 
     def test_broker_down_fails_closed (self ,test_dir ,fake_kr ,monkeypatch ):
-        from foxclaw .security import broker_runtime 
+        from foxclaw .security import broker_runtime
 
         monkeypatch .setattr (broker_runtime ,"broker_enabled",lambda :True )
 
@@ -1312,11 +1312,11 @@ class TestModelRouterCustomProxy :
 
         monkeypatch .setattr (broker_runtime ,"chat_proxy_for",boom )
         client ,_model ,err =self ._router (test_dir )._build_custom_client ("m1")
-        assert client is None and "fail-closed"in err 
+        assert client is None and "fail-closed"in err
 
     def test_disabled_keeps_legacy_path (self ,test_dir ,fake_kr ,monkeypatch ):
-        from foxclaw .core import secrets as _secrets 
-        from foxclaw .security import broker_runtime 
+        from foxclaw .core import secrets as _secrets
+        from foxclaw .security import broker_runtime
 
         monkeypatch .setattr (broker_runtime ,"broker_enabled",lambda :False )
         _secrets .store ("m1",SECRET )

@@ -4,11 +4,11 @@
 desktop_service.act，先经 check_action 归一化意图 + 授权，deny/confirm 未放行
 一律 fail-closed 拒绝。意图映射(desktop.* 域级)在模块 import 时注入共享 canonicalizer。
 """
-from __future__ import annotations 
+from __future__ import annotations
 
-from types import SimpleNamespace 
+from types import SimpleNamespace
 
-from .intent import register as _register_intent 
+from .intent import register as _register_intent
 
 # desktop action(category:sub) → (side_effect, external, destructive)。未知 action 宁紧勿松。
 _DESKTOP_ACTION_META ={
@@ -70,10 +70,10 @@ def _channel_guard (plan ,probes ,action :str )->dict |None :
     这是 Runtime 决策点,不是授权:deny/confirm 仍由 PolicyGate 先行、独立裁决;
     无声明(默认)时本守卫不干预,行为与改前一致。见 core/channel_policy。
     """
-    from ..core import channel_policy as _chan 
+    from ..core import channel_policy as _chan
     why =_chan .visual_gate (plan ,probes ,action )
     if not why :
-        return None 
+        return None
     return {"ok":False ,"denied":True ,"reason":why ,"level":"blocked",
     "channel_guard":True ,"execution_backend":"blocked"}
 
@@ -84,10 +84,10 @@ def _active_task_ctx ():
     懒导入防循环:agents.mixins._context → core.*;skills.desktop 在调用期才取。
     """
     try :
-        from ..agents .mixins ._context import _active_tc 
+        from ..agents .mixins ._context import _active_tc
         return _active_tc .get ()
     except Exception :
-        return None 
+        return None
 
 
 def _tc_plan ()->dict :
@@ -128,8 +128,8 @@ executor =None )->dict :
     if confirms is not None and confirmed :
         ok ,why =confirms .consume (session ,confirm_nonce ,action =spec .id ,args =args )
         if not ok :
-            confirmed =False 
-            nonce_reject =why 
+            confirmed =False
+            nonce_reject =why
     verdict =policy_gate .check_action (spec ,args ,rules =rules ,confirmed =confirmed )
     if verdict .level =="deny":
         out ={"ok":False ,"denied":True ,"reason":verdict .reason ,
@@ -140,15 +140,15 @@ executor =None )->dict :
             out ["confirm_nonce"]=ch ["nonce"]
             out ["confirm_expires_at"]=ch ["expires_at"]
         if nonce_reject :
-            out ["nonce_reject"]=nonce_reject 
-        return out 
+            out ["nonce_reject"]=nonce_reject
+        return out
         # 授权之后、执行之前的 Runtime 侧确定性校验:声明了非 Visual
         # 首选时,Visual 动作必须有探测降级证据(声明制——无声明不干预)。
     _chan_guard =_channel_guard (_tc_plan (),_tc_probes (),action )
     if _chan_guard is not None :
-        _chan_guard ["decision_id"]=verdict .decision_id 
-        return _chan_guard 
-    route =(executor .route (spec )if executor is not None 
+        _chan_guard ["decision_id"]=verdict .decision_id
+        return _chan_guard
+    route =(executor .route (spec )if executor is not None
     and spec .side_effect !="read"else None )
     if route is not None and route .backend =="blocked":
         return {"ok":False ,"denied":True ,"reason":route .message ,
@@ -166,15 +166,15 @@ executor =None )->dict :
             out ["confirm_nonce"]=ch ["nonce"]
             out ["confirm_expires_at"]=ch ["expires_at"]
         if nonce_reject :
-            out ["nonce_reject"]=nonce_reject 
-        return out 
+            out ["nonce_reject"]=nonce_reject
+        return out
     result =await act (action ,args )
     result =dict (result )if isinstance (result ,dict )else {"ok":True ,"data":result }
-    result ["decision_id"]=verdict .decision_id 
+    result ["decision_id"]=verdict .decision_id
     result ["execution_backend"]="local"
     if route is not None and route .degraded :
-        result ["execution_warning"]=route .message 
-    return result 
+        result ["execution_warning"]=route .message
+    return result
 
 
     # 未显式配置 FOXCLAW_DESKTOP_ACT_DENY 时的默认拒绝:任意 shell 与删文件。
@@ -186,4 +186,4 @@ def desktop_deny_rules (env_value )->list :
     if env_value is None :
         return list (DEFAULT_DESKTOP_DENY )
     items =[s .strip ()for s in str (env_value ).split (",")if s .strip ()]
-    return []if [s .lower ()for s in items ]==["none"]else items 
+    return []if [s .lower ()for s in items ]==["none"]else items

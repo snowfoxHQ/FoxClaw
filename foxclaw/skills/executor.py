@@ -3,12 +3,12 @@
 体积门拆分:传输/健康监控/五工具调用在 serve_client.py(ServeClient);
 本模块负责路由决策、凭证隔离约束与提交归一化。
 """
-from __future__ import annotations 
+from __future__ import annotations
 
-import os 
-from typing import Literal 
+import os
+from typing import Literal
 
-from .serve_client import ServeClient 
+from .serve_client import ServeClient
 from .serve_types import RouteDecision ,ServeCategory ,ServeResult # noqa: F401 (re-export)
 
 __all__ =["GovernanceExecutor","RouteDecision","ServeClient","ServeCategory","ServeResult"]
@@ -24,32 +24,32 @@ class GovernanceExecutor :
         selected =(backend or os .environ .get ("FOXCLAW_EXECUTION_BACKEND","local")).strip ().lower ()
         if selected not in {"local","serve","auto"}:
             raise ValueError ("FOXCLAW_EXECUTION_BACKEND 只能是 local、serve 或 auto")
-        self .execution_backend :Literal ["local","serve","auto"]=selected 
+        self .execution_backend :Literal ["local","serve","auto"]=selected
         self .svc =ServeClient (serve_url =serve_url ,token =token ,token_file =token_file ,
         health_interval =health_interval ,client =client ,
         start_monitor =start_monitor )
 
         # ── ServeClient 委托(公共 API 零变化) ────────────────────────────────
 
-    @staticmethod 
+    @staticmethod
     def _category (status :str ):
         return ServeClient ._category (status )
 
-    @property 
+    @property
     def serve_url (self )->str :
-        return self .svc .serve_url 
+        return self .svc .serve_url
 
-    @property 
+    @property
     def health (self )->dict :
-        return self .svc .health 
+        return self .svc .health
 
-    @property 
+    @property
     def executor_mode (self )->str |None :
-        return self .svc .executor_mode 
+        return self .svc .executor_mode
 
-    @property 
+    @property
     def recent_degradation (self )->dict |None :
-        return self .svc .recent_degradation 
+        return self .svc .recent_degradation
 
     def probe (self )->dict :
         return self .svc .probe ()
@@ -80,8 +80,8 @@ class GovernanceExecutor :
 
     def route (self ,skill )->RouteDecision :
         """Resolve requires_audit > skill override > global default."""
-        global_mode =self .execution_backend 
-        configured =getattr (skill ,"execution_backend",None )or global_mode 
+        global_mode =self .execution_backend
+        configured =getattr (skill ,"execution_backend",None )or global_mode
         if configured not in {"local","serve","auto"}:
             return RouteDecision ("blocked","技能 execution_backend 配置无效")
         if getattr (skill ,"requires_audit",False ):
@@ -128,7 +128,7 @@ class GovernanceExecutor :
         if submitted .category .value =="accepted":
             requires_approval =bool (submitted .data .get ("requires_approval"))
             status ="needs_approval"if requires_approval else "submitted"
-            message =(f"已提交审批（契约号：{submitted .contract_id }）"if requires_approval 
+            message =(f"已提交审批（契约号：{submitted .contract_id }）"if requires_approval
             else f"已提交 Serve 契约（契约号：{submitted .contract_id }），等待服务端确认")
             return {"ok":False ,"denied":False ,"status":status ,"level":status ,
             "message":message ,"execution_backend":"serve",
