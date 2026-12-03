@@ -34,9 +34,19 @@ Foxclaw can see the screen and operate the mouse, keyboard, windows, clipboard, 
 - **Everything is auditable**: every allow, deny and pending confirmation enters the unified audit chain.
 - **Local by default**: the server listens on localhost only; exposing it requires an access key.
 
+### Execution modes
+
+Write operations can run locally or be handled by a governed execution service; read-only operations always run locally:
+
+- `FOXCLAW_EXECUTION_BACKEND=local` — local execution (default)
+- `FOXCLAW_EXECUTION_BACKEND=serve` — handled by the governance service; high-risk operations are refused when the service is unavailable
+- `FOXCLAW_EXECUTION_BACKEND=auto` — uses the governance service when healthy, otherwise falls back locally while still refusing high-risk operations
+
+Credential-bound skills are never sent to the governance service, and audited operations never bypass governance limits. See the configuration guide for setup.
+
 See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for the specific settings.
 
-Desktop control is currently Windows-only. Confirmation replies over messaging channels are not wired yet — the web UI has confirmation cards, so a desktop write started from a channel stays pending.
+UI Automation batch operations are currently Windows-only; screenshots, file operations and shell commands work on Windows, macOS and Linux. Confirmation replies over messaging channels are not wired yet — the web UI has confirmation cards, so a desktop write started from a channel stays pending.
 
 ## Requirements
 

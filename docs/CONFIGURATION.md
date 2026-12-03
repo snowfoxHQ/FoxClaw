@@ -101,8 +101,8 @@ Write operations can run locally or be handled by a governed execution service:
 |---------|-------------|---------|
 | `FOXCLAW_EXECUTION_BACKEND` | Write mode: `local`, `serve` (governed), `auto`; read-only operations always run locally | `local` |
 | `FOXCLAW_SERVE_URL` | Governance service address | Blank |
-| `FOXCLAW_SERVE_TOKEN` | Credential for the governance service | Blank |
-| `FOXCLAW_SERVE_TOKEN_FILE` | Credential file path; leading/trailing whitespace is stripped on read | Blank |
+| `FOXCLAW_SERVE_TOKEN` | Credential for the governance service; takes precedence over `FOXCLAW_SERVE_TOKEN_FILE` | Blank |
+| `FOXCLAW_SERVE_TOKEN_FILE` | Credential file path; read only when the above is unset, whitespace stripped | Blank |
 | `FOXCLAW_SERVE_HEALTH_INTERVAL` | Health check interval (seconds) | `30` |
 
 Operations requiring audit never run locally, and unavailability of the governance service does not bypass safety restrictions. Do not put credentials in code, logs, or shared configuration; point `FOXCLAW_SERVE_TOKEN_FILE` to a file readable only by the service account.
@@ -112,9 +112,14 @@ Operations requiring audit never run locally, and unavailability of the governan
 | Setting | Description | Default |
 |---------|-------------|---------|
 | `FOXCLAW_DESKTOP_ROOTS` | Working directories allowed for file and shell operations | User home + system temp |
-| `FOXCLAW_OBSERVE_ALLOW` | Allow screen awareness (screenshots, window lists, UI element trees, OCR) | Off |
+| `FOXCLAW_OBSERVE_ALLOW` | Screen-awareness allowlist, comma-separated `source:scope` (e.g. `screen:*`, `uia:*`, `ocr:*`); blank disables | Blank (off) |
 | `FOXCLAW_DESKTOP_ACT_DENY` | High-risk actions denied by default | Delete files, run shell |
 | `FOXCLAW_BROWSER_HEADLESS` | Headless browser mode; `=0` shows the window | `1` |
+| `FOXCLAW_OBSERVE_DENY` | Screen-awareness denylist in `source:scope` form, takes precedence over the allowlist | Blank |
+| `FOXCLAW_DESKTOP_ACT_ASK` / `FOXCLAW_DESKTOP_ACT_DENY` | Desktop actions requiring confirmation / denied by default | Built-in defaults |
+| `FOXCLAW_BROWSER_ACT_ASK` / `FOXCLAW_BROWSER_ACT_DENY` | Browser actions requiring confirmation / denied by default | Built-in defaults |
+| `FOXCLAW_DESKTOP_PROTECT` | Additional protected sensitive paths | Built-in defaults |
+| `FOXCLAW_BROWSER_GUARD_REQUESTS` | Browser network request guard | On |
 
 Sensitive directories and credential files remain protected regardless of these settings. Every write operation still requires separate confirmation, valid once.
 
@@ -168,6 +173,10 @@ See [CONTENT_GUARD.md](CONTENT_GUARD.md) / [CONTENT_GUARD_CN.md](CONTENT_GUARD_C
 | Setting | Description | Default |
 |---------|-------------|---------|
 | `FOXCLAW_SHADOW_ROUNDS` | Harness shadow calibration rounds; smaller enters blocking mode sooner | `20` |
+| `FOXCLAW_UPDATE_CHECK` | Set to 1 to check for a new version once at startup (24h cache) | `0` |
+| `FOXCLAW_TRACE_SLOW_MS` / `FOXCLAW_TRACE_SAMPLE` / `FOXCLAW_TRACE_RETAIN` | Slow-request threshold (ms), sampling rate, retained entries | `1000` / `0` / `5000` |
+| `FOXCLAW_GATEWAY` / `FOXCLAW_GATEWAY_RATE` / `FOXCLAW_GATEWAY_QUOTA` | Gateway throttle switch, rate, quota | default / `600` / `20000` |
+| `FOXCLAW_LLM_COOLDOWN` | Retry cooldown base after a provider failure (seconds) | `20` |
 | `FOXCLAW_CLAWHUB_REGISTRY` | ClawHub address used by `foxclaw skills install` | `https://clawhub.ai` |
 | `FOXCLAW_IMPORT_ROOTS` | Additional allowed import directories (comma-separated) | Blank (data directory only) |
 | `FOXCLAW_MCP_SERVER` | Set to 1 to expose an MCP endpoint at startup for external agents | `0` |

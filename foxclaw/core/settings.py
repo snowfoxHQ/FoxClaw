@@ -141,7 +141,7 @@ SPECS: tuple[Opt, ...] = (
     Opt("FOXCLAW_SERVE_URL", "str", "", "执行治理",
         "Snowserve governance MCP 的 streamable-http URL"),
     Opt("FOXCLAW_SERVE_TOKEN", "str", "", "执行治理",
-        "Serve bearer token；优先使用受保护的 TOKEN_FILE", secret=True),
+        "Serve bearer token；环境变量优先，留空时从 TOKEN_FILE 读取", secret=True),
     Opt("FOXCLAW_SERVE_TOKEN_FILE", "str", "", "执行治理",
         "包含 Serve bearer token 的受保护文件路径"),
     Opt("FOXCLAW_SERVE_HEALTH_INTERVAL", "float", 30.0, "执行治理",

@@ -101,8 +101,8 @@
 |--------|------|------|
 | `FOXCLAW_EXECUTION_BACKEND` | 写操作执行模式：`local` 本地、`serve` 受治理、`auto` 自动选择；只读操作始终在本地 | `local` |
 | `FOXCLAW_SERVE_URL` | 治理服务地址 | 空 |
-| `FOXCLAW_SERVE_TOKEN` | 访问治理服务的凭证 | 空 |
-| `FOXCLAW_SERVE_TOKEN_FILE` | 凭证文件路径，读取时去除首尾空白 | 空 |
+| `FOXCLAW_SERVE_TOKEN` | 访问治理服务的凭证，优先级高于 `FOXCLAW_SERVE_TOKEN_FILE` | 空 |
+| `FOXCLAW_SERVE_TOKEN_FILE` | 凭证文件路径，仅在未设置上面的凭证时读取，去除首尾空白 | 空 |
 | `FOXCLAW_SERVE_HEALTH_INTERVAL` | 健康检查间隔（秒） | `30` |
 
 需要审计的操作不会在本地执行；治理服务不可用时，这类操作不会绕过安全限制。不要把凭证写入代码、日志或共享配置；推荐把 `FOXCLAW_SERVE_TOKEN_FILE` 指向仅服务账户可读的文件。
@@ -112,9 +112,14 @@
 | 配置项 | 说明 | 默认 |
 |--------|------|------|
 | `FOXCLAW_DESKTOP_ROOTS` | 允许文件与 Shell 操作的工作目录 | 用户主目录 + 系统临时目录 |
-| `FOXCLAW_OBSERVE_ALLOW` | 允许屏幕感知（截屏、窗口列表、界面元素树、文字识别） | 关闭 |
+| `FOXCLAW_OBSERVE_ALLOW` | 屏幕感知白名单，逗号分隔的 `source:scope`（如 `screen:*`、`uia:*`、`ocr:*`）；留空即关闭 | 空（关闭） |
 | `FOXCLAW_DESKTOP_ACT_DENY` | 默认禁止的高危动作列表 | 删除文件、执行 Shell |
 | `FOXCLAW_BROWSER_HEADLESS` | 浏览器无头模式；`=0` 显示窗口 | `1` |
+| `FOXCLAW_OBSERVE_DENY` | 屏幕感知黑名单，格式为 `source:scope`，优先级高于白名单 | 空 |
+| `FOXCLAW_DESKTOP_ACT_ASK` / `FOXCLAW_DESKTOP_ACT_DENY` | 电脑操作需确认 / 默认拒绝的动作列表 | 内置默认 |
+| `FOXCLAW_BROWSER_ACT_ASK` / `FOXCLAW_BROWSER_ACT_DENY` | 浏览器操作需确认 / 默认拒绝的动作列表 | 内置默认 |
+| `FOXCLAW_DESKTOP_PROTECT` | 额外受保护的敏感路径 | 内置默认 |
+| `FOXCLAW_BROWSER_GUARD_REQUESTS` | 浏览器网络请求防护 | 开启 |
 
 敏感目录与凭据文件始终受保护，不因上述配置放行。每次写操作仍需单独确认，确认一次性有效。
 
@@ -168,6 +173,10 @@ headless 主密钥来源必须是 vault 所在盘/权限域之外：推荐 syste
 | 配置项 | 说明 | 默认 |
 |--------|------|------|
 | `FOXCLAW_SHADOW_ROUNDS` | Harness 影子校准轮数，越小越快进入拦截模式 | `20` |
+| `FOXCLAW_UPDATE_CHECK` | 设为 1 后启动时查一次新版本（24h 缓存），默认关 | `0` |
+| `FOXCLAW_TRACE_SLOW_MS` / `FOXCLAW_TRACE_SAMPLE` / `FOXCLAW_TRACE_RETAIN` | 慢请求阈值（毫秒）、采样率、内存保留条数 | `1000` / `0` / `5000` |
+| `FOXCLAW_GATEWAY` / `FOXCLAW_GATEWAY_RATE` / `FOXCLAW_GATEWAY_QUOTA` | 网关限流开关、速率与配额 | 默认行为 / `600` / `20000` |
+| `FOXCLAW_LLM_COOLDOWN` | provider 失败后的重试冷却基准（秒） | `20` |
 | `FOXCLAW_CLAWHUB_REGISTRY` | `foxclaw skills install` 走的 ClawHub 地址 | `https://clawhub.ai` |
 | `FOXCLAW_IMPORT_ROOTS` | 额外允许导入的目录（逗号分隔） | 空（仅数据目录内） |
 | `FOXCLAW_MCP_SERVER` | 设为 1 启动时暴露 MCP 端点供外部 Agent 接入 | `0` |
