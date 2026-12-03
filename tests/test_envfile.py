@@ -1,9 +1,4 @@
-""".env 的加载规则:非空值优先,空值让路。
-
-回归点(2026-11-08):Windows Machine 级的 DEEPSEEK_API_KEY 是一个早已失效的
-旧 key,`.env` 里是新 key。`load_dotenv()` 默认 override=False,系统变量赢 →
-后端一路读到旧 key → 前端只看到 AuthenticationError,完全看不出是哪一层的问题。
-"""
+""".env 加载规则：非空值优先，空值让路。"""
 
 import os
 
@@ -18,10 +13,8 @@ def _write(tmp_path, body: str):
     return p
 
 
-# load_env_file 的生产语义就是写 os.environ(供运行期读取),monkeypatch 无法
-# 追踪它的写入 —— 本文件的用例都会把假 key 注入真实环境。不恢复则泄漏到
-# 后续测试:曾致 test_truth_flow flaky(假 DEEPSEEK_API_KEY 让路由放弃 stub,
-# LLM 全失败 → 真值内容含「本次任务未完成」命中 视野测试被拒 → 召回空)。
+# load_env_file 直接写 os.environ，本文件用例注入假 key 后必须恢复，
+# 否则会污染后续测试的 provider 路由。
 _PROVIDER_ENV_KEYS = ("DEEPSEEK_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY",
                       "GOOGLE_API_KEY", "DASHSCOPE_API_KEY", "FOXCLAW_API_KEY")
 

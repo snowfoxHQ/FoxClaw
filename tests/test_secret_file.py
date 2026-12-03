@@ -1,6 +1,6 @@
-"""加密文件 Vault(security/secret_file.py)—— headless 安全存储路径。
+"""加密文件 Vault —— headless 安全存储路径。
 
-:替代已删除的 FOXCLAW_ALLOW_OBF_SECRETS 迁移阀门。
+。
 主密钥链:部署注入 FOXCLAW_CRED_VAULT_KEY > keyring 托管随机主密钥;
 两者皆缺 → fail-closed。测试注入固定 hex 主密钥或 fake keyring,
 不触碰真实凭据库。

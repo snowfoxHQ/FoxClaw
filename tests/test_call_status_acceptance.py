@@ -1,4 +1,4 @@
-"""批次三· 验收矩阵 8/9/0/2 + 1 补充(对话流式路径)。
+"""验收矩阵测试（含对话流式路径）。
 
 1-6 在 test_call_status.py,7 在 test_memory_admission.py,1 并发交错在
 test_concurrent_call_isolation.py;本文件补齐没有落到具体调用点的四项,以及 1

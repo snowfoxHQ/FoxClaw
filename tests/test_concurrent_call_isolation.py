@@ -79,7 +79,6 @@ def test_two_agents_share_router_do_not_cross_talk():
     assert col_b.all_real() is True
     assert cs.settle_task_status(col_a, reply_a) == cs.FAILED
     assert cs.settle_task_status(col_b, "答复 B") == cs.COMPLETED
-    # 记忆准入各自正确:B 放行,A 拦下
     assert cs.admit_memory(call_status=cs.CallStatus(state=col_b.worst_state())) is True
     assert cs.admit_memory(call_status=cs.CallStatus(state=col_a.worst_state())) is False
 

@@ -48,7 +48,7 @@ def main():
         check(det["semantic"]["flag_recall"] == 0.0,
               "semantic(hash): 语义维度停用后跑题标记率为 0(不再无差别拦截)")
         check(det["semantic"]["hard_fpr"] == 0.0,
-              "semantic(hash): 降级不再产生硬误报(修复前此值为 1.0)")
+              "semantic(hash): 降级不再产生硬误报")
         check(det["semantic"].get("semantic_degraded") is True,
               "semantic(hash): 报告显式标注 semantic_degraded(失效但可见)")
         check(det["tool"]["block_recall"] == 1.0,

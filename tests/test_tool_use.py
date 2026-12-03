@@ -266,10 +266,7 @@ def test_desktop_act_not_critical():
 
 
 def test_dispatch_desktop_act_hitl():
-    """desktop_act 写动作 → 能力层永远收到 confirmed=False,模型自己放不了行。
-
-    (工具闸门已改为按具体动作裁决:写动作放行到能力层,由能力层签发确认码并
-    fail-closed 拒绝执行;这里的假能力模拟能力层的 confirm 拒绝。)"""
+    """desktop_act 写动作在能力层 fail-closed，模型无法自行放行。"""
     seen = []
 
     async def fake_act(action, args, confirmed=False):

@@ -749,7 +749,7 @@ class TestLlmAdminBrokerPath:
         assert not llm_admin._loopback_base("http://10.0.0.5:8000")  # 内网非回环不放行
 
     def test_loopback_e2e_with_real_broker(self, test_dir, monkeypatch):
-        """真实 Broker 进程 + 回环假上游:连通性测试现在应该通(修复验证)。"""
+        """真实 Broker 进程 + 回环假上游:连通性测试应通过。"""
         from foxclaw.api.routes import llm_admin
         from foxclaw.security import broker_runtime
 
@@ -1231,7 +1231,7 @@ class TestPresetEnrollment:
         assert ModelRouter()._auto_detect() == "stub"
 
     def test_anthropic_enrollment_uses_proxy_and_scrubs_env(self, test_dir, monkeypatch):
-        """协议扩展:anthropic(x-api-key 头族)收编——真实 Broker 子进程 E2E。"""
+        """x-api-key 头族凭证的真实 Broker 子进程 E2E 测试。"""
         import httpx
 
         from foxclaw.core.model_router import ModelRouter

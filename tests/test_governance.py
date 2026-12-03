@@ -329,7 +329,7 @@ def test_harness_thread_safety():
 
 
 def test_harness_delta_history_bounded():
-    print("\n【11】深审修复:_delta_history 校准后停止增长(长跑不无界泄漏)")
+    print("\n【11】_delta_history 校准后停止增长(长跑不无界泄漏)")
     from foxclaw.core.thought_chain import ThoughtChain, ThoughtNode
     from foxclaw.harness.harness import Harness
     tc = ThoughtChain(db_path=tempfile.mktemp(suffix=".db"))

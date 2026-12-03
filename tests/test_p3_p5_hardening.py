@@ -1,4 +1,4 @@
-"""批次 7 · 收尾 + / 小项测试
+"""加固小项回归测试。
 
  [1] :_constant_time_eq 行为(等/不等/空/None 兜底)
  [2] :_is_guarded_path 行为

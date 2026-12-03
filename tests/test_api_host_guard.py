@@ -1,9 +1,4 @@
-"""API 层 Host 头校验(DNS rebinding 防护)。
-
-攻击模型:本机 `foxclaw serve`(回环监听、无 API key)时,用户被诱导打开 evil.com;
-evil.com 解析到 127.0.0.1,页面内 fetch 打本机 /api/*,同源成立 → 可读写本地数据面。
-防线是校验 Host 头:浏览器发请求时 Host 必须与被访问域名一致,DNS 改解析也绕不过。
-"""
+"""API 层 Host 头校验测试。"""
 
 from __future__ import annotations
 

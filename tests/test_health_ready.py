@@ -1,10 +1,4 @@
-"""/health/ready 组件三态:对象存在 ≠ ok,stub 必须如实报告(修复方案批次一 T4)。
-
-锁住三件事:
-1. hmr 三态按后端自报的 backend 标识判定(MockHMR.backend="Mock"),不看类名;
-2. stub 不触发顶层 degraded —— 顶层 ok 语义 = 服务可接收请求,非"全部真实可用";
-3. down 触发 degraded;缺 backend 属性的真实后端不得误判为 stub。
-"""
+"""/health/ready 组件三态测试 —— stub 必须如实报告。"""
 import asyncio
 import os
 import sys

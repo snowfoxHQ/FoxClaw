@@ -1,15 +1,4 @@
-"""
-知识核心(HKC 融入)测试 —— 全离线,embedding=stub,不需 LLM。
-
-覆盖:
-  1. init_hkc 同进程装配 → available;空库混合检索返回 [];stats 有 data_dir
-  2. H1 资源修复:close() 后能 rmtree 数据目录(无 Windows WinError 32)——
-     即 event_bus/id_gen/graph_store/synthesis 四个 SQLite 句柄全部释放
-  3. close() 幂等
-  4. 经 Foxclaw 惰性装配:未访问 .hkc 前不开句柄;访问后装配;aclose() 释放后可删目录
-
-摄入(ingest)需真实 LLM,不在离线回归内跑;这里只验证融合层的装配/降级/资源契约。
-"""
+"""知识核心（HKC 融入）测试 —— 全离线，embedding=stub，验证装配/降级/资源契约。"""
 import sys, tempfile, shutil, asyncio
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))

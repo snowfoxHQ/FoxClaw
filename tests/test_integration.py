@@ -1,7 +1,7 @@
 """
 A 阶段联调测试 — 验证前后端实时链路打通。
 重点:WebSocket 能否真实收到 run_task 触发的 harness 事件
-(这是之前跨线程 create_task 失败的修复验证)。
+
 """
 import sys, os, time
 from pathlib import Path

@@ -192,8 +192,7 @@ TESTS = [
      "URL 策略"),
     ("test_version_sync.py",
      "版本号五处同步"),
-    # --- 主线(2026-11-19,修复方案批次二)---
-    ("test_call_status.py",
+        ("test_call_status.py",
      "P0-03.1·调用状态四态契约(REAL/FALLBACK/STUB/DEGRADED/UNSUPPORTED)"),
     ("test_task_settlement.py",
      "P0-03.3·任务结算绑定(COMPLETED/PARTIAL/FAILED/INTERRUPTED/BLOCKED)"),

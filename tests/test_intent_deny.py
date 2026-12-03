@@ -1,4 +1,4 @@
-""" deny 迁移测试:evaluate Stage2 的 deny 规则同时按工具名(id)与规范意图(intent key)匹配。
+""" deny 规则同时按工具名与规范意图匹配。
 
 验证:
  1. deny 依据规范意图而非工具名(deny=["external.send"] 拦 gmail_send,id 并不匹配该键)

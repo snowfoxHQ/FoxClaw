@@ -102,7 +102,6 @@ def test_taskset_version_mismatch_rejected():
 def test_t3_007_conditional_and_finance_routes_covered():
     assert _g1_whitelist_match(_ctx(_g1(task_id="T3-007"))) is None
     assert _g1_whitelist_match(_ctx(_g1(task_id="T3-007", include_t3_007=True)))["matched"]
-    # /009 在 经 finance 派发； 入口检查覆盖它们
     assert _g1_whitelist_match(_ctx(_g1(task_id="T3-003")))["matched"]
     assert _g1_whitelist_match(_ctx(_g1(task_id="T3-009")))["matched"]
 

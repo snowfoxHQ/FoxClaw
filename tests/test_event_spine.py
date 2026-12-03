@@ -166,7 +166,7 @@ def main():
     test_unified_projection_via_foxclawos()
     test_ws_projection_safe_and_bounded()
     print("\n" + "=" * 60)
-    print("✓ P0-2 验证完成:脊柱 + SystemBus门面 + Harness转发 + 统一投影")
+    print("✓ 验证完成:脊柱 + SystemBus门面 + Harness转发 + 统一投影")
     print("=" * 60)
 
 

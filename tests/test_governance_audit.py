@@ -1,4 +1,4 @@
-"""批次 3 · 治理审计链: 统一审计 / 编排审计 / Skill 审计 / decision_id。
+"""治理审计链测试：统一审计 / 编排审计 / Skill 审计 / decision_id。
 
 验收标准(执行计划):governance.* 事件 WS 可见 + decision_id 跨层关联。
 覆盖:

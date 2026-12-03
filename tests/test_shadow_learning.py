@@ -1,4 +1,4 @@
-"""批次 4 · Harness 自学习影子验证 + 回滚 + 边界。
+"""Harness 自学习影子验证、回滚与边界测试。
 
 验收(执行计划/文稿附录 C):
  BLOCK 进 shadow_rules → 观察 N 次 → promote/discard;安全维度禁学。

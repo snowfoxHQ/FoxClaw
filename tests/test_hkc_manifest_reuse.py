@@ -282,7 +282,7 @@ class TestBM25EmptyCorpus:
         assert b.search("x") == []
 
     def test_build_one_valid_doc(self):
-        """B3:哪怕只有一个非空 doc 也能正常命中。"""
+        """只有一个非空 doc 时也能正常命中。"""
         b = BM25Index()
         b.append_ku(ConceptKU(ku_id="KU_X", name="x", summary="x is a letter"))
         r = b.search("x letter", top_k=1)

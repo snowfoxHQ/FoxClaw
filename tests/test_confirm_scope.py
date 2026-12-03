@@ -1,13 +1,4 @@
-""" 批准作用域测试 —— (action_class, scope, ttl) 语义 + 原始请求即批准。全离线。
-
-覆盖:
- 1. single 作用域:一次性消费 + 参数指纹(既有语义不变)
- 2. 用户批准时明确扩大范围(as_scope="session")→ 记录转 session 作用域,不作废
- 3. session 作用域:同动作类、参数变了也放行(不校验指纹);跨动作类拒绝;TTL 到期失效
- 4. 原始请求即批准:evaluate pre_approved → Stage 4 免确认,reason_code=ORIGIN_APPROVED
- 5. pre_approved 不适用于:pay、destructive、deny、污点门槛
- 6. _origin_explicitly_requested 条件逐条判定
-"""
+"""批准作用域测试（action_class, scope, ttl）—— 全离线。"""
 import os, sys
 from pathlib import Path
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
@@ -50,7 +41,6 @@ def test_session_scope_extend_and_reuse():
                         args={"to": "a"}, as_scope="session")
     assert ok and why == "ok", (ok, why)
     assert b.pending("s1") and b.pending("s1")[0]["scope"] == "session"
-    # 同类新参数:放行,不校验指纹
     ok, why = b.consume("s1", ch["nonce"], action="skill:send", args={"to": "b"})
     assert ok, (ok, why)
     print("  ✓ 扩大范围登记生效;同类不同参放行")
@@ -103,13 +93,10 @@ def test_origin_explicitly_requested():
     ctx_d = NS(task="帮我发消息给张三",
                context={"sender_trusted": True, "_no_emit": True})
     assert _origin_explicitly_requested(ctx_d, skill) is False
-    # 发送者不可信
     ctx_u = NS(task="帮我发消息给张三", context={"sender_trusted": False})
     assert _origin_explicitly_requested(ctx_u, skill) is False
-    # 请求文本没点名动作
     ctx_n = NS(task="帮我处理一下", context={"sender_trusted": True})
     assert _origin_explicitly_requested(ctx_n, skill) is False
-    # pay 一律问
     skill_pay = NS(id="skill:pay_bill", name="付款", side_effect="pay",
                    destructive=False)
     ctx_p = NS(task="帮我付款给张三", context={"sender_trusted": True})

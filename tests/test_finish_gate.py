@@ -214,7 +214,6 @@ def test_settle_uses_structured_failure_verdict(monkeypatch, tmp_path):
     out = te._settle(agent, call, "工具超时:xx")
     assert rec == [], "TIMEOUT 结论的步骤绝不能进 checkpoint"
     assert "超时" in out
-    # kind=OK 时正常记账
     monkeypatch.setattr(te, "_apply_failure_policy",
                         lambda a, c, r: (r, fp.OK))
     te._settle(agent, call, '{"ok": true, "content": "x"}')

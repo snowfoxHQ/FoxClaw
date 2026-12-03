@@ -1,13 +1,4 @@
-"""
-记忆统计 + 活动事件 回归测试(全离线)。
-
-覆盖两个实锤 bug 的修复:
-  1. hmr.stats() 从 vector_store 探测 count/size/memories 取 total —— 但真实记忆在 memory_fs,
-     vector_store 只存嵌入且无这些属性 → total 恒为 0(而 relations 却有值,自相矛盾)。
-     修复:改为数 memory_fs.list_memories();by_agent 从 tags 里的 "agent:<id>" 解析。
-  2. 对话路径需要发事件，供 /bus/history 与前端活动页展示。
-     修复:对话完成后 publish 一条 chat.completed。
-"""
+"""记忆统计与活动事件回归测试（全离线）。"""
 import os, sys, types, threading
 from pathlib import Path
 os.environ.setdefault("HF_HUB_OFFLINE", "1")

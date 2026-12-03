@@ -152,11 +152,7 @@ def test_run_task_stream():
 
 
 def test_interrupted_task_not_sunk():
-    """被 stop_event 中断的任务 = 未完成,绝不沉淀为已完成真值(blocked=True)。
- 深审发现:_emit_execution 的 blocked 原只看 skill_status,中断任务(skill_status=None)会
- blocked=False → 部分/空结果被 TruthPipeline 当完成写进 HMR 共享记忆(违反 /Principle07)。
- 修复后 blocked 联动 ctx.interrupted。这条路径由 B3 的 /api/task/stream(断连 set stop_event)
- 首次在生产可达,故 happy-path 测不到、深审才暴露。"""
+    """被 stop_event 中断的任务必须标记为 blocked，不得沉淀为已完成真值。"""
     print("\n【6】B3 深审 G2:中断任务不沉淀真值(blocked=True)")
     d = tempfile.mkdtemp(prefix="g2_")
     os_ = None
@@ -188,9 +184,7 @@ def test_interrupted_task_not_sunk():
 
 
 def test_reasoning_lifecycle_hooks():
-    """【7·E2】认知管线生命周期钩子:pre_reasoning(agent_start)可注入推理上下文(前插进 LLM);
-    task_complete(agent_end)只读观测;默认无钩子=行为逐字不变。这两个语义名用于观测
-    孤儿 agent_start/agent_end 的别名——E2 顺带复活了它们并给认知管线 run_task 装上钩子。"""
+    """生命周期钩子测试：pre_reasoning 注入上下文，task_complete 只读观测。"""
     print("\n【7】E2 生命周期钩子:pre_reasoning 注入 + task_complete 观测")
     d = tempfile.mkdtemp(prefix="e2_")
     os_ = None
@@ -238,9 +232,7 @@ def test_reasoning_lifecycle_hooks():
 
 
 def test_preference_priority_recall():
-    """【8·偏好优先召回】明确偏好标 tag=preference(shared 持久)+ **独立于语义 query** 优先注入。
-    核心对照:偏好与当前任务**语义完全不相关**时,纯语义 recall 召不到,但偏好召回仍注入——
-    修复"越用越懂你"断在召回链的洞。默认开;FOXCLAW_PREF_CAPTURE=0 关采集。"""
+    """偏好独立于语义 query 优先注入，即使与当前任务语义不相关。"""
     print("\n【8】偏好优先召回:语义不相关也注入")
     d = tempfile.mkdtemp(prefix="pref_")
     os_ = None

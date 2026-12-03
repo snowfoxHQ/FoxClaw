@@ -1,15 +1,6 @@
-"""
-真值流全路径触发测试 —— 全离线(stub LLM,bogus embedding 让 harness 走 hash)。
+"""真值流全路径触发测试 —— 全离线（stub LLM + bogus embedding）。
 
-审计 前提"删重复落库"已被代码推翻(TruthPipeline 写的是**有意的共享真值记录**,
-非私有情景记忆的重复)。真正的问题是"共享真值记录只在主管分发路径产生"的不一致。
-本次修复:统一模板 run_task 也发 execution.completed → 直连领域 Agent 的任务同样进真值链;
-主管分发时子 Agent 带 _no_emit,由主管统一发(带 schedule),避免双发。
-
-覆盖:
- 1. _no_emit 守卫:context['_no_emit']=True 时子 Agent 不自发 execution.completed
- 2. 全路径触发:直连领域 Agent 任务发**恰好一条** execution.completed
- 3. 共享真值记录:直连任务经 TruthPipeline 产生 shared=True 记录,别的 Agent 能召回
+覆盖：_no_emit 守卫、直连 Agent 任务的 execution.completed、共享真值记录召回。
 """
 import os, sys, asyncio, tempfile, shutil
 from pathlib import Path
@@ -20,10 +11,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 
 def main():
-    # 防跨测试 env 泄漏:断言依赖 stub 路由(run_task 结果内容确定)。任何先前
-    # 测试泄漏的非空 provider key/显式 provider 都会让路由放弃 stub → LLM 全
-    # 失败 → 真值内容含「本次任务未完成」→ 命中 视野测试被拒 → 召回空
-    # (曾致 flaky;泄漏源已修,此处为纵深防御)。
+    # 断言依赖 stub 路由，清除可能污染 provider 路由的环境变量。
     for _k in ("DEEPSEEK_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY",
                "GOOGLE_API_KEY", "DASHSCOPE_API_KEY", "FOXCLAW_API_KEY",
                "FOXCLAW_PROVIDER", "FOXCLAW_MODEL", "FOXCLAW_MODEL_FAST",

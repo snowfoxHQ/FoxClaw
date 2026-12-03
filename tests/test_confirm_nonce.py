@@ -298,7 +298,7 @@ def test_pinned_session_helper():
 
 
 def test_cognitive_pipeline_dispatch_raises_taint(monkeypatch):
-    """dispatch 透传会话污点:污点达标时 Stage 3.5 先于 Stage 4 命中,
+    """dispatch 透传会话污点:污点达标时 污点规则先命中,
     理由为「污点防护」;无污点时是普通「write 副作用」需确认。
     这证明 taint 真的从 agent 流到了权限管线,而不是 dispatch 路径永远 0。"""
     import asyncio

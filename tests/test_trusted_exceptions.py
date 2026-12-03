@@ -61,11 +61,9 @@ def test_exception_all_conditions():
     ok, why = evaluate_trusted_exception(
         {"url": "http://localhost:8000", "key": "test-abc"}, _USER_CTX)
     assert ok, why
-    # 条件3不成立:无上下文
     ok, why = evaluate_trusted_exception(
         {"url": "http://localhost:8000", "key": "test-abc"}, {})
     assert not ok, "无来源上下文应拒绝"
-    # 条件1不成立:生产域
     ok, why = evaluate_trusted_exception(
         {"url": "https://api.example.com", "key": "test-abc"}, _USER_CTX)
     assert not ok, "生产域应拒绝"

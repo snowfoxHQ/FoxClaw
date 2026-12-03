@@ -156,7 +156,7 @@ def test_skill_backend_precedence_and_audit_priority():
     assert executor.route(skill).backend == "serve"
 
 
-# ── /T11:凭证绑定技能永不交 Serve 服务端执行(裁决) ─────────────────
+# ── 凭证绑定技能永不交 Serve 服务端执行 ─────────────────
 
 
 def _cred_skill(**kw):
@@ -197,7 +197,7 @@ def test_non_credential_skill_routing_unchanged():
     assert executor.route(skill).backend == "serve"
 
 
-# ── /T11 收尾:租户 health 暴露 client_delegated 能力 → 解锁 secret_ref 提交 ──
+# ── 租户 health 暴露 client_delegated 能力 ──
 
 
 class FakeDelegatedServe(FakeServe):
@@ -249,11 +249,11 @@ def test_executor_mode_unknown_keeps_invariant():
     assert executor.route(_cred_skill(execution_backend="serve")).backend == "blocked"
 
 
-# ── /T12:Auto 切换不扩大凭证权限(D03 验收锚点) ────────────────────────────
+# ── Auto 切换不扩大凭证权限 ────────────────────────────
 
 
 def test_auto_degraded_local_still_requires_confirm():
-    """D03:Auto 降级本地不绕过 PolicyGate——ask 决策在降级路径仍是 ask。"""
+    """Auto 降级本地不绕过 PolicyGate——ask 决策在降级路径仍是 ask。"""
     executor, _ = _executor("auto", health="unreachable")
     calls = []
     adapter, skill, _ = _adapter(
@@ -483,7 +483,6 @@ def test_browser_and_desktop_write_submit_to_serve_and_reads_stay_local():
     assert served_browser["contract_id"] == served_desktop["contract_id"] == "contract-1"
     assert served_browser["denied"] is False and served_desktop["denied"] is False
     assert served_browser["decision_id"] and served_desktop["decision_id"]
-    # 本地通道未执行
     assert not act_calls
     submitted = [args for name, args in fake.calls if name == "serve_submit_action"]
     assert len(submitted) == 2
@@ -493,7 +492,6 @@ def test_browser_and_desktop_write_submit_to_serve_and_reads_stay_local():
     intents = {s["action_intent"] for s in submitted}
     assert intents == {"browser:click", "desktop:mouse:click"}
 
-    # read 动作不路由,继续本地执行
     read_browser = asyncio.run(browser_act(
         gate, browser_impl, "scroll", {"type": "scroll"}, executor=executor))
     read_desktop = asyncio.run(desktop_act(
@@ -674,7 +672,7 @@ def test_optional_snowserve_streamable_http_integration():
     asyncio.run(run())
 
 
-# ── 第二刀:client_delegated 认领执行闭环(claim → 本地精确执行 → report) ──
+# ── client_delegated 认领执行闭环(claim → 本地精确执行 → report) ──
 
 
 class FakeClaimServe(FakeServe):

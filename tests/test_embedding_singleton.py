@@ -1,5 +1,5 @@
 """
-EmbeddingService 单例(性能修复)测试 —— 全离线,不加载真实重模型。
+EmbeddingService 单例测试 —— 全离线,不加载真实重模型。
 
 用一个**不存在的模型名** + HF_HUB_OFFLINE,让 sentence-transformers 加载快速失败,
 从而无需真的载入 7s 的模型,即可确定性地证明:

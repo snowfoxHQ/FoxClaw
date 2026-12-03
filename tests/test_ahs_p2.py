@@ -1,16 +1,4 @@
-"""批次 6 · 层 + 测试
-
- [1] :compose 遇 needs_confirmation → 暂停不回滚(pending),blocked 仍回滚(对照)
- [2] :断点续跑 resume_state(第一步不重跑)
- [3] :AHSPipeline success 判定区分 pending + is_pending 属性
- [4] :run_async 返回结果 + 不阻塞事件循环(并发两个慢 handler < 2x 串行)+ 同步 run 兼容
- [5] :idempotency 追加日志(3 次 mark = 3 行)+ compact 合并快照 + 重启回放
- [6] :旧快照格式兼容 + 容量淘汰发 delete 日志(重启不复活)
- [7] :持久化失败发 idempotency.persist_failed 事件 + stats 计数
- [8] :plan_recovery 分类(retryable/notify_user/needs_manual)+ recovery.plan 事件
- [9] :start_count 递增 + compact_log 用 max(started,finished) 不丢刚完成的 + fsync=False 可用
- [10] :/api/ahs/run 走 run_async,暴露 is_pending/pending_confirmation
-"""
+"""AHSPipeline 行为回归测试（全离线）。"""
 import asyncio
 import builtins
 import json
@@ -38,12 +26,7 @@ from foxclaw.skills.pipeline import compose, plan, AHSPipeline
 
 
 def _make_pending_registry(counter: dict):
-    """两个 skill:第一个必成功,第二个 destructive → 未确认时 needs_confirmation。
-
-    注意本仓权限模型(permission.py Stage4):strict 模式下 side_effect ∈
-    {write, send, pay} 一律 ask。所以第一步用 read(放行),destructive 的
-    send_email 留给第二步制造 pending——文稿骨架假设 write 可直接成功,
-    与本仓 Stage4 不符,按真实模型修正。"""
+    """构造两个 skill：一个直接成功，另一个因副作用需确认而挂起。"""
     reg = SkillRegistry()
 
     def _create(title=""):

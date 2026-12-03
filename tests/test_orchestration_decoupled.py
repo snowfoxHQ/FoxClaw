@@ -1,17 +1,4 @@
-"""
-编排层去领域硬编码测试 —— 全离线。
-
-审计:Orchestrator 的 _handle_budget_request/_handle_schedule_request + gather_situation
-硬编码了 finance/learning/itinerary 内核内部 API(SRP 违反,编排层懂领域)。
-修复:领域知识下沉到各领域 Agent(situation/handle_cross_request),编排层只做
-通用聚合(逐个 agent.situation)+ 通用路由(dispatch 到 target.handle_cross_request)。
-
-覆盖:
- 1. 结构去耦:Orchestrator 删除 _handle_* 领域方法;编排层源码零领域内核 API 引用
- 2. 领域逻辑归属 Agent:finance/admin 有 handle_cross_request,base 默认放行
- 3. 行为保持:态势聚合 + 小额批准/大额确认/日程冲突确认(裁决与原一致)
- 4. 通用性:路由到不存在的 Agent → 转人工确认(修 fail-open,仍不崩)
-"""
+"""编排层去领域硬编码测试 —— 全离线，验证结构解耦与通用路由。"""
 import os, sys, asyncio, tempfile, shutil
 from pathlib import Path
 os.environ.setdefault("HF_HUB_OFFLINE", "1")

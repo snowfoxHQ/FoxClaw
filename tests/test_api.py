@@ -1,6 +1,6 @@
 """
 用 FastAPI TestClient 在同进程内验证 API 端点。
-绕过沙箱对后台进程/loopback 的限制,直接走 ASGI。
+直接使用 ASGI 传输层。
 """
 import sys
 from pathlib import Path

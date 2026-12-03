@@ -32,8 +32,7 @@ _GOVERNANCE_SWITCHES = [
      "凭证隔离/Broker/聊天代理默认关闭,生产路径零行为变化"),
     ("FOXCLAW_BROWSER_GUARD_REQUESTS", "1", "foxclaw/browser/driver/playwright_driver.py",
      "请求守卫默认开启(保护性默认,非治理面 —— 记录在案防止反向漂移)"),
-    # FOXCLAW_ALLOW_OBF_SECRETS 迁移阀门已删除(2026-11-29):
-    # headless 安全存储路径(加密文件 Vault)落地,无例外条款。
+        # headless 安全存储路径(加密文件 Vault)落地,无例外条款。
     # FOXCLAW_CRED_VAULT_KEY 是部署注入的主密钥(非治理开关),不入快照。
 ]
 
@@ -135,7 +134,7 @@ def test_no_enterprise_namespace_imports():
         + ", ".join(offenders))
 
 
-# ── 边界门禁(Browser/Desktop Worker 面不触碰凭证面;T12/D03 配套) ────────
+# ── 边界门禁（Browser/Desktop Worker 面不触碰凭证面）───
 
 # 凭证面模块:Browser/Desktop Worker 面出现任一 import 即为违例(工作项 3/4)。
 # 凭证读取集中在 skill/broker/sentinel 路径;Worker 面只有动作语义,没有凭证语义。

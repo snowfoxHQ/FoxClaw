@@ -1,14 +1,4 @@
-"""
-消息渠道回归测试 — 覆盖渠道抽象层 + 四适配器 + 闭环调度
-
-验证:
-  1. 渠道抽象层(标准消息 + 注册表 + handle_raw 异常隔离)
-  2. Telegram(消息标准化 + 群聊识别 + 非文本忽略)
-  3. 微信(iLink 鉴权头 + context_token + ClientVersion)
-  4. 飞书(URL验证 + 加密解密 + 消息标准化)
-  5. Discord(Gateway 事件标准化 + bot 消息忽略)
-  6. 闭环调度(收→主管→回 + 幂等去重)
-"""
+"""消息渠道回归测试（渠道抽象层 + 四适配器 + 闭环调度）。"""
 import sys, os, json, asyncio, hashlib, base64
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))

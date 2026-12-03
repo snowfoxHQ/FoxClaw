@@ -1,14 +1,4 @@
-""" · 上下文压缩 · 工具消息配对保护(回归)。
-
-病根:压缩器原按**条数**切 keep_recent,边界若切在一轮 function-calling
-中间,会切出「有 tool 结果、但其 assistant.tool_calls 已被摘要掉」的孤立
-片段 —— 送回 OpenAI/Anthropic 会因孤立 tool_call 引用报 400。
-
-示例：一轮 2 个工具 + keep_recent=3 → 孤立 call_2。
-
-本文件锁定 group_tool_calls 的分组正确性 + 各 keep 值下配对完整 +
-畸形输入的安全降级(skipped_unpaired_tool 而非产出非法序列)。
-"""
+"""上下文压缩 · 工具消息配对保护回归测试。"""
 import sys
 from pathlib import Path
 
@@ -43,7 +33,7 @@ def _tool_msgs():
 
 
 def _pairs(msgs):
-    """返回 (声明的 tool_call_id 集合, 存在的 tool 结果 id 集合)。"""
+    """工具调用配对结果。"""
     declared = {tc["id"] for m in msgs if m.get("tool_calls")
                 for tc in m["tool_calls"]}
     got = {m.get("tool_call_id") for m in msgs if m.get("role") == "tool"}

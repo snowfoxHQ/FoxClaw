@@ -4,7 +4,7 @@
   1. 声明只是计划,不是执行许可:授权(deny)先行且独立,通道守卫不改变授权语义;
   2. 降级必须有探测证据:没跑过探测就跳 Visual,一律拒绝;探测失败过 → 放行降级;
   3. 通道切换不产生授权豁免:守卫在授权之后,ui:*/file:* 等不参与 Visual 门控;
-  4. 无声明 → 不干预(声明制渐进引入,行为与改前一致);
+  4. 无声明 → 不干预；
   5. UIA 批量:整批一次授权/确认(参数指纹绑全量 ops),批内无豁免,逐条回报。
 """
 import asyncio
@@ -167,7 +167,7 @@ def test_desktop_act_channel_guard_allows_after_probe_failure():
 
 
 def test_desktop_act_no_declaration_unchanged():
-    """无声明(HTTP 直连/未声明任务)→ 守卫不干预,行为与改前一致。"""
+    """无声明(HTTP 直连/未声明任务)→ 守卫不干预,不干预。"""
     async def act(a):
         return {"ok": True}
     assert _run(_FakeGate("allow"), act, "mouse:click", {"x": 1, "y": 2})["ok"] is True

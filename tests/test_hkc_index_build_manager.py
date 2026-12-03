@@ -170,11 +170,7 @@ class TestStartWithPersistedSnapshotNoRebuild:
 
 class TestMidBuildRestartPicksUp:
     def test_resume_after_disk_vector_partial(self, tmp_path):
-        """模拟 '上次构建到一半被杀掉':磁盘 faiss 有 5 条全量,manager 看到库空
-        就不重跑(构不了啥)。验证 restart 链路:装配→加载 faiss→manager 跳过。
-        真正的「mid-build 续跑」语义由 state.json + vector 缺漏检测;
-        但因为 manager 的 start() 总是基于「当前 vector vs 当前库」做决策,
-        磁盘有 5 条 + 库 5 条相同 → 跳过(等价于 S2 的 happy path)。"""
+        """磁盘 faiss 已有全部向量且库一致时，重启后 manager 应跳过重建。"""
         data_dir = str(tmp_path)
         c = init_container(data_dir=data_dir, embedding_kind="stub")
         try:

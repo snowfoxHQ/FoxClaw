@@ -99,13 +99,11 @@ def test_pending_attended_fields():
                                    "route": {"target": "skill",
                                              "skill_id": "skill:send_report"}})
     ctx.route = {"target": "skill", "skill_id": "skill:send_report"}
-    # 有人看:刚 touch 过
     touch("sess-u1")
     r = asyncio.run(_act_via_skill(ctx))
     result = r[0]
     assert result["status"] == "needs_confirmation" and result["pending"] is True
     assert result["attended"] is True and result["parked"] is False, result
-    # 无人值守：清掉在场记录后走同一路径
     from foxclaw.core import presence as _presence
     _presence.forget("sess-u1")
     r3 = asyncio.run(_act_via_skill(ctx))
