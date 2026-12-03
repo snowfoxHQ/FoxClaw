@@ -1,4 +1,4 @@
-"""记忆准入统一守卫(P0-03.4)回归。
+"""记忆准入统一守卫回归。
 
 覆盖 M07/M08/M10:
   · derived 通道:REAL/FALLBACK 的模型产物准入,STUB/DEGRADED/PENDING 一律拦下;

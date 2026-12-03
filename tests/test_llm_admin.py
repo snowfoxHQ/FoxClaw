@@ -1,6 +1,6 @@
 """LLM 模型管理「自定义模型填不上」回归测试。
 
-覆盖三条曾经真实踩过的坑:
+覆盖以下场景：
 1. BASE URL 没写 /v1 → SDK 拼出 /chat/completions → 网关 404/401(用户以为"填不上")
 2. 保存了自定义模型但**没切换** → 聊天仍走 .env 旧 provider → AuthenticationError + stub
 3. provider="custom" 不在 ``_OPENAI_FAMILY`` → stream() 退化为一次性输出、工具能力静默关闭

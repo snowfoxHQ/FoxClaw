@@ -4,7 +4,7 @@
 中间,会切出「有 tool 结果、但其 assistant.tool_calls 已被摘要掉」的孤立
 片段 —— 送回 OpenAI/Anthropic 会因孤立 tool_call 引用报 400。
 
-实测(修复前):一轮 2 个工具 + keep_recent=3 → 孤立 call_2。
+示例：一轮 2 个工具 + keep_recent=3 → 孤立 call_2。
 
 本文件锁定 group_tool_calls 的分组正确性 + 各 keep 值下配对完整 +
 畸形输入的安全降级(skipped_unpaired_tool 而非产出非法序列)。

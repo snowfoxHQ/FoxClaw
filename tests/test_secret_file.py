@@ -1,6 +1,6 @@
 """加密文件 Vault(security/secret_file.py)—— headless 安全存储路径。
 
-§8.2 收尾:替代已删除的 FOXCLAW_ALLOW_OBF_SECRETS 迁移阀门。
+:替代已删除的 FOXCLAW_ALLOW_OBF_SECRETS 迁移阀门。
 主密钥链:部署注入 FOXCLAW_CRED_VAULT_KEY > keyring 托管随机主密钥;
 两者皆缺 → fail-closed。测试注入固定 hex 主密钥或 fake keyring,
 不触碰真实凭据库。
@@ -51,7 +51,7 @@ def test_roundtrip_with_injected_key(env_key):
 
 
 def test_ciphertext_on_disk_is_not_reversible(env_key):
-    """基准 §3.2:落盘内容必须无主密钥不可还原(与 base64 混淆的本质区别)。"""
+    """:落盘内容必须无主密钥不可还原(与 base64 混淆的本质区别)。"""
     secret_file.store_secret("llm", "m1", "sk-very-secret")
     raw = (env_key / "v.bin").read_text(encoding="utf-8")
     assert "sk-very-secret" not in raw

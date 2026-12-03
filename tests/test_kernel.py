@@ -134,8 +134,8 @@ def test_permission():
 
 
 def test_trust_single_source():
-    """【P6】信任分级单一真源:permission 复用 SkillSpec.trust_level(),不再有第二套 dict。
-    此前 permission.TRUST_LEVEL 与 trust_level() 重复(且含死 key bundled/remote)——对 3 个合法
+    """信任分级单一真源:permission 复用 SkillSpec.trust_level(),不再有第二套 dict。
+    信任级别由单一真源提供——对合法
     SkillKind 二者 downgrade 行为本就一致(latent,非 live bug),本次收敛为单一真源、行为不变。"""
     print("\n【6b】信任分级单一真源(P6):permission 复用 trust_level(),删死字典")
     from foxclaw.skills import SkillSpec

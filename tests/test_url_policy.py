@@ -1,6 +1,6 @@
 """浏览器导航 URL 准入策略(SSRF / 本地文件读取防护)。
 
-背景:`ActionExecutor._do_navigate` 原本把模型给的字符串直接交给 driver,
+导航目标在交给 driver 前需要校验：
 `file://` 可读本机文件、`javascript:` 可在页面上下文执行、内网地址可作探测跳板。
 """
 

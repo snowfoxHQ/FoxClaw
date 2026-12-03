@@ -1,6 +1,6 @@
 """KEE 身份/去重:别名确定性匹配(「北平」aliases=['北京'] ↔「北京」归并)。
 别名替代向量语义近重:零模型依赖、零余弦误合并;Fact/Claim 用完整 statement 守 exact。
-无别名时退化为纯 exact,与旧版默认(关)行为一致。"""
+无别名时退化为纯 exact,与默认关闭行为一致。"""
 import sys, types
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))

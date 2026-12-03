@@ -63,7 +63,7 @@ def test_unified_block_handling():
 
 
 def test_finance_verify_before_recommend():
-    """【4·P5】记忆验证优先:财务事实以**当前账本(live analyze)**为准,召回记忆仅作历史上下文。
+    """记忆验证优先:财务事实以**当前账本(live analyze)**为准,召回记忆仅作历史上下文。
     锁定 finance._execute 的 verify-before-recommend 设计——即便召回了**过时**记忆,权威事实源
     仍是当前交易(`fin.analyze()`),记忆被显式降级为"历史财务记录"。防未来重构把过时记忆当事实源
     (呼应范式"记忆是快照,非事实")。评估结论见方案 P5:该设计已存在,本测试是把它锁死的回归护栏。"""
@@ -152,7 +152,7 @@ def test_run_task_stream():
 
 
 def test_interrupted_task_not_sunk():
-    """【6·B3 深审 G2】被 stop_event 中断的任务 = 未完成,绝不沉淀为已完成真值(blocked=True)。
+    """被 stop_event 中断的任务 = 未完成,绝不沉淀为已完成真值(blocked=True)。
     深审发现:_emit_execution 的 blocked 原只看 skill_status,中断任务(skill_status=None)会
     blocked=False → 部分/空结果被 TruthPipeline 当完成写进 HMR 共享记忆(违反 P5/Principle07)。
     修复后 blocked 联动 ctx.interrupted。这条路径由 B3 的 /api/task/stream(断连 set stop_event)
@@ -189,7 +189,7 @@ def test_interrupted_task_not_sunk():
 
 def test_reasoning_lifecycle_hooks():
     """【7·E2】认知管线生命周期钩子:pre_reasoning(agent_start)可注入推理上下文(前插进 LLM);
-    task_complete(agent_end)只读观测;默认无钩子=行为逐字不变。这两个语义名是此前从未 fire 的
+    task_complete(agent_end)只读观测;默认无钩子=行为逐字不变。这两个语义名用于观测
     孤儿 agent_start/agent_end 的别名——E2 顺带复活了它们并给认知管线 run_task 装上钩子。"""
     print("\n【7】E2 生命周期钩子:pre_reasoning 注入 + task_complete 观测")
     d = tempfile.mkdtemp(prefix="e2_")

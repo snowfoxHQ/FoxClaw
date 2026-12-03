@@ -1,6 +1,6 @@
-"""Finish Gate(G3)—— 任务终局的确定性核验,三态诚实,不消费模型自我报告。
+"""Finish Gate—— 任务终局的确定性核验,三态诚实,不消费模型自我报告。
 
-锁住(基准 v1.0 §L4 + G3 验收):
+锁住:
   1. verify:file 写/删不再一律 UNVERIFIED——磁盘就是后置条件(存在/非空/已删);
   2. gate:PASS / FAIL / UNKNOWN 三态;UNKNOWN 绝不当 PASS(结构检查做不了就如实说);
   3. 终局门控:模型宣布完成但产物结构不符 → 拒绝 COMPLETED,降级并回注结构化原因;

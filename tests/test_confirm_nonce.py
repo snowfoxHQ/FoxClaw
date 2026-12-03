@@ -189,8 +189,8 @@ def test_empty_nonce_never_authorizes_broker(bad):
 # ── 确认闭环接线回归:nonce 必须能从「签发 → 用户 → 重跑」走通 ──────────────
 
 def test_skillbox_use_skill_passes_nonce():
-    """【接线回归】use_skill(confirmed=True, confirm_nonce=...) → critical skill 真正执行。
-    此前 use_skill 没有传 nonce 的通道,Agent 路径上确认后重跑永远 needs_confirmation。"""
+    """use_skill(confirmed=True, confirm_nonce=...) → critical skill 真正执行。
+    Agent 路径上的确认需要传递 nonce，避免重跑退回 needs_confirmation。"""
     from foxclaw.agents.mixins.skillbox import SkillBoxMixin
 
     broker = ConfirmationBroker()
@@ -248,7 +248,7 @@ def test_skillbox_use_skill_without_nonce_stays_pending():
 
 
 def test_cognitive_pipeline_dispatch_passes_context_nonce():
-    """【接线回归】_act_via_skill 把 context['_confirm_nonce'] 透传给 adapter;
+    """_act_via_skill 把 context['_confirm_nonce'] 透传给 adapter;
     待确认结果把 confirm_nonce 带回给调用方(pending_action 消费)。"""
     import asyncio
     import types
@@ -298,7 +298,7 @@ def test_pinned_session_helper():
 
 
 def test_cognitive_pipeline_dispatch_raises_taint(monkeypatch):
-    """【接线回归】dispatch 透传会话污点:污点达标时 Stage 3.5 先于 Stage 4 命中,
+    """dispatch 透传会话污点:污点达标时 Stage 3.5 先于 Stage 4 命中,
     理由为「污点防护」;无污点时是普通「write 副作用」需确认。
     这证明 taint 真的从 agent 流到了权限管线,而不是 dispatch 路径永远 0。"""
     import asyncio

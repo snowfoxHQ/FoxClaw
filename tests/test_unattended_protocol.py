@@ -105,7 +105,7 @@ def test_pending_attended_fields():
     result = r[0]
     assert result["status"] == "needs_confirmation" and result["pending"] is True
     assert result["attended"] is True and result["parked"] is False, result
-    # 无人值守:清掉在场记录后走同一路径(此前 touch 立即超窗)
+    # 无人值守：清掉在场记录后走同一路径
     from foxclaw.core import presence as _presence
     _presence.forget("sess-u1")
     r3 = asyncio.run(_act_via_skill(ctx))

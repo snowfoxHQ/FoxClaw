@@ -358,7 +358,7 @@ def test_reflect_failsafe_rollback():
 
 
 def test_concurrent_ctx_isolation():
-    """【P4 证伪】并发多任务打同一 agent:ctx 是 run_task 内**每任务新建的局部对象**、
+    """并发多任务打同一 agent:ctx 是 run_task 内**每任务新建的局部对象**、
     stage **顺序 await**(无 stage 并行),故可变 ctx **并发安全、不串**。
 
     范式原则五"不可变状态流转"反对的是"**跨任务共享**可变状态"(工具 A 改一半、工具 B
@@ -395,7 +395,7 @@ def test_concurrent_ctx_isolation():
 
 
 def test_cooperative_interrupt():
-    """【P3】协作式中断:stop_event 置位 → 管线在下一 stage 边界 / reflect 重试前优雅停止。
+    """协作式中断:stop_event 置位 → 管线在下一 stage 边界 / reflect 重试前优雅停止。
     opt-in——默认 stop_event=None 时行为逐字不变。覆盖:(a)不置位跑满 (b)起步即停
     (c)中途 stage 边界停 (d)reflect 重试循环停(范式"每轮迭代检查中断"的本地对应)。"""
     import threading

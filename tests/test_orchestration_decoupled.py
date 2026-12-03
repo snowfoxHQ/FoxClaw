@@ -1,5 +1,5 @@
 """
-编排层去领域硬编码(P3)测试 —— 全离线。
+编排层去领域硬编码测试 —— 全离线。
 
 审计:Orchestrator 的 _handle_budget_request/_handle_schedule_request + gather_situation
 硬编码了 finance/learning/itinerary 内核内部 API(SRP 违反,编排层懂领域)。

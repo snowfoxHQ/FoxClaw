@@ -4,7 +4,7 @@
 覆盖:
   1. 审计器单元层:事件/落盘/开关/fail-safe
   2. PolicyGate(P1-2/P3-4):decision_id 生成、非 allow 记审计、向后兼容
-  3. Orchestrator(P1-3):三种终态裁决有审计、协商链 correlation_id 关联
+  3. Orchestrator:三种终态裁决有审计、协商链 correlation_id 关联
   4. SkillAdapter(P2-0/P3-4):执行终态审计、裁决→执行 decision_id join(核心)
   5. WS 可见性 + 真实装配端到端
 """

@@ -118,7 +118,7 @@ def test_save_key_keeps_only_marker_when_keyring_available(fake_kr):
 
 
 def test_save_key_uses_file_vault_when_key_provisioned(file_vault):
-    """§8.2 收尾:headless 注入 FOXCLAW_CRED_VAULT_KEY → 加密文件 Vault 接管,
+    """:headless 注入 FOXCLAW_CRED_VAULT_KEY → 加密文件 Vault 接管,
     JSON 只留标记;vault 文件不含明文。"""
     from foxclaw.api.routes.llm_admin import _save_key
 
@@ -132,7 +132,7 @@ def test_save_key_uses_file_vault_when_key_provisioned(file_vault):
 
 
 def test_save_key_fails_closed_without_storage(no_kr):
-    """keyring 与加密文件 Vault 均不可用 → 拒绝保存,不产生可还原密文(§3.2)。"""
+    """keyring 与加密文件 Vault 均不可用 → 拒绝保存,不产生可还原密文。"""
     from fastapi import HTTPException
 
     from foxclaw.api.routes.llm_admin import _save_key
@@ -182,7 +182,7 @@ class TestMcpStoreHeaderStash:
         assert store.load()[0].get("headers") is None
 
     def test_headers_stash_into_file_vault(self, file_vault, test_dir):
-        """§8.2 收尾:headless 注入主密钥 → headers 进加密文件 Vault,JSON 无明文。"""
+        """:headless 注入主密钥 → headers 进加密文件 Vault,JSON 无明文。"""
         store = self._store(test_dir)
         store.save([dict(self.SERVER)])
 

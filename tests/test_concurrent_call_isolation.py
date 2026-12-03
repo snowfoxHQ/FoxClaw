@@ -115,7 +115,7 @@ def _ns_agent(pipe, settled):
     ns._record_stage = lambda *a: None
     ns._emit_execution = lambda *a, **k: None
     ns._maybe_store_preference = lambda t: None
-    # 【G2】TaskContext:假 Agent 也走真实状态对象
+    # TaskContext:假 Agent 也走真实状态对象
     from foxclaw.core.task_context import TaskContext
     ns._task_context_start = lambda sid, task, cons, resume_tid="", **_k: TaskContext.create(
         sid, task, cons)

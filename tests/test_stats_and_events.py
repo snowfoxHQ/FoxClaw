@@ -5,7 +5,7 @@
   1. hmr.stats() 从 vector_store 探测 count/size/memories 取 total —— 但真实记忆在 memory_fs,
      vector_store 只存嵌入且无这些属性 → total 恒为 0(而 relations 却有值,自相矛盾)。
      修复:改为数 memory_fs.list_memories();by_agent 从 tags 里的 "agent:<id>" 解析。
-  2. 对话路径(stream_reply)此前不发任何事件 → /bus/history 恒空、前端"活动"页永远没内容。
+  2. 对话路径需要发事件，供 /bus/history 与前端活动页展示。
      修复:对话完成后 publish 一条 chat.completed。
 """
 import os, sys, types, threading
@@ -58,7 +58,7 @@ def test_stats_falls_back_to_vector_store_vectors():
 
 
 def test_stats_relations_from_graph_unchanged():
-    """relations 仍来自 memory_graph.edges(这条原本就是对的,不能改坏)。"""
+    """relations 仍来自 memory_graph.edges。"""
     hmr = types.SimpleNamespace(
         memory_fs=types.SimpleNamespace(list_memories=lambda: []),
         vector_store=None,

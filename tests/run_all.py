@@ -105,7 +105,7 @@ TESTS = [
     ("test_evidence_sse.py",           "执行凭据 SSE 命名事件(与正文分离·纯对话不发)"),
     ("test_profile.py",                "称呼(user profile)存取:写入/替换/清空/不误删偏好"),
     ("test_update_check.py",           "新版本检查:默认关/版本比较/24h 缓存/失败静默"),
-    # --- T1 批量注册(2026-11-19,修复方案批次一):此前漏注册,探测全绿后补入 ---
+    # --- 批量注册：覆盖所有技能 ---
     ("test_act_tool_loop_thread.py",
      "工具循环线程与调用上下文(本地私有补注册)"),
     ("test_action_tiers.py",

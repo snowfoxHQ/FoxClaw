@@ -64,7 +64,7 @@ def test_tainted_session_requires_confirmation():
 
 
 def test_untainted_session_unaffected():
-    """【A2 语义变更】trusted 不再布尔放行:
+    """trusted 不再布尔放行:
     无例外命中 → 落回 Stage 4(write 副作用 → needs_confirmation);
     例外全条件满足(测试域 host + 无 live 标记 + 用户聊天上下文)→ 豁免放行。"""
     from foxclaw.core import injection_guard as IG
@@ -135,7 +135,7 @@ def test_taint_gate_does_not_deadlock_after_confirmation():
 
 
 def test_trusted_mode_requires_explicit_opt_in(monkeypatch):
-    """【安全整改回归】未显式开 FOXCLAW_TRUSTED_MODE 时,mode="trusted" 降级 strict:
+    """未显式开 FOXCLAW_TRUSTED_MODE 时,mode="trusted" 降级 strict:
     write 副作用技能必须回到 needs_confirmation,不能被单方面跳过确认。"""
     from foxclaw.skills import SkillAdapter
 

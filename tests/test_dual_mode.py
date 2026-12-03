@@ -156,7 +156,7 @@ def test_skill_backend_precedence_and_audit_priority():
     assert executor.route(skill).backend == "serve"
 
 
-# ── G3/T11:凭证绑定技能永不交 Serve 服务端执行(裁决 §3) ─────────────────
+# ── G3/T11:凭证绑定技能永不交 Serve 服务端执行(裁决) ─────────────────
 
 
 def _cred_skill(**kw):
@@ -243,7 +243,7 @@ def test_credential_skill_still_blocked_when_tenant_server_side():
 
 
 def test_executor_mode_unknown_keeps_invariant():
-    """旧版 Serve(health 无 tenants 明细)→ 不变量维持,不因缺字段放行。"""
+    """health 无 tenants 明细时维持不变量，不因缺字段放行。"""
     executor, _ = _executor("serve")
     assert executor.executor_mode is None
     assert executor.route(_cred_skill(execution_backend="serve")).backend == "blocked"

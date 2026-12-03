@@ -93,7 +93,7 @@ def test_integration_skill_path():
 
 
 def test_no_evaluator_fails_closed():
-    """【安全整改回归】未注入动作评估器 → fail-closed deny + policy.decision.deny 事件,
+    """未注入动作评估器 → fail-closed deny + policy.decision.deny 事件,
     不再降级放行(fail-open)。"""
     print("\n【2.5】评估器缺失 fail-closed")
     spine = _CapSpine()

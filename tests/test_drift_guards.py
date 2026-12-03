@@ -1,4 +1,4 @@
-"""防漂移门禁(FoxClaw 架构宪章 §6,机器层防线)。
+"""防漂移门禁(FoxClaw 架构宪章 ,机器层防线)。
 
 宪章:snowserve/docs/FoxClaw-架构宪章.md。本文件把宪章里能自动验证的部分
 钉成测试,三层中最容易漏的两层:
@@ -22,7 +22,7 @@ import pytest
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
-# 治理开关清单:个人模式(全部关闭)必须与宪章 §0 定位一致。
+# 治理开关清单:个人模式(全部关闭)必须与宪章 定位一致。
 # 值 = 期望的默认语义。新增治理开关时必须在此登记,否则快照测试失败。
 _GOVERNANCE_SWITCHES = [
     # (env 变量, 默认值, 所在文件, 个人模式语义)
@@ -32,8 +32,8 @@ _GOVERNANCE_SWITCHES = [
      "凭证隔离/Broker/聊天代理默认关闭,生产路径零行为变化"),
     ("FOXCLAW_BROWSER_GUARD_REQUESTS", "1", "foxclaw/browser/driver/playwright_driver.py",
      "请求守卫默认开启(保护性默认,非治理面 —— 记录在案防止反向漂移)"),
-    # FOXCLAW_ALLOW_OBF_SECRETS 迁移阀门已删除(2026-11-29,§8.2 收尾):
-    # headless 安全存储路径(加密文件 Vault)落地,§3.2 无例外条款。
+    # FOXCLAW_ALLOW_OBF_SECRETS 迁移阀门已删除(2026-11-29):
+    # headless 安全存储路径(加密文件 Vault)落地,无例外条款。
     # FOXCLAW_CRED_VAULT_KEY 是部署注入的主密钥(非治理开关),不入快照。
 ]
 
@@ -50,7 +50,7 @@ def _pkg_root() -> Path:
     return _PROJECT_ROOT / "foxclaw"
 
 
-# ── 默认值快照(宪章 §6 第一道) ───────────────────────────────────────────
+# ── 默认值快照(宪章 第一道) ───────────────────────────────────────────
 
 
 def test_governance_switch_defaults_snapshot():
@@ -110,7 +110,7 @@ def _iter_py_files():
 def test_no_enterprise_namespace_imports():
     """foxclaw 核心不得 import 企业侧命名空间(D01 的静态形态)。
 
-    Serve 接入(G3)应做成:foxclaw 侧独立薄 client + 懒加载,或经 HTTP 边界,
+    Serve 接入应做成:foxclaw 侧独立薄 client + 懒加载,或经 HTTP 边界,
     而不是把 snowserve 包作为依赖引入。
     """
     offenders = []

@@ -1,5 +1,5 @@
 """
-真值流全路径触发(P2)测试 —— 全离线(stub LLM,bogus embedding 让 harness 走 hash)。
+真值流全路径触发测试 —— 全离线(stub LLM,bogus embedding 让 harness 走 hash)。
 
 审计 P2 前提"删重复落库"已被代码推翻(TruthPipeline 写的是**有意的共享真值记录**,
 非私有情景记忆的重复)。真正的问题是"共享真值记录只在主管分发路径产生"的不一致。

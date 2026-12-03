@@ -3,7 +3,7 @@
 
 背景:FastAPI 多个并发请求跑在同一事件循环、可能打到同一 Agent 实例。旧实现把
 _session_id/_parent_node_id/harness._baseline 存在实例上,await 之后的推理节点会被
-"最后启动的会话"吞掉(实测分布 [2×7,10])。改为 contextvar 承载后各任务隔离。
+"最后启动的会话"吞掉。使用 contextvar 承载后各任务隔离。
 
 验证:
   1. 同一 Agent 实例并发 N 个顶层任务 → 每会话节点数均衡、无跨会话父链接、goal 归属正确;

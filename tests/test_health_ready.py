@@ -51,7 +51,7 @@ def test_hmr_three_states(monkeypatch):
 
 
 def test_backend_missing_is_ok_not_stub(monkeypatch):
-    """无 backend 属性的真实后端(旧版实现):按真实后端对待,不误判 stub。"""
+    """无 backend 属性的真实后端按真实后端对待，不误判 stub。"""
     j = _ready(monkeypatch, _stub_os(hmr=types.SimpleNamespace()))
     assert j["components"]["hmr"] == "ok", j
 

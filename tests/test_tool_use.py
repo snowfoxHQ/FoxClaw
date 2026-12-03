@@ -407,7 +407,7 @@ def test_agent_desktop_pending_can_be_executed_by_user_once():
 
 
 def test_agent_desktop_read_now_executes():
-    """此前工具级 write 一律 ask,连 file:read 都执行不到;现在按动作裁决,读动作直接执行。"""
+    """工具按动作裁决，读动作直接执行，写操作需确认。"""
     agent, executed, _b, _c = _desktop_agent()
     out = CognitiveAgent._dispatch_tool(agent, "desktop_act",
                                         {"action": "file:read", "args": {"path": "a.txt"}})

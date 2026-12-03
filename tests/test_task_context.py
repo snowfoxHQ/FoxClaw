@@ -1,6 +1,6 @@
-"""TaskContext(G2)—— 任务级结构化状态:新建 / 中断 / 重启 / 恢复全程约束不丢失。
+"""TaskContext—— 任务级结构化状态:新建 / 中断 / 重启 / 恢复全程约束不丢失。
 
-锁住(基准 v1.0 §L1 + G2 验收):
+锁住:
   1. constraints / acceptance_criteria 创建后不可放宽;验收条件只能更新验证结果;
   2. run_task(constraints=...) → 快照落盘(task_state 事件),返回体带 task_context;
   3. 断点续跑:约束/验收条件以已落盘快照为权威,重放时传新约束不生效;
@@ -37,7 +37,7 @@ def test_create_and_constraints_immutable():
     d = tc.to_dict()
     d["constraints"].append("伪造约束")
     assert "伪造约束" not in tc.constraints
-    # constraints 无公开 setter(基准:用户约束不可被模型计划覆盖)
+    # constraints 无公开 setter
     with pytest.raises(AttributeError):
         tc.constraints = ("放宽",)
     assert tc.constraints == ("保留原始工作表", "输出到指定目录")

@@ -1,5 +1,5 @@
 """
-LLM 驱动规划器(P0-1)测试 —— 全离线(用 fake router,不触发真实网络)。
+LLM 驱动规划器测试 —— 全离线(用 fake router,不触发真实网络)。
 
 覆盖:
   1. 开关:FOXCLAW_LLM_PLAN / FOXCLAW_LLM_REPLAN 默认关 / 显式开

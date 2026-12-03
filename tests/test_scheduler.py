@@ -5,7 +5,7 @@
   1. 无上限(默认):准入直通,行为不变;并发不受限(Barrier 确定性达峰值 N)
   2. 有上限:并发配额生效(peak_running 不超过 max_concurrency = 背压)
   3. 生命周期事件:每任务 emit task.lifecycle.{scheduled,running,completed};失败 → failed
-     (【P5-2】回退路径原用 started,与 ProcessManager 的 running 不一致,已统一为 running)
+     (回退路径原用 started,与 ProcessManager 的 running 不一致,已统一为 running)
   4. 记账 + 结果透传 + 异常透传
 """
 import sys, threading, time

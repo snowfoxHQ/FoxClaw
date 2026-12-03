@@ -1,4 +1,4 @@
-"""凭证隔离 G1 回归:Vault / Broker / 审计 / IPC(基准 §12 G1 验收 + T 矩阵子集)。
+"""凭证隔离 G1 回归:Vault / Broker / 审计 / IPC(G1 验收 + T 矩阵子集)。
 
 全部离线:http 用 httpx.MockTransport;IPC 用进程内回环 HTTP 服务器。
 基准文档:snowserve 仓库 docs/凭证隔离与受控使用机制开发基准.md(已冻结 v1.0)。
@@ -102,7 +102,7 @@ def _echo_transport() -> httpx.MockTransport:
     return httpx.MockTransport(handler)
 
 
-# ── Vault(基准 §3.2) ─────────────────────────────────────────────────────
+# ── Vault─────────────────────────────────────────────────────
 
 
 class TestVault:
@@ -136,7 +136,7 @@ class TestVault:
             CredentialVault().store("../escape", "api_key", SECRET)
 
 
-# ── authorize(基准 §4/§5,T10) ───────────────────────────────────────────
+# ── authorize(T10) ───────────────────────────────────────────
 
 
 class TestAuthorize:
@@ -159,7 +159,7 @@ class TestAuthorize:
         assert d["decision"] == "DENY" and "签名不匹配" in d["reason"]
 
     def test_tampered_field_denied(self, test_dir):
-        # 证明为 t1 签发,请求改任务 → 字段不匹配,拒绝(基准 §4.3)
+        # 证明为 t1 签发,请求改任务 → 字段不匹配,拒绝
         b = _broker(_audit(test_dir))
         assert b.authorize(_req(task_id="t2"))["decision"] == "DENY"
 
@@ -182,7 +182,7 @@ class TestAuthorize:
         assert b.authorize(_req(task_id=""))["decision"] == "DENY"
 
 
-# ── execute(基准 §6.1 模式 A,T04-T09) ───────────────────────────────────
+# ── execute(模式 A,T04-T09) ───────────────────────────────────
 
 
 def _authorized_grant(test_dir, resource="https://api.example.com/v1/x"):
@@ -259,7 +259,7 @@ class TestExecute:
         assert b.execute(gid2, _op(resource="https://api.example.com/v1/y"))["decision"] == "DENY"
 
 
-# ── 审计(基准 §10) ───────────────────────────────────────────────────────
+# ── 审计 ───────────────────────────────────────────────────────
 
 
 class TestAudit:
@@ -283,7 +283,7 @@ class TestAudit:
         assert "DENIED" in text
 
 
-# ── 独立进程 + IPC(基准 §8.1) ───────────────────────────────────────────
+# ── 独立进程 + IPC───────────────────────────────────────────
 
 
 class _EchoHandler(BaseHTTPRequestHandler):
@@ -326,7 +326,7 @@ class TestBrokerIPC:
             srv.shutdown()
 
     def test_session_token_required(self, test_dir):
-        """无会话令牌/错误令牌的请求一律拒绝(基准 §8.1 调用主体验证)。"""
+        """无会话令牌/错误令牌的请求一律拒绝(调用主体验证)。"""
         env = dict(os.environ,
                    FOXCLAW_BROKER_SESSION_TOKEN="correct-token",
                    FOXCLAW_BROKER_PROOF_KEY=("ab" * 32),
@@ -512,7 +512,7 @@ class TestSkillAdapterBrokerPath:
             reset_loop_session(token)
 
 
-# ── G2:Grant 持久化与重启语义(G2-4) ─────────────────────────────────────
+# ── G2:Grant 持久化与重启语义 ─────────────────────────────────────
 
 
 class TestGrantStore:
@@ -558,7 +558,7 @@ class TestGrantStore:
         assert SECRET not in path.read_text(encoding="utf-8")
 
 
-# ── G2:任务终态撤销钩子(G2-2) ───────────────────────────────────────────
+# ── G2:任务终态撤销钩子 ───────────────────────────────────────────
 
 
 class TestTaskTerminalHook:
@@ -712,7 +712,7 @@ class TestLlmAdminBrokerPath:
         assert seen["op"]["allow_local"] is False, "远端地址不得声明 allow_local"
 
     def test_loopback_base_url_declares_allow_local(self, monkeypatch):
-        """产品拍板(2026-11-28):用户显式配置回环 base_url = 允许本地端点。
+        """用户显式配置回环 base_url = 允许本地端点。
 
         本地模型(ollama/LM Studio 类)的连通性测试经 Broker 仍需可用,op 自动
         声明 allow_local;SSRF 防线对未声明场景照常拦截。
@@ -934,7 +934,7 @@ class TestBrokerRespawn:
             broker_runtime._client = None
 
 
-# ── G2-3:聊天凭证代理(基准 §6.1 模式 A) ────────────────────────────────
+# ── G2-3:聊天凭证代理(模式 A) ────────────────────────────────
 
 
 class _Upstream:
@@ -1062,7 +1062,7 @@ class TestChatProxy:
             up.stop()
             p.stop()
 
-    # ── §8.2 协议扩展:auth style(x-api-key 头族,收编非 OpenAI 兼容家族) ──
+    # ── 协议扩展:auth style(x-api-key 头族,收编非 OpenAI 兼容家族) ──
 
     def test_auth_style_x_api_key_injection(self):
         """x-api-key style:入站令牌走 x-api-key 头也认,上游收到真凭证。"""
@@ -1145,7 +1145,7 @@ class TestChatProxyE2E:
 
 
 class TestPresetEnrollment:
-    """§8.2/T01 收尾:preset OpenAI 兼容家族凭证收编(env key → Vault + 回环代理)。"""
+    """/T01 收尾:preset OpenAI 兼容家族凭证收编(env key → Vault + 回环代理)。"""
 
     def test_preset_build_uses_proxy_and_scrubs_env(self, test_dir, monkeypatch):
         """真实 Broker 子进程:收编后 SDK 仅持会话令牌,os.environ 明文被擦除。"""
@@ -1231,7 +1231,7 @@ class TestPresetEnrollment:
         assert ModelRouter()._auto_detect() == "stub"
 
     def test_anthropic_enrollment_uses_proxy_and_scrubs_env(self, test_dir, monkeypatch):
-        """§8.2 协议扩展:anthropic(x-api-key 头族)收编——真实 Broker 子进程 E2E。"""
+        """协议扩展:anthropic(x-api-key 头族)收编——真实 Broker 子进程 E2E。"""
         import httpx
 
         from foxclaw.core.model_router import ModelRouter

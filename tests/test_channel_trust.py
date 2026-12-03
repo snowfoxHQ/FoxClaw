@@ -1,6 +1,6 @@
 """渠道入站消息的信任分级(陌生人不能直接给主管下指令)。
 
-此前 `ChannelDispatcher.handle` 把 `msg.text` 原样当任务喂主管,且无发送者白名单,
+渠道消息需要校验发送者并明确任务边界：
 等于任意外部聊天用户(Telegram/Discord/…)= 指令源。现在默认 fail-closed:
 未显式声明的发送者,其消息被包进 <untrusted> 数据块,只作答不执行。
 """

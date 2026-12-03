@@ -1,4 +1,4 @@
-"""断点续跑(P1):步骤级 checkpoint + 续跑复用已完成步骤。
+"""断点续跑:步骤级 checkpoint + 续跑复用已完成步骤。
 
 锁住四件事:
   ① `RestartRecovery.record_step/steps_of` 能按 task 回放步骤,`compact_log` 不会把断点压实掉;

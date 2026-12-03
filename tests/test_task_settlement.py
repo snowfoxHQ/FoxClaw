@@ -1,4 +1,4 @@
-"""任务结算绑定(P0-03.3)回归。
+"""任务结算绑定回归。
 
 锁住三件事:
   ① `settle_task_status` 的判定阶梯:COMPLETED / PARTIAL / FAILED / INTERRUPTED / BLOCKED;
@@ -101,7 +101,7 @@ def _ns_agent(pipe, settled):
     ns._record_stage = lambda *a: None
     ns._emit_execution = lambda *a, **k: None
     ns._maybe_store_preference = lambda t: None
-    # 【G2】TaskContext:假 Agent 也走真实状态对象(结算测试顺带锁住 task_context 与结算并存)
+    # TaskContext:假 Agent 也走真实状态对象(结算测试顺带锁住 task_context 与结算并存)
     ns._task_context_start = lambda sid, task, cons, resume_tid="", **_k: TaskContext.create(
         sid, task, cons)
     ns._save_task_state = lambda sid, tc: None
