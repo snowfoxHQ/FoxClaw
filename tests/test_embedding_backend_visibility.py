@@ -3,12 +3,12 @@
 背景:`HKC_EMBEDDING=auto`(默认)下本地模型加载失败,`make_backend` 会静默返回
 `StubBackend` —— 它用文本 hash 生成确定性伪向量,能建索引、能检索、分数还很好看,
 但和语义完全无关。若只在日志里留一条 warning,HKC 依然报 ok,用户看到的是
-"知识库建好了、能问答了",实际是随机命中。这与 P0-03 的假成功同类,只是发生在
+"知识库建好了、能问答了",实际是随机命中。这与 的假成功同类,只是发生在
 向量层,所以要把"当前后端是真语义还是伪向量"变成可查询状态。
 
 区分两种 stub:
-  · auto/local 下意外退化 → degraded=True(语义检索事实上不可用);
-  · 用户显式 HKC_EMBEDDING=stub → degraded=False(已知取舍,不该报故障)。
+ · auto/local 下意外退化 → degraded=True(语义检索事实上不可用);
+ · 用户显式 HKC_EMBEDDING=stub → degraded=False(已知取舍,不该报故障)。
 """
 import sys
 from pathlib import Path

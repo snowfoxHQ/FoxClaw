@@ -1,11 +1,11 @@
-"""M4 · 工具入参校验 + permission Stage 1 真正生效(回归)。
+""" · 工具入参校验 + permission Stage 1 真正生效(回归)。
 
 病根(三条断链):
-  1. tools.py 构造了完整 JSON Schema,但**只发给模型**,执行侧从不校验;
-  2. base._dispatch_tool 构造 permission spec 时传 `params={}`(恒空)
-     → permission 管线 Stage 1 的必填校验**永不触发**;
-  3. model_router 解析 tool_calls 参数失败时静默替换为 `{}`
-     → 模型给了非法 JSON 也不报错,它以为工具已执行。
+ 1. tools.py 构造了完整 JSON Schema,但**只发给模型**,执行侧从不校验;
+ 2. base._dispatch_tool 构造 permission spec 时传 `params={}`(恒空)
+ → permission 管线 Stage 1 的必填校验**永不触发**;
+ 3. model_router 解析 tool_calls 参数失败时静默替换为 `{}`
+ → 模型给了非法 JSON 也不报错,它以为工具已执行。
 
 本文件锁定:声明的 schema 在执行侧真正生效,且失败对模型可见。
 """

@@ -121,7 +121,7 @@ class FinanceAgent(CognitiveAgent):
                     "verified": bool(ack) and not rec.get("dry_run")}):
                 col = current_collector()
                 if col is not None:
-                    # 账本落账是确定性外部效果:登记为工具事实,任务结算才能判 PARTIAL(M09)
+                    # 账本落账是确定性外部效果:登记为工具事实,任务结算才能判 PARTIAL(9)
                     col.add_trace([{"stage": "executed", "round": "ledger",
                                     "steps": [{"tool": "ledger", "stage": "succeeded",
                                                "verified": "verified"}]}])

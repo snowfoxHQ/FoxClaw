@@ -43,7 +43,7 @@ def trusted_mode_enabled() -> bool:
     return os.environ.get(TRUSTED_ENV, "0").strip().lower() in ("1", "true", "yes", "on")
 
 
-# A2:评估上下文(请求来源信号),由调用方(认知管线)在评估前设置。
+# :评估上下文(请求来源信号),由调用方(认知管线)在评估前设置。
 # 例外条件(如「请求来自用户聊天」)从这读;无上下文 = 条件不成立(fail-closed)。
 _EVAL_CONTEXT: contextvars.ContextVar[dict] = contextvars.ContextVar("foxclaw_eval_context", default=None)
 
@@ -189,7 +189,7 @@ def evaluate(skill, args: dict, rules: Optional[PermissionRules] = None,
                 reason_code=TAINT_CONFIRM, tier=TIER_EXPLICIT)
 
     if mode == "trusted":
-        # A2:trusted 不再布尔放行——例外规则全部条件满足才豁免 Stage 4;
+        # :trusted 不再布尔放行——例外规则全部条件满足才豁免 Stage 4;
         # 无例外命中 → 落回常规评估(该 ask 还 ask),与主规则同一管线,无旁路。
         from .exceptions import evaluate_trusted_exception
         ok, why = evaluate_trusted_exception(args, eval_context())
@@ -202,7 +202,7 @@ def evaluate(skill, args: dict, rules: Optional[PermissionRules] = None,
     needs_confirm = (
         ask_by_rule or external or side_effect in ("write", "send", "pay")
     )
-    # A3:原始请求已明确包含 → Stage 4 常规确认免除;pay 除外(资金动作一律问)
+    # :原始请求已明确包含 → Stage 4 常规确认免除;pay 除外(资金动作一律问)
     if needs_confirm and not confirmed and pre_approved and side_effect != "pay":
         return PermissionDecision("allow", 4,
             reason="原始请求已明确包含该动作(用户发起),免重复确认",

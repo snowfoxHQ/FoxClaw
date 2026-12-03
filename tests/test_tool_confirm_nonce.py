@@ -1,4 +1,4 @@
-"""SC-05·工具路径 confirm_nonce 核验与守护。
+"""·工具路径 confirm_nonce 核验与守护。
 
 核验结论:默认工具集唯一工具 recall_memory 为 read,不构成 critical(send/pay/destructive),
 当前工具路径无 nonce 触发点,亦无「绕过必要确认」的可能。
@@ -25,7 +25,7 @@ from foxclaw.agents.mixins.tool_exec import _guard_tool
 
 
 def test_registry_has_no_critical_tool():
-    """SC-05 核验:默认工具集无 critical 工具,当前工具路径无 nonce 触发点。"""
+    """ 核验:默认工具集无 critical 工具,当前工具路径无 nonce 触发点。"""
     for name in tools.default_registry().names():
         cap = tools.tool_capability(name)
         assert not is_critical(cap.get("side_effect", "read"),
@@ -33,7 +33,7 @@ def test_registry_has_no_critical_tool():
 
 
 def test_recall_memory_is_read_noncritical():
-    """SC-05 核验:唯一工具 recall_memory 为只读,不应为补齐形式扩大 nonce 改造。"""
+    """ 核验:唯一工具 recall_memory 为只读,不应为补齐形式扩大 nonce 改造。"""
     cap = tools.tool_capability("recall_memory")
     assert cap.get("side_effect") == "read" and cap.get("read_only")
     assert not is_critical(cap.get("side_effect", ""), bool(cap.get("destructive")))
@@ -45,7 +45,7 @@ def test_recall_memory_is_read_noncritical():
     {"side_effect": "read", "destructive": True},
 ])
 def test_tool_path_critical_action_hitl_not_silent(monkeypatch, cap):
-    """SC-05 守护:工具路径若承载 critical 动作,闸门必须 HITL,绝不 allow 静默执行。"""
+    """ 守护:工具路径若承载 critical 动作,闸门必须 HITL,绝不 allow 静默执行。"""
     monkeypatch.setattr(tools, "tool_capability",
                         lambda name: {"read_only": False, "external": True,
                                       "parallel_safe": False, **cap})

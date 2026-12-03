@@ -22,16 +22,16 @@ from typing import Any
 class TruthPipeline:
     """事件驱动的真值管线。订阅执行事件,自动流转到审计与记忆。
 
-    入队方式:任何持有**同一个 EventBus** 的组件,只要 publish execution.completed 即可
-    启动整条真值链,例如:
+ 入队方式:任何持有**同一个 EventBus** 的组件,只要 publish execution.completed 即可
+ 启动整条真值链,例如:
 
-        bus.publish("execution.completed",
-                    {"agent_id": ..., "task": ..., "result": ..., "blocked": ...})
+ bus.publish("execution.completed",
+ {"agent_id": ..., "task": ..., "result": ..., "blocked": ...})
 
-    项目内部的实际入口是 agents/base.py 的 CognitiveAgent._emit_execution()
-    (经 EventSpine 转发到同一事件名)。本类**不再自带便捷转发方法** —— 事件名本身就是
-    契约,多留一个转发壳只会让「谁能触发真值链」存在两种说法(P3-9 死代码清理)。
-    """
+ 项目内部的实际入口是 agents/base.py 的 CognitiveAgent._emit_execution
+ (经 EventSpine 转发到同一事件名)。本类**不再自带便捷转发方法** —— 事件名本身就是
+ 契约,多留一个转发壳只会让「谁能触发真值链」存在两种说法(死代码清理)。
+ """
 
     def __init__(self, bus, hmr=None):
         self.bus = bus

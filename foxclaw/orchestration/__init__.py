@@ -129,19 +129,19 @@ class Orchestrator:
 
     def negotiate(self, req: CrossAgentRequest, max_rounds: int = 3) -> CrossAgentRequest:
         """跑协商协议。裁决不是终局：财务预算不足时进入协商，用户可拿到
-        一句"被拒绝"。现在:发起方可拿着拒绝理由降标准重来(改高铁/换酒店/减一天)。
+ 一句"被拒绝"。现在:发起方可拿着拒绝理由降标准重来(改高铁/换酒店/减一天)。
 
-        职责边界(守 P3):**编排层只跑协议、不懂领域** ——
-          · 裁决权仍在**目标 Agent**的守门人(route_request 原样调用,不绕过)
-          · 让步逻辑仍在**发起 Agent**(agent.concede),编排层只问"你能让吗"
+ 职责边界(守):**编排层只跑协议、不懂领域** ——
+ · 裁决权仍在**目标 Agent**的守门人(route_request 原样调用,不绕过)
+ · 让步逻辑仍在**发起 Agent**(agent.concede),编排层只问"你能让吗"
 
-        安全不变量:
-          · **有界**:最多 max_rounds 轮,防死循环
-          · **必须真让步**:payload 没变化就停(否则无限重复同一请求)
-          · **协商失败维持 rejected,绝不降级成 needs_confirmation** ——
-            那等于给用户开一个点穿守门人的口子。协商只能"找到守门人愿意批的方案",
-            不能"把不批变成可以批"。
-        """
+ 安全不变量:
+ · **有界**:最多 max_rounds 轮,防死循环
+ · **必须真让步**:payload 没变化就停(否则无限重复同一请求)
+ · **协商失败维持 rejected,绝不降级成 needs_confirmation** ——
+ 那等于给用户开一个点穿守门人的口子。协商只能"找到守门人愿意批的方案",
+ 不能"把不批变成可以批"。
+ """
         for rnd in range(1, max(1, max_rounds) + 1):
             self.route_request(req)
             req.negotiation.append({"round": rnd, "status": req.status,

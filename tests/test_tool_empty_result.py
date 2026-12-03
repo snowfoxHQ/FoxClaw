@@ -132,7 +132,7 @@ def test_no_success_evidence_without_execution():
 
 
 def test_recall_hit_regression():
-    """T6-001 证据链不回归：带 URL 的记忆命中 → VERIFIED + NON_EMPTY 落盘。"""
+    """ 证据链不回归：带 URL 的记忆命中 → VERIFIED + NON_EMPTY 落盘。"""
     rec = _Rec()
     hit = "【召回的相关记忆】\n- foxclaw 项目主页 https://example.com/foxclaw"
     _te._settle(_agent(rec), {"name": "recall_memory",

@@ -9,8 +9,8 @@
   只留 `headers_kr: True` 标记;`load()` 时从 keyring 还原,运行时无感知。
 - 凭据库不可用:**不持久化 headers**(fail-closed),打印告警。当前进程内
   连接仍可用(内存里有),但重启后需重新配置凭证;headless 环境可注入
-  FOXCLAW_CRED_VAULT_KEY 启用加密文件 Vault(,`core.secrets`
-  保管链会自动接管)。
+  FOXCLAW_CRED_VAULT_KEY 启用加密文件 Vault（`core.secrets`
+  保管链会自动接管）。
 
 旧格式兼容:已存在的明文 headers(无 `headers_kr` 标记)照常读取;下次 save
 时按上述规则迁移。server 被移除/改配置后,keyring 中不再被引用的条目会被

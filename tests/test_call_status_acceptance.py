@@ -1,7 +1,7 @@
-"""批次三·P0-03 验收矩阵 M08/M09/M10/M12 + M11 补充(对话流式路径)。
+"""批次三· 验收矩阵 8/9/0/2 + 1 补充(对话流式路径)。
 
-M01-M06 在 test_call_status.py,M07 在 test_memory_admission.py,M11 并发交错在
-test_concurrent_call_isolation.py;本文件补齐没有落到具体调用点的四项,以及 M11
+1-6 在 test_call_status.py,7 在 test_memory_admission.py,1 并发交错在
+test_concurrent_call_isolation.py;本文件补齐没有落到具体调用点的四项,以及 1
 基准里「同时覆盖 base.py 对话流式路径的记忆准入」这半句。
 """
 from __future__ import annotations
@@ -38,7 +38,7 @@ def _real_ctx():
     return col, tok
 
 
-# ---------- M08:办公学习 Stub 产出的知识 JSON 不入库 ----------
+# ---------- 8:办公学习 Stub 产出的知识 JSON 不入库 ----------
 
 _KNOWLEDGE_JSON = (
     '复利就是利滚利。\n'
@@ -94,7 +94,7 @@ def test_m08_real_knowledge_is_stored():
     assert meta["new_knowledge_stored"] == 1
 
 
-# ---------- M09:确定性记账成功 + 模型失败 ----------
+# ---------- 9:确定性记账成功 + 模型失败 ----------
 
 class _Fin:
     def __init__(self, rec):
@@ -151,7 +151,7 @@ def test_m09_dry_run_ledger_is_not_fact():
     assert status == cs.FAILED
 
 
-# ---------- M10:三 Agent 的状态与准入规则一致 ----------
+# ---------- 0:三 Agent 的状态与准入规则一致 ----------
 
 def _supervisor(store, response="方案:先记账再复盘"):
     ns = types.SimpleNamespace()
@@ -205,7 +205,7 @@ def test_m10_three_agents_all_admit_when_real():
     assert len(finance_store) == 1 and len(office_store) == 1 and len(supervisor_store) == 1
 
 
-# ---------- M12:工具执行成功,最终模型调用失败 ----------
+# ---------- 2:工具执行成功,最终模型调用失败 ----------
 
 class _ToolRouter:
     def __init__(self, rounds):
@@ -308,7 +308,7 @@ def test_m12_tool_fact_with_final_success_is_completed(monkeypatch):
     assert status == cs.COMPLETED
 
 
-# ---------- M11 补充:base.py 对话流式路径的记忆准入 ----------
+# ---------- 1 补充:base.py 对话流式路径的记忆准入 ----------
 
 class _StreamRouter:
     content_guard = None

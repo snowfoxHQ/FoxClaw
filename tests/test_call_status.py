@@ -1,4 +1,4 @@
-"""P0-03.1 CallStatus 语义验证(M01-M06 + 收集器)。
+""" CallStatus 语义验证(1-6 + 收集器)。
 
 锁住:任务归属不串扰(不用 Router 全局布尔/Agent 实例字段)、故障不伪装成功、
 流式中断不补 Stub 文本、Provider 三态区分 UNCONFIGURED 与 INIT_FAILED。
@@ -34,7 +34,7 @@ def _msgs():
     return [{"role": "user", "content": "hi"}]
 
 
-# ---------- M01-M04: 四态 ----------
+# ---------- 1-4: 四态 ----------
 
 def test_m01_single_provider_success_is_real(router):
     router._call_provider = lambda *a: ("回答", None)
@@ -101,7 +101,7 @@ def test_init_failed_is_not_stub(monkeypatch):
     assert not r.is_stub, "INIT_FAILED 不得算 stub"
 
 
-# ---------- M05-M06: 流式 ----------
+# ---------- 5-6: 流式 ----------
 
 def _fake_stream(router, fail_p, partial_fail=False):
     def impl(provider, client, model, system, mm, messages, max_tokens,

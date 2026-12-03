@@ -86,11 +86,11 @@ class HMRAdapter:
         return " ".join(s.split())[:24]
 
     def ingest(self, *args, **kwargs):
-        """M6 尽力而为：记忆写入/判定失败只记日志、主任务继续，不重试风暴、不刷屏。
+        """ 尽力而为：记忆写入/判定失败只记日志、主任务继续，不重试风暴、不刷屏。
 
-        M3 版本化写入降级为设计预留：本适配层持有 RLock，HMR 侧无跨会话并发写场景；
-        多端并发写与 if_version 合并留待渠道并发实际出现时再实现。
-        """
+ 版本化写入降级为设计预留：本适配层持有 RLock，HMR 侧无跨会话并发写场景；
+ 多端并发写与 if_version 合并留待渠道并发实际出现时再实现。
+ """
         try:
             return self._ingest_inner(*args, **kwargs)
         except Exception as exc:
@@ -99,7 +99,7 @@ class HMRAdapter:
                                    degraded=True, reason=type(exc).__name__)
 
     def _existing_contents(self, agent_id: str | None) -> tuple:
-        """已入档内容（M2 第 5 条：已入档 = 已记住）。"""
+        """已入档内容（ 第 5 条：已入档 = 已记住）。"""
         fs = getattr(self._hmr, "memory_fs", None)
         if fs is None or not hasattr(fs, "list_memories"):
             return ()
@@ -113,7 +113,7 @@ class HMRAdapter:
             return ()
 
     def _forget_subject(self, subject: str, agent_id: str | None) -> int:
-        """M4：忘记 X → 整行删除，派生内容一并清理。"""
+        """：忘记 X → 整行删除，派生内容一并清理。"""
         fs = getattr(self._hmr, "memory_fs", None)
         if fs is None or not hasattr(fs, "list_memories"):
             return 0
@@ -140,7 +140,7 @@ class HMRAdapter:
         consent=True 表示"用户已对该条高敏感内容点头",跳过敏感闸门。唯一允许的调用方是
         `FoxclawOS.approve_sensitive_write`(与 PolicyGate 的 confirmed=True 同一模式):
         别处传 True 等于绕过同意流程。"""
-        # M4 无占位符：仅在用户已同意的写入路径生效。
+        # 无占位符：仅在用户已同意的写入路径生效。
         # 非 consent 路径交给三档闸门处理（高敏感内容进 pending，不在此处删除），
         # 否则会绕过 0.1.4 的待确认语义。
         if consent:
@@ -149,7 +149,7 @@ class HMRAdapter:
                 return SimpleNamespace(id="", type=type, rejected=True,
                                        reason="隐私阻断后无可写内容")
 
-        # M4「忘记 X」：整行删除，派生内容一并清理
+        # 「忘记 X」：整行删除，派生内容一并清理
         subject = parse_forget_request(content)
         if subject:
             removed = self._forget_subject(subject, agent_id)
@@ -157,7 +157,7 @@ class HMRAdapter:
             return SimpleNamespace(id="", type=type, forgotten=True,
                                    subject=subject, removed=removed)
 
-        # M1 来源标签 + M2 校准 + M5 反投毒（consent 仅跳过 M2，不绕过 M5）
+        # 来源标签 + 校准 + 反投毒（consent 仅跳过 ，不绕过 ）
         verdict = evaluate_write(
             content,
             explicit_source_tag=kwargs.pop("source_tag", None),
@@ -199,13 +199,13 @@ class HMRAdapter:
     def recall(self, query: str = "", agent_id: str | None = None, top_k: int = 5,
                include_shared: bool = True, **kwargs):
         """统一召回接口。返回 list[dict]。
-        默认召回:本 Agent 的记忆 + 共享层(shared)记忆;include_shared=False 只看自己。
+ 默认召回:本 Agent 的记忆 + 共享层(shared)记忆;include_shared=False 只看自己。
 
-        M4 根治(隔离召回完整性):优先走 tag 预过滤路径 —— 先把候选池缩到"本 Agent + shared"
-        的**全集**,再在这个子集内按语义相似度排序取 top_k。这样本 Agent 的记忆一定进入排序,
-        不会因"库中其他 Agent 有大量强相关记忆挤占全局 top-k"而被漏掉(老路径的完整性缺陷)。
-        底层 HMR 结构不可用(如 MockHMR / 版本差异)时,回退到老的"全局召回再过滤"路径。
-        隔离性两条路径都成立:只有带 agent:<id> 或 shared 标签的记忆才会返回。"""
+ 根治(隔离召回完整性):优先走 tag 预过滤路径 —— 先把候选池缩到"本 Agent + shared"
+ 的**全集**,再在这个子集内按语义相似度排序取 top_k。这样本 Agent 的记忆一定进入排序,
+ 不会因"库中其他 Agent 有大量强相关记忆挤占全局 top-k"而被漏掉(老路径的完整性缺陷)。
+ 底层 HMR 结构不可用(如 MockHMR / 版本差异)时,回退到老的"全局召回再过滤"路径。
+ 隔离性两条路径都成立:只有带 agent:<id> 或 shared 标签的记忆才会返回。"""
         filtered = self._filtered_recall(query, agent_id, top_k, include_shared)
         if filtered is not None:
             return filtered
@@ -248,9 +248,9 @@ class HMRAdapter:
             return []
 
     def delete_memory(self, memory_id):
-        """删一条记忆(memory 文件 + 向量)——用于误存偏好的清理(F3)。返回是否删到 memory 文件。
-        向量删失败不影响召回正确性:recall 从 list_memories 迭代,文件删了就不会再命中;向量残留
-        仅占空间,一并清掉更干净。"""
+        """删一条记忆(memory 文件 + 向量)——用于误存偏好的清理。返回是否删到 memory 文件。
+ 向量删失败不影响召回正确性:recall 从 list_memories 迭代,文件删了就不会再命中;向量残留
+ 仅占空间,一并清掉更干净。"""
         fs = getattr(self._hmr, "memory_fs", None)
         vs = getattr(self._hmr, "vector_store", None)
         ok = False

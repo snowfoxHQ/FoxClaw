@@ -1,9 +1,9 @@
 """
-PolicyGate —— 统一准入门(v2 ① Step4)。
+PolicyGate —— 统一准入门。
 
 审计:系统有两个"门",分属不同策略域、返回不同裁决形状:
-  · Harness(推理漂移:语义/工具/范围)—— 内联在 _think,返回 HarnessResult(PASS/WARN/BLOCK);
-  · skill-guard(动作权限:destructive/trust/deny>ask>allow)—— 在 SkillAdapter.invoke,返回 PermissionDecision。
+ · Harness(推理漂移:语义/工具/范围)—— 内联在 _think,返回 HarnessResult(PASS/WARN/BLOCK);
+ · skill-guard(动作权限:destructive/trust/deny>ask>allow)—— 在 SkillAdapter.invoke,返回 PermissionDecision。
 
 PolicyGate 把它们统一到**一套 Verdict 词汇(allow/warn/deny/confirm)+ 一个接口**下:
 引擎实现不动(它们是策略实现),门面只做**归一化** + 动作路径的**统一 policy.decision 审计事件**。
@@ -32,7 +32,7 @@ class Verdict:
     source: str = ""
     raw: Any = None
     decision_id: str = field(default="")
-    # A1 动作三分类:prohibited(禁止) / explicit(显式批准) / regular(常规)。
+    # 动作三分类:prohibited(禁止) / explicit(显式批准) / regular(常规)。
     # 标注命中规则所属的档,与 allowed 无关——explicit 确认后放行仍是 explicit。
     tier: str = field(default="")
 
@@ -47,7 +47,7 @@ class PolicyGate:
 
     @property
     def auditor(self):
-        """SkillAdapter 经此取审计器,把执行终态关联到裁决 decision_id(P3-4 跨层关联)。"""
+        """SkillAdapter 经此取审计器,把执行终态关联到裁决 decision_id(跨层关联)。"""
         return self._auditor
 
     def check_reasoning(self, harness, node) -> Verdict:
@@ -107,9 +107,9 @@ class PolicyGate:
         return v
 
     def check_observation(self, obs, rules=None) -> Verdict:
-        """观察通道准入(SC-02):底层是 observation.evaluate_observation(同一 ObservationDecision);
-        归一化为 Verdict,非 allow 发统一 policy.decision.* 审计。与操作通道共享
-        decision_id / _emit / _audit,仅评估器与 source 标记不同。"""
+        """观察通道准入:底层是 observation.evaluate_observation(同一 ObservationDecision);
+ 归一化为 Verdict,非 allow 发统一 policy.decision.* 审计。与操作通道共享
+ decision_id / _emit / _audit,仅评估器与 source 标记不同。"""
         if self._obs_eval is None:
             v = Verdict(False, "deny", "无观察评估器,fail-closed 拒绝", "observation",
                         None, decision_id=new_decision_id())

@@ -55,7 +55,7 @@ _STATUS_CATEGORIES = {
     "rolled_back": ServeCategory.REJECTED,
     "aborted": ServeCategory.REJECTED,
     "ok": ServeCategory.EXECUTED,
-    # G3·第二刀:client_delegated 认领/回报状态族
+    # 第二刀:client_delegated 认领/回报状态族
     "authorized": ServeCategory.ACCEPTED,      # 审批通过待原提交者认领
     "already_claimed": ServeCategory.CONFLICT,
     "already_reported": ServeCategory.CONFLICT,

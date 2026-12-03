@@ -1,11 +1,11 @@
 """
-统一准入门(PolicyGate, v2 ① Step4)测试 —— 全离线。
+统一准入门(PolicyGate)测试 —— 全离线。
 
 覆盖:
-  1. 推理准入归一化:Harness PASS/WARN/BLOCK → Verdict allow/warn/deny(raw 透传同一 HarnessResult)
-  2. 动作准入归一化:permission allow/ask/deny → Verdict allow/confirm/deny(raw 透传);
-     非 allow 发统一 policy.decision.* 事件,allow 不发(降噪)
-  3. 真实集成:经 Foxclaw,技能路径(副作用 skill 需确认)发出 policy.decision 事件
+ 1. 推理准入归一化:Harness PASS/WARN/BLOCK → Verdict allow/warn/deny(raw 透传同一 HarnessResult)
+ 2. 动作准入归一化:permission allow/ask/deny → Verdict allow/confirm/deny(raw 透传);
+ 非 allow 发统一 policy.decision.* 事件,allow 不发(降噪)
+ 3. 真实集成:经 Foxclaw,技能路径(副作用 skill 需确认)发出 policy.decision 事件
 """
 import os, sys, asyncio, tempfile, shutil
 from pathlib import Path

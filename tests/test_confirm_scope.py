@@ -1,12 +1,12 @@
-"""A3 批准作用域测试 —— (action_class, scope, ttl) 语义 + 原始请求即批准。全离线。
+""" 批准作用域测试 —— (action_class, scope, ttl) 语义 + 原始请求即批准。全离线。
 
 覆盖:
-  1. single 作用域:一次性消费 + 参数指纹(既有语义不变)
-  2. 用户批准时明确扩大范围(as_scope="session")→ 记录转 session 作用域,不作废
-  3. session 作用域:同动作类、参数变了也放行(不校验指纹);跨动作类拒绝;TTL 到期失效
-  4. 原始请求即批准:evaluate pre_approved → Stage 4 免确认,reason_code=ORIGIN_APPROVED
-  5. pre_approved 不适用于:pay、destructive、deny、污点门槛
-  6. _origin_explicitly_requested 条件逐条判定
+ 1. single 作用域:一次性消费 + 参数指纹(既有语义不变)
+ 2. 用户批准时明确扩大范围(as_scope="session")→ 记录转 session 作用域,不作废
+ 3. session 作用域:同动作类、参数变了也放行(不校验指纹);跨动作类拒绝;TTL 到期失效
+ 4. 原始请求即批准:evaluate pre_approved → Stage 4 免确认,reason_code=ORIGIN_APPROVED
+ 5. pre_approved 不适用于:pay、destructive、deny、污点门槛
+ 6. _origin_explicitly_requested 条件逐条判定
 """
 import os, sys
 from pathlib import Path

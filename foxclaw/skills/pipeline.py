@@ -265,7 +265,7 @@ def compose(plan_obj: Plan, registry, adapter, confirmed: bool = False,
                 return res
             from . import SkillResult
             if status == "authorized":
-                # G3·第二刀:client_delegated 审批通过 → 原提交者认领并本地精确执行
+                # 第二刀:client_delegated 审批通过 → 原提交者认领并本地精确执行
                 out = adapter.claim_and_execute(skill, resume_pending["contract_id"])
             elif status not in {"succeeded", "verified"}:
                 out = SkillResult(

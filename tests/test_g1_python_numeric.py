@@ -1,4 +1,4 @@
-"""G1 确定性执行器：冻结白名单 10 项精确结果、未知 ID/空输入拒绝。"""
+""" 确定性执行器：冻结白名单 10 项精确结果、未知 ID/空输入拒绝。"""
 import pytest
 
 from foxclaw.g1.python_numeric import compute

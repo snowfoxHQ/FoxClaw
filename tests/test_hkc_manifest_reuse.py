@@ -2,28 +2,28 @@
 HKC 持久化 manifest 校验测试(阶段 A 提交)。
 
 覆盖范围:
-  M1  save→load 8 步校验全过(roundtrip)
-  M2  旧 v1 manifest(无 format_version 字段)→ _reset + load 返 False
-  M3  format_version 升 3 → 校验失败 + _reset
-  M4  ku_text_version 不一致 → 校验失败 + _reset(_ku_text 拼接变了,旧 hash 无意义)
-  M5  backend 字段缺失 → 校验失败
-  M6  dim 字段缺失/为 0/非 int → 校验失败
-  M7  4 个 list 长度不一致 → 校验失败
-  M8  faiss 实际维度 ≠ meta["dim"] → 校验失败
-  M9  faiss 实际 ntotal ≠ len(ku_ids) → 校验失败
-  M10 meta 文件损坏(非 pickle) → _reset + load 返 False
-  M11 save invariant:4 list 长度不一致时抛 AssertionError
-  M12 text_hashes 与 _ku_text 内容一致(同 KU 不同时间 hash 相同)
+ save→load 8 步校验全过(roundtrip)
+ 旧 v1 manifest(无 format_version 字段)→ _reset + load 返 False
+ format_version 升 3 → 校验失败 + _reset
+ ku_text_version 不一致 → 校验失败 + _reset(_ku_text 拼接变了,旧 hash 无意义)
+ backend 字段缺失 → 校验失败
+ dim 字段缺失/为 0/非 int → 校验失败
+ 4 个 list 长度不一致 → 校验失败
+ faiss 实际维度 ≠ meta["dim"] → 校验失败
+ faiss 实际 ntotal ≠ len(ku_ids) → 校验失败
+ 0 meta 文件损坏(非 pickle) → _reset + load 返 False
+ 1 save invariant:4 list 长度不一致时抛 AssertionError
+ 2 text_hashes 与 _ku_text 内容一致(同 KU 不同时间 hash 相同)
 
-  B1  bm25 空 corpus → size=0,search 返 []
-  B2  bm25 全空 doc(5 条)→ 不崩,size 计数正确,search 返 []
-  B3  bm25 有一个非空 doc → 正常命中
-  B4  bm25 未 build 时 search 返 []
+ B1 bm25 空 corpus → size=0,search 返 []
+ B2 bm25 全空 doc(5 条)→ 不崩,size 计数正确,search 返 []
+ B3 bm25 有一个非空 doc → 正常命中
+ B4 bm25 未 build 时 search 返 []
 
-设计原则(同 P0):
-  - 不 mock:真 faiss + StubBackend + 真 VectorIndex + 真 BM25Index。
-  - vendor 隔离硬阻断:模块级解析后立即自检 __file__,不是 vendor 就 RuntimeError。
-  - 不依赖网络 / 真实模型;全程 tmp_path。
+设计原则(同):
+ - 不 mock:真 faiss + StubBackend + 真 VectorIndex + 真 B5Index。
+ - vendor 隔离硬阻断:模块级解析后立即自检 __file__,不是 vendor 就 RuntimeError。
+ - 不依赖网络 / 真实模型;全程 tmp_path。
 """
 from __future__ import annotations
 
@@ -147,7 +147,7 @@ class TestManifestValidation:
         return vec_path
 
     def test_v1_manifest_no_format_version_resets(self, tmp_path):
-        """M2:旧 v1 manifest(无 format_version 字段)→ _reset。"""
+        """:旧 v1 manifest(无 format_version 字段)→ _reset。"""
         vec_path = self._fresh_v2_disk(tmp_path)
         with open(vec_path + ".meta", "wb") as f:
             pickle.dump({"ku_ids": ["X"], "names": ["x"],
@@ -159,7 +159,7 @@ class TestManifestValidation:
         assert v._text_hashes == []
 
     def test_format_version_bump_resets(self, tmp_path):
-        """M3:format_version 升 3 → 校验失败 + _reset。"""
+        """:format_version 升 3 → 校验失败 + _reset。"""
         vec_path = self._fresh_v2_disk(tmp_path)
         with open(vec_path + ".meta", "rb") as f:
             meta = pickle.load(f)
@@ -171,7 +171,7 @@ class TestManifestValidation:
         assert v.size() == 0
 
     def test_ku_text_version_drift_resets(self, tmp_path):
-        """M4:ku_text_version 改了 → 校验失败(旧 hash 在新拼接下不可信)。"""
+        """:ku_text_version 改了 → 校验失败(旧 hash 在新拼接下不可信)。"""
         vec_path = self._fresh_v2_disk(tmp_path)
         with open(vec_path + ".meta", "rb") as f:
             meta = pickle.load(f)
@@ -183,7 +183,7 @@ class TestManifestValidation:
         assert v.size() == 0
 
     def test_backend_field_missing_resets(self, tmp_path):
-        """M5:backend 字段缺失 → 校验失败。"""
+        """:backend 字段缺失 → 校验失败。"""
         vec_path = self._fresh_v2_disk(tmp_path)
         with open(vec_path + ".meta", "rb") as f:
             meta = pickle.load(f)
@@ -194,7 +194,7 @@ class TestManifestValidation:
         assert v.load(vec_path) is False
 
     def test_dim_field_invalid_resets(self, tmp_path):
-        """M6:dim 字段缺失/为 0/非 int → 校验失败。"""
+        """:dim 字段缺失/为 0/非 int → 校验失败。"""
         vec_path = self._fresh_v2_disk(tmp_path)
         for bad in (None, 0, "not_an_int", -1):
             with open(vec_path + ".meta", "rb") as f:
@@ -207,7 +207,7 @@ class TestManifestValidation:
             assert v.size() == 0
 
     def test_list_length_mismatch_resets(self, tmp_path):
-        """M7:4 list 长度不一致 → 校验失败。"""
+        """:4 list 长度不一致 → 校验失败。"""
         vec_path = self._fresh_v2_disk(tmp_path)
         with open(vec_path + ".meta", "rb") as f:
             meta = pickle.load(f)
@@ -218,7 +218,7 @@ class TestManifestValidation:
         assert v.load(vec_path) is False
 
     def test_faiss_dim_mismatch_resets(self, tmp_path):
-        """M8:faiss 实际维度与 meta["dim"] 不一致(切后端后常见)→ 校验失败。"""
+        """:faiss 实际维度与 meta["dim"] 不一致(切后端后常见)→ 校验失败。"""
         vec_path = self._fresh_v2_disk(tmp_path)
         wrong_idx = faiss.IndexFlatIP(999)
         wrong_idx.add(np.random.rand(2, 999).astype("float32"))
@@ -228,7 +228,7 @@ class TestManifestValidation:
         assert v.size() == 0
 
     def test_faiss_ntotal_mismatch_resets(self, tmp_path):
-        """M9:faiss 实际 ntotal 与 meta len(ku_ids) 不一致 → 校验失败。"""
+        """:faiss 实际 ntotal 与 meta len(ku_ids) 不一致 → 校验失败。"""
         vec_path = self._fresh_v2_disk(tmp_path)
         wrong_idx = faiss.IndexFlatIP(stub_vector_dim := VectorIndex(backend=StubBackend()).dim)
         wrong_idx.add(np.random.rand(99, stub_vector_dim).astype("float32"))
@@ -238,7 +238,7 @@ class TestManifestValidation:
         assert v.size() == 0
 
     def test_corrupt_meta_file_resets(self, tmp_path):
-        """M10:meta 文件非 pickle → _reset + load 返 False。"""
+        """0:meta 文件非 pickle → _reset + load 返 False。"""
         vec_path = self._fresh_v2_disk(tmp_path)
         with open(vec_path + ".meta", "wb") as f:
             f.write(b"\x00\x01not-a-pickle\xff")
@@ -247,7 +247,7 @@ class TestManifestValidation:
         assert v.size() == 0
 
     def test_save_invariant_assertion(self, tmp_path):
-        """M11:save() 时 4 list 长度不一致 → 抛 AssertionError(不让坏 manifest 落盘)。"""
+        """1:save 时 4 list 长度不一致 → 抛 AssertionError(不让坏 manifest 落盘)。"""
         v = VectorIndex(backend=StubBackend())
         kus = [ConceptKU(ku_id="KU_A", name="a", summary="a", domain="d")]
         v.build(kus)

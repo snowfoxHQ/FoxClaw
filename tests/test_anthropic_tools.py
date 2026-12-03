@@ -1,16 +1,16 @@
 """
-P0-2 anthropic tool_use 原生接入测试 —— 全离线(fake anthropic client,不打真实网络)。
+ anthropic tool_use 原生接入测试 —— 全离线(fake anthropic client,不打真实网络)。
 
 覆盖:
-  1. _to_anthropic_tools:openai tools 格式 → anthropic 格式
-  2. _to_anthropic_tool_choice:auto/required/指定工具
-  3. supports_tools:anthropic 纳入支持(有 client 时)
-  4. call_tools anthropic 分支:tool_use block 解析(结构化 input 无需 JSON 解析)
-  5. call_tools anthropic:纯文本回答(text block)
-  6. tool_choice=none → 不传 tools,文本收敛
-  7. format_tool_result anthropic:tool_result block
-  8. fail-safe:fake client 抛异常 → supported=False;无 client(stub)→ supported=False
-  9. 回灌闭环:_reply_with_tools 用 anthropic 格式 assistant_msg/tool_result
+ 1. _to_anthropic_tools:openai tools 格式 → anthropic 格式
+ 2. _to_anthropic_tool_choice:auto/required/指定工具
+ 3. supports_tools:anthropic 纳入支持(有 client 时)
+ 4. call_tools anthropic 分支:tool_use block 解析(结构化 input 无需 JSON 解析)
+ 5. call_tools anthropic:纯文本回答(text block)
+ 6. tool_choice=none → 不传 tools,文本收敛
+ 7. format_tool_result anthropic:tool_result block
+ 8. fail-safe:fake client 抛异常 → supported=False;无 client(stub)→ supported=False
+ 9. 回灌闭环:_reply_with_tools 用 anthropic 格式 assistant_msg/tool_result
 """
 import os, sys, types
 from pathlib import Path
@@ -91,7 +91,7 @@ def test_supports_tools_anthropic():
     assert r.supports_tools() is True
     r2 = ModelRouter.__new__(ModelRouter)
     r2.provider = "anthropic"; r2._client = None
-    # P0-03 契约:INIT_FAILED(显式指定但初始化失败)≠ 能力不支持 ——
+    # 契约:INIT_FAILED(显式指定但初始化失败)≠ 能力不支持 ——
     # supports_tools 仍为 True,调用侧会以 supported=True+DEGRADED 如实失败,
     # 不得伪装成 Stub/UNSUPPORTED 静默回退。
     assert r2.provider_state == "INIT_FAILED"
@@ -157,7 +157,7 @@ def test_call_tools_anthropic_failsafe():
     r = _router(client)
     st = CallStatus()
     res = r.call_tools("sys", [{"role": "user", "content": "t"}], [], status=st)
-    # P0-03.2b 契约:调用异常 ≠ 能力不支持 —— supported=True + DEGRADED,
+    # b 契约:调用异常 ≠ 能力不支持 —— supported=True + DEGRADED,
     # 上层不得把异常静默降级成关键词回退。
     assert res["supported"] is True and res.get("error")
     assert st.state == DEGRADED

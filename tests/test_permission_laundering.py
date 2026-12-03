@@ -1,10 +1,10 @@
-"""A6 跨会话权限走私禁令测试。全离线(temp 数据目录,无真实 LLM 调用)。
+""" 跨会话权限走私禁令测试。全离线(temp 数据目录,无真实 LLM 调用)。
 
 覆盖:
-  1. 检测与登记:_policy_denied / register_denial / is_denied + 归一化识别换手
-  2. 主管不转派:被拒子任务再次派发 → 不触达任何子 Agent,拒绝结论跟随任务走
-  3. 换手失败:同一步骤派给不同 Agent 也拒绝
-  4. 重规划过滤:修正计划剔除已拒步骤;全部已拒 → 终止重规划
+ 1. 检测与登记:_policy_denied / register_denial / is_denied + 归一化识别换手
+ 2. 主管不转派:被拒子任务再次派发 → 不触达任何子 Agent,拒绝结论跟随任务走
+ 3. 换手失败:同一步骤派给不同 Agent 也拒绝
+ 4. 重规划过滤:修正计划剔除已拒步骤;全部已拒 → 终止重规划
 """
 import sys, os, tempfile, asyncio
 from pathlib import Path

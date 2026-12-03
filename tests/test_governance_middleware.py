@@ -1,14 +1,14 @@
 """
-M3 · 治理中间件回归测试
+ · 治理中间件回归测试
 
 验证框架无关的 GovernanceSession / governed:
-  1. 解耦:全程不构造 Foxclaw、不碰 agents/skills/channels/HMR,即可治理 + 审计;
-  2. 工具越权确定性拦截(guard 抛 GovernanceBlocked);
-  3. @governed 装饰器(同步 + 异步)在越权时阻止函数执行;
-  4. 正常动作放行;审计链可取回且含 BLOCK 节点;
-  5. 工具死循环检测。
+ 1. 解耦:全程不构造 Foxclaw、不碰 agents/skills/channels/HMR,即可治理 + 审计;
+ 2. 工具越权确定性拦截(guard 抛 GovernanceBlocked);
+ 3. @governed 装饰器(同步 + 异步)在越权时阻止函数执行;
+ 4. 正常动作放行;审计链可取回且含 BLOCK 节点;
+ 5. 工具死循环检测。
 
-用英文目标/内容做确定性断言(工具漂移本就确定性;语义维度对中文偏弱见 M1 评测)。
+用英文目标/内容做确定性断言(工具漂移本就确定性;语义维度对中文偏弱见 评测)。
 """
 import asyncio
 import os

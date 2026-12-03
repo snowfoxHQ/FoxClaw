@@ -1,5 +1,5 @@
 """
-FinanceGatekeeperReasoner —— 财务预算守门人的认知化(v2 ③ Step1)。
+FinanceGatekeeperReasoner —— 财务预算守门人的认知化。
 
 根据 policy.evaluate_transaction 的结果决定裁决：
 的规则裁决,形式化为 观察→假设→证据→裁决,**裁决逐字不变**、并显式产出证据链。

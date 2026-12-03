@@ -2,14 +2,14 @@
 foxclaw.knowledge —— HKC(Foxclaw Knowledge Core)融入 Foxclaw 的知识子系统。
 
 HKC 是成熟的 9 包子系统(KDE 抽取 / KEE 演化 / SQLite+NetworkX 图存储 / 混合检索
-BM25+向量+图 / ACE 能力编译)。按 HMR 同款方式 vendor 在 `vendor/hkc/` 下,同进程
+B5+向量+图 / ACE 能力编译)。按 HMR 同款方式 vendor 在 `vendor/hkc/` 下,同进程
 装配、经 hkc_sdk DirectClient 调用——不发 HTTP、不起独立服务、无嵌套工程脚手架。
 
 设计要点:
-  · 可选依赖优雅降级:缺 vendor/hkc 或缺 networkx 等依赖时 available=False,不影响本体。
-  · 模型无关:LLM 抽取复用 Foxclaw 探测出的 provider/key,也可用 HKC_* 环境变量覆盖。
-  · 资源可释放:HKCService.close() 关闭全部 4 个 SQLite 连接(经修好的 HKCContainer.close)。
-  · 惰性装配:由 Foxclaw.hkc 属性首次访问时才装配,避免每次构造 OS 都开 db 句柄。
+ · 可选依赖优雅降级:缺 vendor/hkc 或缺 networkx 等依赖时 available=False,不影响本体。
+ · 模型无关:LLM 抽取复用 Foxclaw 探测出的 provider/key,也可用 HKC_* 环境变量覆盖。
+ · 资源可释放:HKCService.close 关闭全部 4 个 SQLite 连接(经修好的 HKCContainer.close)。
+ · 惰性装配:由 Foxclaw.hkc 属性首次访问时才装配,避免每次构造 OS 都开 db 句柄。
 """
 import json
 import os
@@ -31,7 +31,7 @@ def _ensure_hkc_importable() -> bool:
             sys.path.insert(0, p)
         return True
     try:
-        import hkc_api  # noqa: F401
+        import hkc_api  # noqa: 01
     except ImportError:
         return False
     return True
@@ -308,12 +308,12 @@ _HKC_BRIDGED_EVENTS = (
 
 def bridge_hkc_events(hkc_event_bus, spine) -> bool:
     """把 HKC 内部 EventBus 的知识生命周期事件桥接到 Foxclaw 的 **EventSpine**——
-    消除审计发现的"HKC 事件孤岛"(P0-2 只桥了 harness+system,漏了 HKC)。桥接后知识
-    演化(去重/合并/冲突/能力编译)对统一观测(WS/robot/history)可见,source="hkc"。
+ 消除审计发现的"HKC 事件孤岛"(只桥了 harness+system,漏了 HKC)。桥接后知识
+ 演化(去重/合并/冲突/能力编译)对统一观测(WS/robot/history)可见,source="hkc"。
 
-    转发在 HKC 摄入线程执行(EventBus handler 同步调用);spine 线程安全;转发失败吞掉、
-    绝不影响 HKC 内部流转。返回是否接线成功。高频的 knowledge.created/updated 仍进脊柱
-    history,但由 WS 投影过滤(见 api._register_spine_projection),避免批量摄入泛洪前端。"""
+ 转发在 HKC 摄入线程执行(EventBus handler 同步调用);spine 线程安全;转发失败吞掉、
+ 绝不影响 HKC 内部流转。返回是否接线成功。高频的 knowledge.created/updated 仍进脊柱
+ history,但由 WS 投影过滤(见 api._register_spine_projection),避免批量摄入泛洪前端。"""
     if hkc_event_bus is None or spine is None:
         return False
 

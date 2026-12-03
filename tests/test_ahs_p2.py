@@ -1,15 +1,15 @@
-"""批次 6 · P2 层 + P3-2 测试
+"""批次 6 · 层 + 测试
 
-  [1] P2-2:compose 遇 needs_confirmation → 暂停不回滚(pending),blocked 仍回滚(对照)
-  [2] P2-2:断点续跑 resume_state(第一步不重跑)
-  [3] P2-2:AHSPipeline success 判定区分 pending + is_pending 属性
-  [4] P2-1:run_async 返回结果 + 不阻塞事件循环(并发两个慢 handler < 2x 串行)+ 同步 run 兼容
-  [5] P2-3:idempotency 追加日志(3 次 mark = 3 行)+ compact 合并快照 + 重启回放
-  [6] P2-3:旧快照格式兼容 + 容量淘汰发 delete 日志(重启不复活)
-  [7] P2-3:持久化失败发 idempotency.persist_failed 事件 + stats 计数
-  [8] P2-4:plan_recovery 分类(retryable/notify_user/needs_manual)+ recovery.plan 事件
-  [9] P2-4:start_count 递增 + compact_log 用 max(started,finished) 不丢刚完成的 + fsync=False 可用
-  [10] P3-2:/api/ahs/run 走 run_async,暴露 is_pending/pending_confirmation
+ [1] :compose 遇 needs_confirmation → 暂停不回滚(pending),blocked 仍回滚(对照)
+ [2] :断点续跑 resume_state(第一步不重跑)
+ [3] :AHSPipeline success 判定区分 pending + is_pending 属性
+ [4] :run_async 返回结果 + 不阻塞事件循环(并发两个慢 handler < 2x 串行)+ 同步 run 兼容
+ [5] :idempotency 追加日志(3 次 mark = 3 行)+ compact 合并快照 + 重启回放
+ [6] :旧快照格式兼容 + 容量淘汰发 delete 日志(重启不复活)
+ [7] :持久化失败发 idempotency.persist_failed 事件 + stats 计数
+ [8] :plan_recovery 分类(retryable/notify_user/needs_manual)+ recovery.plan 事件
+ [9] :start_count 递增 + compact_log 用 max(started,finished) 不丢刚完成的 + fsync=False 可用
+ [10] :/api/ahs/run 走 run_async,暴露 is_pending/pending_confirmation
 """
 import asyncio
 import builtins

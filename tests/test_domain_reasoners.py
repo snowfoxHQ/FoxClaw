@@ -1,12 +1,12 @@
 """
-领域认知化推广(v2 ③ Step4:itinerary / learning 复用 DomainReasoner)—— 全离线。
+领域认知化推广:itinerary / learning 复用 DomainReasoner)—— 全离线。
 
 同款双层安全不变量(与 finance 一致):
-  · 规则永远权威:检出硬冲突/高遗忘风险 → confirm,**绝不被 LLM 推翻/隐藏**,且不问 LLM;
-  · 可选 LLM 层默认关,只对"无硬问题、但紧凑/负荷重"的微妙情形**升级** approve→confirm;
-  · LLM 结构上无从产生"推翻规则"结果(helper 只返回 escalate/keep);
-  · 顾问域 fail-safe:LLM 出错/stub/默认关 → 维持规则裁决(approve),不制造确认噪声;
-  · 每个裁决带证据链(可审计)。
+ · 规则永远权威:检出硬冲突/高遗忘风险 → confirm,**绝不被 LLM 推翻/隐藏**,且不问 LLM;
+ · 可选 LLM 层默认关,只对"无硬问题、但紧凑/负荷重"的微妙情形**升级** approve→confirm;
+ · LLM 结构上无从产生"推翻规则"结果(helper 只返回 escalate/keep);
+ · 顾问域 fail-safe:LLM 出错/stub/默认关 → 维持规则裁决(approve),不制造确认噪声;
+ · 每个裁决带证据链(可审计)。
 """
 import os, sys
 from pathlib import Path

@@ -1,6 +1,6 @@
 """共享辅助函数与多步链式常量（步骤 3 从 agents.py 拆出，纯搬移）。"""
 
-from ...core.dispatch import dispatch_failed as _dispatch_failed  # noqa: F401  (re-export)
+from ...core.dispatch import dispatch_failed as _dispatch_failed  # noqa: 01 (re-export)
 
 PRIOR_MAX_STEPS = 3
 PRIOR_MAX_CHARS = 300
@@ -69,7 +69,7 @@ def _extract_step_results(dr) -> list:
     return out
 
 
-# ---- A6 跨会话权限走私禁令 ----
+# ---- 跨会话权限走私禁令 ----
 
 def _norm_subtask(text: str) -> str:
     """子任务文本归一化(压缩空白)——同一件事换手派发时识别用。"""

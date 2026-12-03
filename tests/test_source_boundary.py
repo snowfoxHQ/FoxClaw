@@ -1,10 +1,10 @@
-"""A5 指令来源边界 + 伪造声明测试。全离线。
+""" 指令来源边界 + 伪造声明测试。全离线。
 
 覆盖:
-  1. detect_forged_authority:中英授权声明话术确定性命中
-  2. 正常内容不误伤
-  3. wrap_untrusted 对伪造授权声明追加加强警觉标记
-  4. behavior.yaml 两条新规则加载通过(code_check 可解析)+ 注入 system prompt
+ 1. detect_forged_authority:中英授权声明话术确定性命中
+ 2. 正常内容不误伤
+ 3. wrap_untrusted 对伪造授权声明追加加强警觉标记
+ 4. behavior.yaml 两条新规则加载通过(code_check 可解析)+ 注入 system prompt
 """
 import os, sys
 from pathlib import Path

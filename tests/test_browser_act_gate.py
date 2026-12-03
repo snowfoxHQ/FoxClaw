@@ -1,7 +1,7 @@
-"""SC-08·browser/act 操作意图授权核验。
+"""·browser/act 操作意图授权核验。
 
 核验:/api/browser/act 不再直接执行,先经 OperationIntent + PolicyGate.check_action——
-  deny → 拒绝;write 副作用未确认 → 拒绝(fail-closed);read → 放行;无评估器 → 拒绝。
+ deny → 拒绝;write 副作用未确认 → 拒绝(fail-closed);read → 放行;无评估器 → 拒绝。
 """
 from __future__ import annotations
 

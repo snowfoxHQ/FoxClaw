@@ -2,14 +2,14 @@
 
 职责边界：PolicyGate 决定是否允许操作;Broker 决定如何安全使用凭证。
 Broker 不得自行解释 Agent 意图、不得自行授予操作权限 —— 授权证明
-(authorization_proof)必须来自受信任的授权组件。G1 由治理宿主侧 HMAC 签名;
-G2 接入 PolicyGate/哨兵前,宿主侧 mint 属 ( 不得标
+(authorization_proof)必须来自受信任的授权组件。 由治理宿主侧 HMAC 签名;
+ 接入 PolicyGate/哨兵前,宿主侧 mint 属 (不得标
 EFFECTIVE)。
 
 默认拒绝：证明缺失/伪造/过期/字段不匹配、ref 不存在、操作或资源
 超出 scope、Grant 过期/已撤销、任务或主体不匹配、Broker 内部异常 —— 一律 DENY。
 
-execute() 永不返回原始凭证:凭证只在 Broker 进程内注入受控操作;响应体若回显
+execute 永不返回原始凭证:凭证只在 Broker 进程内注入受控操作;响应体若回显
 凭证会被替换为 [REDACTED](「返回结果不得包含原始凭证」)。
 """
 from __future__ import annotations
@@ -44,14 +44,14 @@ def mint_authorization_proof(key: bytes, *, task_id: str, principal_id: str,
                              execution_backend: str, ttl: float = PROOF_TTL,
                              now: float | None = None,
                              decision_id: str = "") -> str:
-    """治理宿主侧签发授权证明:HMAC-SHA256 over 规范化请求字段 + exp。
+    """治理宿主侧签发授权证明:HMAC-SH56 over 规范化请求字段 + exp。
 
-    密钥由治理宿主持有并与 Broker 共享(G1 经受控环境变量传递);G2 接入
-    PolicyGate 后由 PolicyGate 侧持有:布尔值、Agent 自述或 Tool
-    自行生成的授权结果均不可信,不构成本证明。
-    decision_id:PolicyGate 裁决的 decision_id,纳入 HMAC —— 证明与
-    「那次裁决」可审计关联(P3-4 correlation),篡改裁决号即签名不匹配。
-    """
+ 密钥由治理宿主持有并与 Broker 共享(经受控环境变量传递); 接入
+ PolicyGate 后由 PolicyGate 侧持有:布尔值、Agent 自述或 Tool
+ 自行生成的授权结果均不可信,不构成本证明。
+ decision_id:PolicyGate 裁决的 decision_id,纳入 HMAC —— 证明与
+ 「那次裁决」可审计关联(correlation),篡改裁决号即签名不匹配。
+ """
     fields = {
         "task_id": task_id,
         "principal_id": principal_id,
@@ -78,7 +78,7 @@ class CredentialRequest:
     resource: str
     execution_backend: str
     authorization_proof: str
-    decision_id: str = ""  # G2-1:绑定的 PolicyGate 裁决 id(空 = 未关联裁决)
+    decision_id: str = ""  # :绑定的 PolicyGate 裁决 id(空 = 未关联裁决)
 
 
 class CredentialBroker:

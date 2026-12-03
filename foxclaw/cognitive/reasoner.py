@@ -2,10 +2,10 @@
 DomainReasoner —— 领域认知化的推理骨架(v2 ③)。
 
 把领域裁决从"规则引擎"升级为显式的认知管线:
-    观察(observe) → 假设(hypothesize) → 收集证据(gather_evidence) → 裁决(arbitrate)
+ 观察(observe) → 假设(hypothesize) → 收集证据(gather_evidence) → 裁决(arbitrate)
 
 **双层保留(铁律)**:规则永远是明确/硬约束情形的权威 + LLM/推理只增强模糊情形;
-每个裁决都带**证据链**(可审计);LLM 出错一律 **fail-safe**(转确认,呼应 P3 教训)。
+每个裁决都带**证据链**(可审计);LLM 出错一律 **fail-safe**(转确认,呼应 教训)。
 Step1 只做形式化:用现有规则实现本接口,裁决逐字不变、显式产出证据链。
 """
 from __future__ import annotations

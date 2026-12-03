@@ -438,7 +438,7 @@ class ModelRouter:
         match = next((m for m in models if m.get("name") == name), None)
         if not match:
             return None, "", f"未找到自定义模型: {name}"
-        # 凭证隔离 G2-3( 模式 A):Broker 启用时聊天走回环凭证代理,
+        # 凭证隔离 (模式 A):Broker 启用时聊天走回环凭证代理,
         # key 不进主进程;Broker/代理不可达 → fail-closed(),不回退明文 key。
         from ..security import broker_runtime
         if broker_runtime.broker_enabled():

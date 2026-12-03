@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 # 本文件直接读写 os.environ(不走 monkeypatch),且主用例是 xfail(strict=False
 # ——测试体照常运行,可能中途 assert 失败提前退出)。不恢复则 provider env
 # 泄漏到后续测试:曾致 test_truth_flow flaky(FOXCLAW_PROVIDER=deepseek 残留
-# → 路由放弃 stub → LLM 全失败 → 真值内容命中 M2 视野测试被拒 → 召回空)。
+# → 路由放弃 stub → LLM 全失败 → 真值内容命中 视野测试被拒 → 召回空)。
 _ROUTING_ENV_KEYS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "DEEPSEEK_API_KEY",
                      "GOOGLE_API_KEY", "DASHSCOPE_API_KEY", "FOXCLAW_API_KEY",
                      "FOXCLAW_PROVIDER", "FOXCLAW_MODEL", "FOXCLAW_MODEL_FAST",

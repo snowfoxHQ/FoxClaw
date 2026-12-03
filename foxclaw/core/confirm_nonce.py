@@ -111,17 +111,17 @@ class ConfirmationBroker:
                 as_scope: str = "") -> Tuple[bool, str]:
         """校验确认码。返回 (是否通过, 原因码)。
 
-        原因码:``ok`` / ``missing_nonce`` / ``unknown_nonce`` / ``already_used`` /
-        ``expired`` / ``session_mismatch`` / ``action_mismatch`` / ``args_mismatch``。
-        会话为空(任一侧)时不校验会话——便于进程内调用;HTTP 入口务必带 session。
+ 原因码:``ok`` / ``missing_nonce`` / ``unknown_nonce`` / ``already_used`` /
+ ``expired`` / ``session_mismatch`` / ``action_mismatch`` / ``args_mismatch``。
+ 会话为空(任一侧)时不校验会话——便于进程内调用;HTTP 入口务必带 session。
 
-        A3 作用域语义:
-          · as_scope="session"(用户批准时明确勾选「以后同类都放行」)→ 记录转为
-            session 作用域,本次放行且**不作废**;
-          · item.scope 已是 "session" → 同会话同动作类放行、不校验参数指纹、不作废
-            (TTL 到期自动失效);
-          · 其余(single 默认)→ 一次性作废 + 参数指纹校验(既有语义)。
-        """
+ 作用域语义:
+ · as_scope="session"(用户批准时明确勾选「以后同类都放行」)→ 记录转为
+ session 作用域,本次放行且**不作废**;
+ · item.scope 已是 "session" → 同会话同动作类放行、不校验参数指纹、不作废
+ (TTL 到期自动失效);
+ · 其余(single 默认)→ 一次性作废 + 参数指纹校验(既有语义)。
+ """
         if not nonce:
             return False, "missing_nonce"
         now = now if now is not None else self._clock()

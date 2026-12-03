@@ -1,4 +1,4 @@
-"""M3 双模执行路由与 Serve MCP 安全边界测试。"""
+""" 双模执行路由与 Serve MCP 安全边界测试。"""
 from __future__ import annotations
 
 import ast
@@ -156,7 +156,7 @@ def test_skill_backend_precedence_and_audit_priority():
     assert executor.route(skill).backend == "serve"
 
 
-# ── G3/T11:凭证绑定技能永不交 Serve 服务端执行(裁决) ─────────────────
+# ── /T11:凭证绑定技能永不交 Serve 服务端执行(裁决) ─────────────────
 
 
 def _cred_skill(**kw):
@@ -197,7 +197,7 @@ def test_non_credential_skill_routing_unchanged():
     assert executor.route(skill).backend == "serve"
 
 
-# ── G3/T11 收尾:租户 health 暴露 client_delegated 能力 → 解锁 secret_ref 提交 ──
+# ── /T11 收尾:租户 health 暴露 client_delegated 能力 → 解锁 secret_ref 提交 ──
 
 
 class FakeDelegatedServe(FakeServe):
@@ -249,7 +249,7 @@ def test_executor_mode_unknown_keeps_invariant():
     assert executor.route(_cred_skill(execution_backend="serve")).backend == "blocked"
 
 
-# ── G4/T12:Auto 切换不扩大凭证权限(D03 验收锚点) ────────────────────────────
+# ── /T12:Auto 切换不扩大凭证权限(D03 验收锚点) ────────────────────────────
 
 
 def test_auto_degraded_local_still_requires_confirm():
@@ -674,7 +674,7 @@ def test_optional_snowserve_streamable_http_integration():
     asyncio.run(run())
 
 
-# ── G3·第二刀:client_delegated 认领执行闭环(claim → 本地精确执行 → report) ──
+# ── 第二刀:client_delegated 认领执行闭环(claim → 本地精确执行 → report) ──
 
 
 class FakeClaimServe(FakeServe):

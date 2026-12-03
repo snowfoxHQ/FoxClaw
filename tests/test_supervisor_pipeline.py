@@ -1,19 +1,19 @@
-"""P1-1 · 主管 pipeline 化回归。
+""" · 主管 pipeline 化回归。
 
 主管不再重写 run_task,路由分发拆成 8 个 pipeline stage
 (recall→meta_check→schedule→route→plan→dispatch→replan→aggregate),走 base 统一模板
 `_run_task_core`。本文件锁定:
 
-  [1] 结构:SupervisorAgent.run_task 即基类模板;主管 pipeline 是 SUPERVISOR_STAGES;
-  [2] 元问题短路:meta_check 自答,后续 stage 跳过,内部标记不外泄;
-  [3] 单 Agent 分发:返回体顶层键与旧实现逐字一致(result/schedule/plan/process_id);
-  [4] stub 兜底:无关键词命中 + stub → 兜底派发 assistant(不经自答);
-  [5] 统一 execution.completed:多步并行任务也只发**一条**任务级事件、
-      agent_id=supervisor(文稿 Step 4:删手动 bus.publish);blocked 子任务 →
-      顶层 status=blocked 且执行事件 blocked=True(未完成不沉淀真值);
-  [6] 流式:run_task_stream 逐 stage 出 8 个进度事件;子 Agent 的 act token 随
-      contextvar 传播流出(delta 非空);stop_event 预置 → interrupted;
-  [7] 恢复记账:经 base 生命周期钩子,started/finished 配对、异常路径记 failed。
+ [1] 结构:SupervisorAgent.run_task 即基类模板;主管 pipeline 是 SUPERVISOR_STAGES;
+ [2] 元问题短路:meta_check 自答,后续 stage 跳过,内部标记不外泄;
+ [3] 单 Agent 分发:返回体顶层键与旧实现逐字一致(result/schedule/plan/process_id);
+ [4] stub 兜底:无关键词命中 + stub → 兜底派发 assistant(不经自答);
+ [5] 统一 execution.completed:多步并行任务也只发**一条**任务级事件、
+ agent_id=supervisor(文稿 Step 4:删手动 bus.publish);blocked 子任务 →
+ 顶层 status=blocked 且执行事件 blocked=True(未完成不沉淀真值);
+ [6] 流式:run_task_stream 逐 stage 出 8 个进度事件;子 Agent 的 act token 随
+ contextvar 传播流出(delta 非空);stop_event 预置 → interrupted;
+ [7] 恢复记账:经 base 生命周期钩子,started/finished 配对、异常路径记 failed。
 
 全离线:ws.needs_search 关掉联网;router 强制 stub(共享实例,五个 Agent 同源)。
 """

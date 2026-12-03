@@ -1,11 +1,11 @@
-"""SC-03 感知数据统一不可信化 —— 全离线合成测试(不起真实浏览器)。
+""" 感知数据统一不可信化 —— 全离线合成测试(不起真实浏览器)。
 
 覆盖验收:
-  1. 感知出口携带 source(_TAINT_BY_SOURCE 增补 browser/screen + wrapped 带 source)
-  2. 感知数据注入 Agent 上下文后保留污点(stage_perceive → _taint_raise)
-  3. 模型总结不降低污点(_taint_raise 取最大值,单调不减)
-  4. 伪造授权不能改变权限决策(wrap_untrusted 追加告警,不改变 allow/deny)
-  5. 未包装感知数据不能进入正常决策路径(deny 时无 wrapped/raw 出口)
+ 1. 感知出口携带 source(_TAINT_BY_SOURCE 增补 browser/screen + wrapped 带 source)
+ 2. 感知数据注入 Agent 上下文后保留污点(stage_perceive → _taint_raise)
+ 3. 模型总结不降低污点(_taint_raise 取最大值,单调不减)
+ 4. 伪造授权不能改变权限决策(wrap_untrusted 追加告警,不改变 allow/deny)
+ 5. 未包装感知数据不能进入正常决策路径(deny 时无 wrapped/raw 出口)
 """
 import pytest
 

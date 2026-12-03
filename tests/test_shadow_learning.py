@@ -1,16 +1,16 @@
-"""批次 4 · P0-1 Harness 自学习影子验证 + 回滚 + 边界。
+"""批次 4 · Harness 自学习影子验证 + 回滚 + 边界。
 
 验收(执行计划/文稿附录 C):
-  BLOCK 进 shadow_rules → 观察 N 次 → promote/discard;安全维度禁学。
+ BLOCK 进 shadow_rules → 观察 N 次 → promote/discard;安全维度禁学。
 覆盖(对应文稿「验证」四条 + 回滚/边界/持久化/事件):
-  1. BLOCK(tool) → 规则进 shadow_rules,**不生效**(不进 rules、不重建索引)
-  2. 影子观察:适用场景计数 observations;双轨 would_block/would_pass
-  3. 观察达标 → promote(移入 rules、生效、history、事件)
-  4. 误伤规则(would_block 率 > 0.3)→ discard;无意义规则(双零)→ discard
-  5. 安全边界:semantic BLOCK 不生成规则(仅权重);未知维度 fail-closed 只记录
-  6. rollback(rule_id):撤出生效、标记 rolled_back、不再生效
-  7. 持久化:shadow_rules/history 落盘,重载后影子状态保留
-  8. 事件:proposed/promoted/discarded/rolled_back 全发出
+ 1. BLOCK(tool) → 规则进 shadow_rules,**不生效**(不进 rules、不重建索引)
+ 2. 影子观察:适用场景计数 observations;双轨 would_block/would_pass
+ 3. 观察达标 → promote(移入 rules、生效、history、事件)
+ 4. 误伤规则(would_block 率 > 0.3)→ discard;无意义规则(双零)→ discard
+ 5. 安全边界:semantic BLOCK 不生成规则(仅权重);未知维度 fail-closed 只记录
+ 6. rollback(rule_id):撤出生效、标记 rolled_back、不再生效
+ 7. 持久化:shadow_rules/history 落盘,重载后影子状态保留
+ 8. 事件:proposed/promoted/discarded/rolled_back 全发出
 """
 import os
 import sys

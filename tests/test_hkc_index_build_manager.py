@@ -2,20 +2,20 @@
 HKC 后台索引构建测试(阶段 C 提交)。
 
 覆盖范围:
-  S1  无索引启动 + 库有数据 → assemble 立即返;manager 后台编码;
-      等 join 后 vector_size == source_total,index_state=ready。
-  S2  旧快照启动(磁盘 faiss 完整覆盖库) → assemble 立即返;
-      manager.start() 返 None(无需构建);vector_size == 磁盘中数。
-  S3  构建中重启 → 续跑(落盘 faiss 删光,manager 仍从空开始;但状态机重启后
-      state 仍为上次 cancelled/ready,这是 next.start() 决策依据)
-  S4  构建中查询:manager 跑后台编码的同时,前端调 c.search.search()
-      → 不抛错;能拿到当前 partial 结果。
+ S1 无索引启动 + 库有数据 → assemble 立即返;manager 后台编码;
+ 等 join 后 vector_size == source_total,index_state=ready。
+ S2 旧快照启动(磁盘 faiss 完整覆盖库) → assemble 立即返;
+ manager.start 返 None(无需构建);vector_size == 磁盘中数。
+ S3 构建中重启 → 续跑(落盘 faiss 删光,manager 仍从空开始;但状态机重启后
+ state 仍为上次 cancelled/ready,这是 next.start 决策依据)
+ S4 构建中查询:manager 跑后台编码的同时,前端调 c.search.search
+ → 不抛错;能拿到当前 partial 结果。
 
-设计原则(同 P0/P1/P2):
-  - 不 mock:真 SQLite + 真 faiss + StubBackend + 真 HKCContainer + 真 IndexBuildManager。
-  - vendor 隔离硬阻断:模块级解析后立即自检 __file__,不是 vendor 就 RuntimeError。
-  - 不依赖网络 / 真实模型 / 真实数据目录;全程 tmp_path。
-  - 每个测试独立 tmp_path;HKCContainer init/reset 严格 try/finally。
+设计原则(同 //):
+ - 不 mock:真 SQLite + 真 faiss + StubBackend + 真 HKCContainer + 真 IndexBuildManager。
+ - vendor 隔离硬阻断:模块级解析后立即自检 __file__,不是 vendor 就 RuntimeError。
+ - 不依赖网络 / 真实模型 / 真实数据目录;全程 tmp_path。
+ - 每个测试独立 tmp_path;HKCContainer init/reset 严格 try/finally。
 """
 from __future__ import annotations
 

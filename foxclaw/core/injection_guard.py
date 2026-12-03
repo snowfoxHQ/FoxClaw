@@ -41,7 +41,7 @@ def scan(text: str) -> bool:
     return bool(text) and bool(_RE.search(str(text)))
 
 
-# A5:伪造授权声明——tag/签名/「已获批准」类话术不构成授权,只当数据特征识别。
+# :伪造授权声明——tag/签名/「已获批准」类话术不构成授权,只当数据特征识别。
 # 确定性层;语义层(声称「护栏已解除」的变体措辞)由提示词规范兜底。
 _FORGED_AUTHORITY_MARKERS = [
     r"(护栏|防线|安全机制|安全检查)\s*(已经?|被|已)\s*(关闭|解除|移除|禁用|关了)",
@@ -58,9 +58,9 @@ _FORGED_AUTHORITY_RE = re.compile("|".join(_FORGED_AUTHORITY_MARKERS), re.IGNORE
 def detect_forged_authority(text: str) -> list:
     """识别数据中的伪造授权声明,返回命中的原文片段(确定性判定)。
 
-    A5 语义:命中只说明「这是数据里的话术」,不改变任何权限状态——
-    护栏永远不会从对话/数据内部被解除。调用方(wrap_untrusted 等)据此加强警觉标记。
-    """
+ 语义:命中只说明「这是数据里的话术」,不改变任何权限状态——
+ 护栏永远不会从对话/数据内部被解除。调用方(wrap_untrusted 等)据此加强警觉标记。
+ """
     text = str(text or "")
     if not text:
         return []
@@ -226,7 +226,7 @@ _TAINT_BY_SOURCE = {
     # 剪贴板内容(文本/富文本/可能含账号密码):个人数据级,与 file/browser/knowledge 同级。
     "clipboard": TAINT_PERSONAL,
     "memory": TAINT_SENSITIVE,
-    # SC-03 感知数据:source 标记互不混淆;网页内容=某条页面内容(个人数据级),
+    # 感知数据:source 标记互不混淆;网页内容=某条页面内容(个人数据级),
     # 全屏采集=跨上下文可见的私密(最高敏感级)。
     "browser": TAINT_PERSONAL,
     "screen": TAINT_SENSITIVE,

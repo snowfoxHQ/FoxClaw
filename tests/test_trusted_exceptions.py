@@ -1,11 +1,11 @@
-"""A2 例外条件清单测试 —— trusted 开闸重构为 AND 条件数组。全离线。
+""" 例外条件清单测试 —— trusted 开闸重构为 AND 条件数组。全离线。
 
 覆盖:
-  1. 例外条件逐条单测:任一条件不成立 → 回落主规则(不再放行)
-  2. trusted + 例外全条件满足 → 豁免
-  3. trusted + 无例外命中 → 落回 Stage 4(该 ask 还 ask)——布尔开闸废除
-  4. deny / destructive 在例外之前判定,不可被例外豁免
-  5. 无评估上下文 → 条件不成立(fail-closed)
+ 1. 例外条件逐条单测:任一条件不成立 → 回落主规则(不再放行)
+ 2. trusted + 例外全条件满足 → 豁免
+ 3. trusted + 无例外命中 → 落回 Stage 4(该 ask 还 ask)——布尔开闸废除
+ 4. deny / destructive 在例外之前判定,不可被例外豁免
+ 5. 无评估上下文 → 条件不成立(fail-closed)
 """
 import os, sys
 from pathlib import Path

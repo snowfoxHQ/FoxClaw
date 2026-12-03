@@ -1,4 +1,4 @@
-"""Channel outbound signing / inbound verification (HMAC-SHA256, time window + nonce).
+"""Channel outbound signing / inbound verification (HMAC-SH56, time window + nonce).
 
 Signing applies to the Foxclaw ↔ self-hosted gateway link, where both ends
 share a secret and can verify signatures. Public channel APIs (Telegram,
@@ -7,7 +7,7 @@ signature header.
 
 Signature canonical string:
 
-    v1 \n {timestamp} \n {nonce} \n {sha256(body) 的 hex}
+ v1 \n {timestamp} \n {nonce} \n {sha256(body) 的 hex}
 
 - `body` 摘要进签名 → 改正文即失效(不只是改 header 才算篡改);
 - `timestamp` 进签名 → 超出容差(默认 300s)直接拒,缩小重放窗口;

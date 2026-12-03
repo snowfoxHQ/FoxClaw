@@ -39,7 +39,7 @@ from typing import Optional
 from foxclaw import Foxclaw, __version__
 
 # 中间件实现见 middleware.py;保留符号作 re-export(测试/外部经 foxclaw.api 访问),
-# 冗余别名 `X as X` 让 ruff 识别为显式 re-export(F401 硬门)。install_middleware 在下方调用。
+# 冗余别名 `X as X` 让 ruff 识别为显式 re-export(01 硬门)。install_middleware 在下方调用。
 from .middleware import (
     install_middleware,
     _constant_time_eq as _constant_time_eq,
@@ -213,51 +213,51 @@ from .routes import ws as _ws
 _ws.register(app)
 
 # ── 系统/监控/追踪路由:实现见 routes/system.py(import 即注册) ────────────────
-from .routes import system  # noqa: F401
+from .routes import system  # noqa: 01
 
 # ── AHS 执行链路由:实现见 routes/ahs.py(import 即注册) ────────────────
-from .routes import ahs  # noqa: F401
+from .routes import ahs  # noqa: 01
 
 # ── 记忆/会话/偏好:routes/memory.py(import 即注册) ────────────────
-from .routes import memory  # noqa: F401
+from .routes import memory  # noqa: 01
 
 # ── 任务执行/流式直答/流式任务:routes/task.py(import 即注册) ────────────────
-from .routes import task  # noqa: F401
+from .routes import task  # noqa: 01
 
 # ── 领域内核(财务/学习/行程):routes/domain.py(import 即注册) ────────────────
-from .routes import domain  # noqa: F401
+from .routes import domain  # noqa: 01
 
 # ── 断点续跑现场:routes/recovery.py(import 即注册) ────────────────
-from .routes import recovery  # noqa: F401
+from .routes import recovery  # noqa: 01
 
 # ── 主管编排:routes/orchestration.py(import 即注册) ────────────────
-from .routes import orchestration  # noqa: F401
+from .routes import orchestration  # noqa: 01
 
 # ── 浏览器子系统:routes/browser.py(import 即注册) ────────────────
-from .routes import browser  # noqa: F401
+from .routes import browser  # noqa: 01
 
 # ── 桌面操控子系统:routes/desktop.py(import 即注册) ────────────────
-from .routes import desktop  # noqa: F401
+from .routes import desktop  # noqa: 01
 
 # ── 知识核心(HKC):routes/knowledge.py(import 即注册) ────────────────
-from .routes import knowledge  # noqa: F401
+from .routes import knowledge  # noqa: 01
 
 # ── SM-2 复习面:routes/review.py(import 即注册) ────────────────
-from .routes import review  # noqa: F401
+from .routes import review  # noqa: 01
 
 # ── 认知搜索(HSR):routes/search.py(import 即注册) ────────────────
-from .routes import search  # noqa: F401
+from .routes import search  # noqa: 01
 
 # ── 聊天附件上传/下载(多模态渲染·步骤7):routes/attachments.py(import 即注册) ────────────────
-from .routes import attachments  # noqa: F401
+from .routes import attachments  # noqa: 01
 
 # ── 前端 LLM 管理(下拉式选模型 + 自定义):routes/llm_admin.py(import 即注册) ──────
-from .routes import llm_admin  # noqa: F401
+from .routes import llm_admin  # noqa: 01
 
 # 搬移前这些是 api 模块级符号,测试/外部仍经 foxclaw.api 访问 → re-export
-from .routes.task import _sanitize_images, _sanitize_attachments, _MAX_IMAGES, _MAX_IMG_B64, _STREAM_LIMITER  # noqa: F401
-from .routes.domain import _parse_import_rows  # noqa: F401
-from .routes.knowledge import knowledge_ability as knowledge_ability, _HKCInsuffCov as _HKCInsuffCov  # noqa: F401
+from .routes.task import _sanitize_images, _sanitize_attachments, _MAX_IMAGES, _MAX_IMG_B64, _STREAM_LIMITER  # noqa: 01
+from .routes.domain import _parse_import_rows  # noqa: 01
+from .routes.knowledge import knowledge_ability as knowledge_ability, _HKCInsuffCov as _HKCInsuffCov  # noqa: 01
 from ..core import settings
 
 

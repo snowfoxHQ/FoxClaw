@@ -1,5 +1,5 @@
 """
-共享层写入策略 (SharedWritePolicy) —— P0-3
+共享层写入策略 (SharedWritePolicy) —— 
 
 问题
 ────
@@ -14,16 +14,16 @@
 
 三种模式(FOXCLAW_SHARED_WRITE_MODE)
 ──────────────────────────────────
-  audit  (默认)  只记录,不拦截。写入照常落库,事件里标 allowed=True/False。
-  warn           记录 + 进程内告警,仍不拦截。
-  enforce        真正拦截:未被策略允许的写入抛 SharedWriteDenied。
+ audit (默认) 只记录,不拦截。写入照常落库,事件里标 allowed=True/False。
+ warn 记录 + 进程内告警,仍不拦截。
+ enforce 真正拦截:未被策略允许的写入抛 SharedWriteDenied。
 
 为什么默认 audit
 ────────────────
 现有代码有 8 处**合法**共享写入(主管分发记录 6 处、各 Agent 的用户偏好共享 1 处、
 真值管线沉淀 1 处)。策略表在真实流量上跑通之前是一份**待验证的假设**,不是既成事实 ——
 贸然 enforce 会误伤正常链路。先在 audit 下看清越界写入长什么样,再切 enforce。
-(这也是文稿 P0-3 的建议:三模式、默认灰度。)
+(这也是文稿 的建议:三模式、默认灰度。)
 
 范围说明(诚实标注)
 ──────────────────

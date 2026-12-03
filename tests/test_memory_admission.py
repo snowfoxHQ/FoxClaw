@@ -1,9 +1,9 @@
 """记忆准入统一守卫回归。
 
-覆盖 M07/M08/M10:
-  · derived 通道:REAL/FALLBACK 的模型产物准入,STUB/DEGRADED/PENDING 一律拦下;
-  · fact 通道:必须同时有「真实执行」与「验证依据」,仅「来自工具」不构成资格;
-  · 真实调用点:财务记账走 fact(落账回执),财务分析走 derived(受守卫)。
+覆盖 7/8/0:
+ · derived 通道:REAL/FALLBACK 的模型产物准入,STUB/DEGRADED/PENDING 一律拦下;
+ · fact 通道:必须同时有「真实执行」与「验证依据」,仅「来自工具」不构成资格;
+ · 真实调用点:财务记账走 fact(落账回执),财务分析走 derived(受守卫)。
 """
 from __future__ import annotations
 

@@ -136,9 +136,9 @@ def _has_business_result(result) -> bool:
 def _has_tool_fact(collector) -> bool:
     """工具事实:至少一步执行后核验为 verified(含断点续跑命中的 RESUMED)。
 
-    只看「工具被调用过」不够——被拒/超时/未核验的内容不得当事实,M09 的
-    「账本落账成功 + 分析未完成 → PARTIAL」正是靠这一条区分。
-    """
+ 只看「工具被调用过」不够——被拒/超时/未核验的内容不得当事实,9 的
+ 「账本落账成功 + 分析未完成 → PARTIAL」正是靠这一条区分。
+ """
     if collector is None:
         return False
     for step in collector.tool_trace():
@@ -198,12 +198,12 @@ def current_call_status() -> "CallStatus":
 
 def admit_memory(*, call_status: "CallStatus | None" = None,
                  fact_evidence: dict | None = None) -> bool:
-    """模型生成产物的记忆准入判定(P0-03.4 唯一入口)。
+    """模型生成产物的记忆准入判定(唯一入口)。
 
-    事实通道:`fact_evidence` 非空时必须同时有「真实执行」与「验证依据」——
-    被拒/超时/未核验的工具输出不得标 fact,「内容来自工具」本身不构成事实资格。
-    derived 通道:STUB / DEGRADED / PENDING 的模型产物一律不准入。
-    """
+ 事实通道:`fact_evidence` 非空时必须同时有「真实执行」与「验证依据」——
+ 被拒/超时/未核验的工具输出不得标 fact,「内容来自工具」本身不构成事实资格。
+ derived 通道:STUB / DEGRADED / PENDING 的模型产物一律不准入。
+ """
     if fact_evidence is not None:
         return bool(fact_evidence.get("executed") and fact_evidence.get("verified"))
     st = call_status if call_status is not None else current_call_status()

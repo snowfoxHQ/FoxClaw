@@ -1,12 +1,12 @@
 """
-能力注册中枢(P1-3:God Object → Composition Root)测试 —— 全离线。
+能力注册中枢:God Object → Composition Root)测试 —— 全离线。
 
 覆盖:
-  1. CapabilityRegistry:register / get / register_lazy(首次才构造且只构造一次) / has / names
-  2. 打断两处直接环(结构):
-     · Agent 不再持有 _search_runtime,改持 _caps(经中枢解析 search_runtime)
-     · Orchestrator 不再把 agents 存为实例字段,改为经中枢解析的 property
-  3. 行为保持:cross_request 经中枢解析 agents 仍工作;search_internal 经中枢解析 search_runtime
+ 1. CapabilityRegistry:register / get / register_lazy(首次才构造且只构造一次) / has / names
+ 2. 打断两处直接环(结构):
+ · Agent 不再持有 _search_runtime,改持 _caps(经中枢解析 search_runtime)
+ · Orchestrator 不再把 agents 存为实例字段,改为经中枢解析的 property
+ 3. 行为保持:cross_request 经中枢解析 agents 仍工作;search_internal 经中枢解析 search_runtime
 """
 import os, sys, asyncio, tempfile, shutil
 from pathlib import Path

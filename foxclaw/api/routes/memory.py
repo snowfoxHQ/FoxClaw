@@ -105,7 +105,7 @@ async def list_preferences():
 
 @app.delete("/api/preferences/{pref_id}")
 async def delete_preference(pref_id: str):
-    """删一条误存的用户偏好(F3:防误报偏好持久注入污染)。返回 {ok}。"""
+    """删一条误存的用户偏好:防误报偏好持久注入污染)。返回 {ok}。"""
     ag = _api.os_instance().supervisor
     return {"ok": ag.delete_preference(pref_id)}
 

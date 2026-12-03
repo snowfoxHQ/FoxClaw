@@ -1,14 +1,14 @@
 """
-统一规划原语(P1-2:三个 Planner 合并)测试 —— 全离线。
+统一规划原语:三个 Planner 合并)测试 —— 全离线。
 
 覆盖:
-  1. 共享原语:is_negated / split_on / keyword_hits(否定开关)
-  2. trigger_route 引擎:否定过滤、打分、兜底、near-ties→needs_composition、确定性平局
-  3. 三处委托同一引擎(单一真源):
-     · AHS pipeline.route 否定生效(不选被否定的 skill)
-     · search QueryPlanner._decompose 用共享拆分
-     · 主管关键词命中走 keyword_hits
-  4. 结构:pipeline 不再持有本地 _negated/_split_on(已删除,证明去重)
+ 1. 共享原语:is_negated / split_on / keyword_hits(否定开关)
+ 2. trigger_route 引擎:否定过滤、打分、兜底、near-ties→needs_composition、确定性平局
+ 3. 三处委托同一引擎(单一真源):
+ · AHS pipeline.route 否定生效(不选被否定的 skill)
+ · search QueryPlanner._decompose 用共享拆分
+ · 主管关键词命中走 keyword_hits
+ 4. 结构:pipeline 不再持有本地 _negated/_split_on(已删除,证明去重)
 """
 import os, sys
 from pathlib import Path

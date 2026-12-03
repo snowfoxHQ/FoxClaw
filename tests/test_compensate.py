@@ -1,8 +1,8 @@
-"""SC-06·compensate 生产触发链核验与守护。
+"""·compensate 生产触发链核验与守护。
 
 核验结论:compensate 已真实接线,非 MISSING——
-  AHSPipeline.run → compose 失败分支(blocked/error/timeout,非 needs_confirmation)
-  → _rollback → 逆序对 side_effect≠read 的已执行步调 compensate;无 compensate 标 manual_required。
+ AHSPipeline.run → compose 失败分支(blocked/error/timeout,非 needs_confirmation)
+ → _rollback → 逆序对 side_effect≠read 的已执行步调 compensate;无 compensate 标 manual_required。
 
 此处补追测表缺失的:补偿失败错误处理 / 无补偿手动处理 / 只读跳过 / 逆序 / 端到端审计暴露。
 """

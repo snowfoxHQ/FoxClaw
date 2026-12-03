@@ -209,7 +209,7 @@ def ui_tree_sync(target: str = "") -> dict:
     return _run_powershell(_TREE_PS, {}, timeout=20)
 
 
-# 批量执行脚本(G4·UIA 批量):单进程顺序跑 N 个操作,每个独立定位、独立报错,
+# 批量执行脚本(UIA 批量):单进程顺序跑 N 个操作,每个独立定位、独立报错,
 # 免去逐操作一次 powershell 往返的开销。授权仍在 desktop_act 边界——整批参数
 # 作为一次动作完成授权与确认,批内不产生任何豁免。
 _BATCH_PS = r"""

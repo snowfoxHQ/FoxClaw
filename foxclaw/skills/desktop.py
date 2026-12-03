@@ -1,7 +1,7 @@
-"""FoxClaw — 桌面操作意图授权边界 (Desktop Operation Authorization · SC-08 扩展)。
+"""FoxClaw — 桌面操作意图授权边界 (Desktop Operation Authorization · 扩展)。
 
 桌面操控动作(键鼠/窗口/剪贴板/shell/文件)与 browser 一样，不直接执行
-desktop_service.act()，先经 check_action 归一化意图 + 授权，deny/confirm 未放行
+desktop_service.act，先经 check_action 归一化意图 + 授权，deny/confirm 未放行
 一律 fail-closed 拒绝。意图映射(desktop.* 域级)在模块 import 时注入共享 canonicalizer。
 """
 from __future__ import annotations

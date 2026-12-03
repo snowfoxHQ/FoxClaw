@@ -1,7 +1,7 @@
 """
-LLM 驱动规划器（P0-1）—— 把主管的多步任务拆解从「规则拆分」升级为 LLM function-calling 规划。
+LLM 驱动规划器—— 把主管的多步任务拆解从「规则拆分」升级为 LLM function-calling 规划。
 
-病根（与  同源）：planning/planner.py 的拆解靠
+病根（与 同源）：planning/planner.py 的拆解靠
 标点/连接词/触发词（"然后""同时""接着"），只能做表面切分，无法理解任务的语义结构；
 LLM 从没机会决定「这个任务该拆成几步、每步派给哪个 Agent」。于是「帮我查最近一周支出，
 再据此定下月预算，最后整理成邮件」这类真实任务，规则拆解经常切错边界、派错 Agent。
@@ -15,10 +15,10 @@ Plan 兼容对象。
 产出修正计划并重新执行（llm_replan）。这就是 plan → 执行 → 反思 → 重规划的闭环。
 
 opt-in + fail-safe（与 FOXCLAW_TOOL_USE 同哲学，默认关、可逆）：
-  · FOXCLAW_LLM_PLAN=1 才开启初次规划；
-  · FOXCLAW_LLM_REPLAN=1 才开启反思重规划；
-  · provider 不支持 tools / 调用失败 / 模型未产出有效计划 → 返回 None，
-    上层自动回退（规划回退规则拆解；重规划回退「保留原结果」）。
+ · FOXCLAW_LLM_PLAN=1 才开启初次规划；
+ · FOXCLAW_LLM_REPLAN=1 才开启反思重规划；
+ · provider 不支持 tools / 调用失败 / 模型未产出有效计划 → 返回 None，
+ 上层自动回退（规划回退规则拆解；重规划回退「保留原结果」）。
 """
 from __future__ import annotations
 

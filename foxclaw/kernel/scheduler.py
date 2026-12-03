@@ -1,5 +1,5 @@
 """
-Scheduler —— 微内核的任务调度器(v2 ① Step1:准入 + 记账 + 生命周期事件)。
+Scheduler —— 微内核的任务调度器:准入 + 记账 + 生命周期事件)。
 
 审计:调度散在主管 _schedule / AHS / SteeringQueue,无全局并发配额/背压。
 本调度器把"任务准入"收敛到一处:并发配额(信号量)+ 记账 + task.lifecycle.* 事件。
@@ -9,9 +9,9 @@ Scheduler —— 微内核的任务调度器(v2 ① Step1:准入 + 记账 + 生�
 事件循环、无法跨循环共享;线程级 Semaphore 跨线程/跨循环通用,契合既有模型。
 
 Step1 范围(behavior-preserving):
-  · 默认 max_concurrency=None → **无上限**,run() 直通,行为与现在逐字一致;
-  · 设了上限 → 超额任务在 run() 里阻塞等待空位(背压);
-  · 每个任务 emit task.lifecycle.{scheduled,started,completed,failed} + 记账(供 /api/scheduler)。
+ · 默认 max_concurrency=None → **无上限**,run 直通,行为与现在逐字一致;
+ · 设了上限 → 超额任务在 run 里阻塞等待空位(背压);
+ · 每个任务 emit task.lifecycle.{scheduled,started,completed,failed} + 记账(供 /api/scheduler)。
 优先级 v0 只**记录**(FIFO 准入);严格优先级/抢占留 Step5。
 """
 from __future__ import annotations

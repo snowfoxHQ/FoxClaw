@@ -1,11 +1,11 @@
-"""SC-01 deny 迁移测试:evaluate Stage2 的 deny 规则同时按工具名(id)与规范意图(intent key)匹配。
+""" deny 迁移测试:evaluate Stage2 的 deny 规则同时按工具名(id)与规范意图(intent key)匹配。
 
 验证:
-  1. deny 依据规范意图而非工具名(deny=["external.send"] 拦 gmail_send,id 并不匹配该键)
-  2. intent key 通配(deny=["external.*"] 拦所有 external 能力)
-  3. 等价路径拦截(两个不同工具名映射同一 intent,deny 该 key 全拦)
-  4. 现有按 id 的 deny 规则仍生效(向后兼容,未映射能力不破坏)
-  5. 未映射能力不产生 intent,deny 按 intent key 不误伤;按 id 仍可拦
+ 1. deny 依据规范意图而非工具名(deny=["external.send"] 拦 gmail_send,id 并不匹配该键)
+ 2. intent key 通配(deny=["external.*"] 拦所有 external 能力)
+ 3. 等价路径拦截(两个不同工具名映射同一 intent,deny 该 key 全拦)
+ 4. 现有按 id 的 deny 规则仍生效(向后兼容,未映射能力不破坏)
+ 5. 未映射能力不产生 intent,deny 按 intent key 不误伤;按 id 仍可拦
 """
 import sys
 from pathlib import Path

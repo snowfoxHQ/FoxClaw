@@ -192,7 +192,7 @@ TESTS = [
      "URL 策略"),
     ("test_version_sync.py",
      "版本号五处同步"),
-    # --- P0-03 主线(2026-11-19,修复方案批次二)---
+    # --- 主线(2026-11-19,修复方案批次二)---
     ("test_call_status.py",
      "P0-03.1·调用状态四态契约(REAL/FALLBACK/STUB/DEGRADED/UNSUPPORTED)"),
     ("test_task_settlement.py",
@@ -265,7 +265,7 @@ def main():
     print("=" * 64)
     results = []
     try:
-        import pytest  # noqa: F401
+        import pytest  # noqa: 01
         have_pytest = True
     except Exception:
         have_pytest = False

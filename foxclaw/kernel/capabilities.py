@@ -1,5 +1,5 @@
 """
-CapabilityRegistry —— 能力注册中枢(P1-3:God Object → Composition Root)。
+CapabilityRegistry —— 能力注册中枢:God Object → Composition Root)。
 
 审计结论:Foxclaw.__init__ 是个 God Object,子系统之间还形成两处对象环
 (Supervisor⇄Orchestrator、agents⇄search_runtime⇄agent_port⇄agents)——组件直接
@@ -7,9 +7,9 @@ CapabilityRegistry —— 能力注册中枢(P1-3:God Object → Composition Roo
 
 方案:引入单一注册中枢。组件不再直接持有"同伴组件"的具体引用,而是持有本注册表、
 按名字**惰性解析**(依赖倒置:依赖注册表抽象,而非具体同伴)。于是:
-  · 直接的"A→B 且 B→A"互持消失(两处直接环被打断);
-  · 解析统一走一个 hub(Composition Root 模式),构造顺序不再产生初始化环;
-  · 支持 register_lazy:重/可选能力(HKC、SearchRuntime)首次被解析时才构造。
+ · 直接的"A→B 且 B→A"互持消失(两处直接环被打断);
+ · 解析统一走一个 hub(Composition Root 模式),构造顺序不再产生初始化环;
+ · 支持 register_lazy:重/可选能力(HKC、SearchRuntime)首次被解析时才构造。
 
 注:hub 与组件之间仍是可达环(注册表持有组件、组件持有注册表),这是 Service Locator
 的固有形态,由 GC 正常回收;本次要消除的是"具体同伴之间的直接互持",而非对象图可达性。

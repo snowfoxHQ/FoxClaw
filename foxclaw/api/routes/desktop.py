@@ -22,7 +22,7 @@ async def desktop_status():
 
 @app.get("/api/desktop/screen")
 async def desktop_screen():
-    """全屏截图（感知通道）。SC-03：经统一观察边界，未授权 fail-closed。"""
+    """全屏截图（感知通道）。：经统一观察边界，未授权 fail-closed。"""
     r = await _api.os_instance().screen_capture(
         source="screen", scope="full", sensitivity="sensitive")
     return _perceive_resp(r)
@@ -30,7 +30,7 @@ async def desktop_screen():
 
 @app.get("/api/desktop/windows")
 async def desktop_windows():
-    """窗口列举（感知通道）。SC-03：经统一观察边界，未授权 fail-closed。"""
+    """窗口列举（感知通道）。：经统一观察边界，未授权 fail-closed。"""
     r = await _api.os_instance().window_list(
         source="windows", scope="full", sensitivity="private")
     return _perceive_resp(r)
@@ -38,7 +38,7 @@ async def desktop_windows():
 
 @app.get("/api/desktop/uitree")
 async def desktop_uitree():
-    """UI Automation 元素树（感知通道）。SC-03：经统一观察边界，未授权 fail-closed。"""
+    """UI Automation 元素树（感知通道）。：经统一观察边界，未授权 fail-closed。"""
     r = await _api.os_instance().ui_tree(
         source="uia", scope="full", sensitivity="sensitive")
     return _perceive_resp(r)
@@ -46,7 +46,7 @@ async def desktop_uitree():
 
 @app.get("/api/desktop/ocr")
 async def desktop_ocr():
-    """屏幕 OCR（感知通道）。SC-03：经统一观察边界，未授权 fail-closed。"""
+    """屏幕 OCR（感知通道）。：经统一观察边界，未授权 fail-closed。"""
     r = await _api.os_instance().ocr(
         source="ocr", scope="full", sensitivity="sensitive")
     return _perceive_resp(r)
@@ -56,11 +56,11 @@ async def desktop_ocr():
 async def desktop_act(p: DesktopActPayload):
     """执行一个桌面操作（键鼠/窗口/剪贴板/shell/文件）。
 
-    action 形如 `mouse:click` / `shell:run` / `file:write`。SC-08：先经操作意图授权边界
-    （os.desktop_act → check_action），deny/confirm fail-closed；write/副作用动作需前端带
-    confirmed=true **和**首次调用返回的 confirm_nonce 才放行(nonce 一次性、绑参数、5 分钟过期)。
-    shell:run / file:delete 默认 deny(FOXCLAW_DESKTOP_ACT_DENY 可覆盖)。
-    """
+ action 形如 `mouse:click` / `shell:run` / `file:write`。：先经操作意图授权边界
+ （os.desktop_act → check_action），deny/confirm fail-closed；write/副作用动作需前端带
+ confirmed=true **和**首次调用返回的 confirm_nonce 才放行(nonce 一次性、绑参数、5 分钟过期)。
+ shell:run / file:delete 默认 deny(FOXCLAW_DESKTOP_ACT_DENY 可覆盖)。
+ """
     return await _api.os_instance().desktop_act(p.action, p.args, confirmed=p.confirmed,
                                                 confirm_nonce=p.confirm_nonce)
 

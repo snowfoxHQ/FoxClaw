@@ -1,9 +1,9 @@
-"""SC-07·SentinelClient fail-closed 测试。
+"""·SentinelClient fail-closed 测试。
 
 核验:守门人不可达时不存在绕过代理的执行路径——
-  evaluate   → deny(reason_code=SENTINEL_UNAVAILABLE)
-  mcp_call   → blocked(绝不落到主进程直连外部)
-  execute_web → blocked(绝不退化为本地直发)
+ evaluate → deny(reason_code=SENTINEL_UNAVAILABLE)
+ mcp_call → blocked(绝不落到主进程直连外部)
+ execute_web → blocked(绝不退化为本地直发)
 """
 from __future__ import annotations
 

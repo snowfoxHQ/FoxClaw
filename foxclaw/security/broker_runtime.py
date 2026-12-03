@@ -1,10 +1,10 @@
-"""Broker 运行时:治理宿主侧单例(foxclaw 主进程,基准 G2)。
+"""Broker 运行时:治理宿主侧单例(foxclaw 主进程,基准)。
 
 启用开关:`FOXCLAW_CREDENTIAL_BROKER=1`(默认关 —— 新增面零行为变化,与
 守门人开关同款渐进式接线)。关闭时 `get_broker_client()` 抛
 BrokerUnavailable,生产路径全部退回现状。
 
-任务生命周期(G2-2 / ):`install_task_hook()` 把
+任务生命周期 /):`install_task_hook()` 把
 TaskContext 终态(COMPLETED/PARTIAL/FAILED/INTERRUPTED/BLOCKED)接到
 `notify_task_ended` → Broker `revoke_task`,任务结算即撤销其全部 Grant。
 """
@@ -101,12 +101,12 @@ def notify_task_ended(task_id: str) -> None:
 
 
 def chat_proxy_for(name: str) -> dict:
-    """custom 模型的受控聊天端点(G2-3, 模式 A)。
+    """custom 模型的受控聊天端点(模式 A)。
 
-    返回 {"base_url": 回环代理 URL, "api_key": 会话令牌} —— 主进程 SDK 用它
-    替代 (真key, 真base_url),key 不再进入主进程。未启用/不可达 → 异常,由
-    调用方 fail-closed(:不回退到进程内明文 key)。
-    """
+ 返回 {"base_url": 回环代理 URL, "api_key": 会话令牌} —— 主进程 SDK 用它
+ 替代 (真key, 真base_url),key 不再进入主进程。未启用/不可达 → 异常,由
+ 调用方 fail-closed:不回退到进程内明文 key)。
+ """
     client = get_broker_client()
     info = client.chat_proxy_info()
     port = int(info.get("port") or 0)

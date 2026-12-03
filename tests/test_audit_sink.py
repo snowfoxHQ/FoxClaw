@@ -1,8 +1,8 @@
-"""审计落盘 sink(audit_sink)测试 —— P0-3 配套
+"""审计落盘 sink(audit_sink)测试 —— 配套
 
 覆盖:
-  1. 单元层:EventSpine + sink 直连 —— JSONL 格式、字段齐全、追加语义、开关、坏行容错
-  2. 端到端层:真实 Foxclaw 装配 → 共享写入 → 文件里出现完整记录(接线正确性)
+ 1. 单元层:EventSpine + sink 直连 —— JSONL 格式、字段齐全、追加语义、开关、坏行容错
+ 2. 端到端层:真实 Foxclaw 装配 → 共享写入 → 文件里出现完整记录(接线正确性)
 """
 import os
 import shutil

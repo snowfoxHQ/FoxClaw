@@ -1,5 +1,5 @@
 """
-统一规划原语（P1-2:三个 Planner 合并为一个引擎）。
+统一规划原语（:三个 Planner 合并为一个引擎）。
 
 审计结论:主管路由(→子Agent)、AHS(→skill)、search QueryPlanner(→数据源)三处
 各自重复实现了同一套机制——否定词检测、标点拆分、marker 常量、触发词打分。

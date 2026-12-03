@@ -1,11 +1,11 @@
 """
-统一任务生命周期(P1:5 个 run_task 收敛为 1)守卫测试 —— 全离线。
+统一任务生命周期:5 个 run_task 收敛为 1)守卫测试 —— 全离线。
 
 覆盖:
-  1. 结构收敛:4 个领域 Agent 复用 base 的模板 run_task(不各自重写),各自实现 _execute;
-     SupervisorAgent 作为路由器合法地保留自己的 run_task。
-  2. 统一异常兜底:_execute 抛 HarnessBlockedError → 模板统一返回结构化错误(一处定义,全 Agent 生效)。
-  3. 领域钩子生效:各 Agent 的 entities/recall 前缀/召回条数按覆盖生效(行为逐字保留)。
+ 1. 结构收敛:4 个领域 Agent 复用 base 的模板 run_task(不各自重写),各自实现 _execute;
+ SupervisorAgent 作为路由器合法地保留自己的 run_task。
+ 2. 统一异常兜底:_execute 抛 HarnessBlockedError → 模板统一返回结构化错误(一处定义,全 Agent 生效)。
+ 3. 领域钩子生效:各 Agent 的 entities/recall 前缀/召回条数按覆盖生效(行为逐字保留)。
 """
 import os, sys, asyncio, tempfile, shutil, types
 from pathlib import Path
@@ -64,9 +64,9 @@ def test_unified_block_handling():
 
 def test_finance_verify_before_recommend():
     """记忆验证优先:财务事实以**当前账本(live analyze)**为准,召回记忆仅作历史上下文。
-    锁定 finance._execute 的 verify-before-recommend 设计——即便召回了**过时**记忆,权威事实源
-    仍是当前交易(`fin.analyze()`),记忆被显式降级为"历史财务记录"。防未来重构把过时记忆当事实源
-    (呼应范式"记忆是快照,非事实")。评估结论见方案 P5:该设计已存在,本测试是把它锁死的回归护栏。"""
+ 锁定 finance._execute 的 verify-before-recommend 设计——即便召回了**过时**记忆,权威事实源
+ 仍是当前交易(`fin.analyze()`),记忆被显式降级为"历史财务记录"。防未来重构把过时记忆当事实源
+ (呼应范式"记忆是快照,非事实")。评估结论见方案 :该设计已存在,本测试是把它锁死的回归护栏。"""
     print("\n【4】P5 记忆验证优先:财务事实以当前账本为准、记忆仅历史上下文")
     d = tempfile.mkdtemp(prefix="p5_")
     os_ = None
@@ -153,10 +153,10 @@ def test_run_task_stream():
 
 def test_interrupted_task_not_sunk():
     """被 stop_event 中断的任务 = 未完成,绝不沉淀为已完成真值(blocked=True)。
-    深审发现:_emit_execution 的 blocked 原只看 skill_status,中断任务(skill_status=None)会
-    blocked=False → 部分/空结果被 TruthPipeline 当完成写进 HMR 共享记忆(违反 P5/Principle07)。
-    修复后 blocked 联动 ctx.interrupted。这条路径由 B3 的 /api/task/stream(断连 set stop_event)
-    首次在生产可达,故 happy-path 测不到、深审才暴露。"""
+ 深审发现:_emit_execution 的 blocked 原只看 skill_status,中断任务(skill_status=None)会
+ blocked=False → 部分/空结果被 TruthPipeline 当完成写进 HMR 共享记忆(违反 /Principle07)。
+ 修复后 blocked 联动 ctx.interrupted。这条路径由 B3 的 /api/task/stream(断连 set stop_event)
+ 首次在生产可达,故 happy-path 测不到、深审才暴露。"""
     print("\n【6】B3 深审 G2:中断任务不沉淀真值(blocked=True)")
     d = tempfile.mkdtemp(prefix="g2_")
     os_ = None

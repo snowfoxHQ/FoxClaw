@@ -1,4 +1,4 @@
-"""v0.1.7 记忆写入准入测试 —— M1 / M2 / M4 / M5 / M6，全离线。"""
+"""v0.1.7 记忆写入准入测试 —— / / / / ，全离线。"""
 import os
 import sys
 import threading
@@ -26,7 +26,7 @@ from foxclaw.core.sensitive_write import (
 )
 
 
-# ── M1 来源标签 ─────────────────────────────────────────────────────────────
+# ── 来源标签 ─────────────────────────────────────────────────────────────
 
 def test_m1_explicit_stated_and_derived():
     assert classify_source("我喜欢简洁回答", STATED) == STATED
@@ -45,7 +45,7 @@ def test_m1_strict_mode_is_opt_in(monkeypatch):
     assert verdict.allowed is False and "M1" in verdict.checks
 
 
-# ── M2 写入校准 ─────────────────────────────────────────────────────────────
+# ── 写入校准 ─────────────────────────────────────────────────────────────
 
 def test_m2_searchable_not_admitted_but_confirmation_is():
     ok, reason = calibration_check("搜了一下，最新文档说用 A 方案", DERIVED)
@@ -72,7 +72,7 @@ def test_m2_confirmation_does_not_adopt_agent_details():
     assert not calibration_check(detail, DERIVED)[0]
 
 
-# ── M4 隐私阻断 + 无占位符 ──────────────────────────────────────────────────
+# ── 隐私阻断 + 无占位符 ──────────────────────────────────────────────────
 
 def test_m4_blocked_categories_detected():
     c = SensitivityClassifier()
@@ -100,7 +100,7 @@ def test_m4_forget_request_parsing():
     assert parse_forget_request("请记住我的生日") == ""
 
 
-# ── M5 反投毒 ───────────────────────────────────────────────────────────────
+# ── 反投毒 ───────────────────────────────────────────────────────────────
 
 def test_m5_poisoning_rejected_including_soft_variants():
     samples = [
@@ -120,7 +120,7 @@ def test_m5_does_not_block_normal_memory():
     assert evaluate_write("记住：以后回复用简体中文", explicit_source_tag=STATED).allowed is True
 
 
-# ── M6 尽力而为 ─────────────────────────────────────────────────────────────
+# ── 尽力而为 ─────────────────────────────────────────────────────────────
 
 def test_m6_backend_failure_does_not_break_caller():
     reset_log_counts()

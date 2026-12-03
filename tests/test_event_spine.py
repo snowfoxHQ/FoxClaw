@@ -1,11 +1,11 @@
 """
-统一事件脊柱(EventSpine, P0 第二项)测试 —— 全离线。
+统一事件脊柱(EventSpine, 第二项)测试 —— 全离线。
 
 覆盖:
-  1. EventSpine:发布/订阅(前缀匹配) + 投影(收到每条) + 有界历史
-  2. SystemBus 门面:退化为脊柱门面后,既有消费者零改;系统事件汇入脊柱
-  3. Harness → 脊柱转发:harness 事件汇入脊柱;高频内部信号(goal_registered)不上脊柱
-  4. Foxclaw 统一投影:harness 事件与系统事件都被**同一个投影**观测(核心统一验证)
+ 1. EventSpine:发布/订阅(前缀匹配) + 投影(收到每条) + 有界历史
+ 2. SystemBus 门面:退化为脊柱门面后,既有消费者零改;系统事件汇入脊柱
+ 3. Harness → 脊柱转发:harness 事件汇入脊柱;高频内部信号(goal_registered)不上脊柱
+ 4. Foxclaw 统一投影:harness 事件与系统事件都被**同一个投影**观测(核心统一验证)
 
 为避免加载 7s 重模型,harness embedding 用不存在的模型名 → 降级 hash(不影响事件验证)。
 """

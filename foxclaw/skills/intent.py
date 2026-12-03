@@ -1,12 +1,12 @@
-"""FoxClaw — 意图规范化层 (Intent Canonicalization · SC-01 / G1)。
+"""FoxClaw — 意图规范化层 (Intent Canonicalization · /)。
 
 把工具 / 技能的不同调用表达,映射到统一的规范意图 `OperationIntent`,
 为后续权限判定(deny 按意图匹配)与等价路径拦截提供基础。
 
 铁律:
-  1. 只负责「识别 + 规范化」,不负责权限判断,也不负责执行。
-  2. effect 必须显式映射,且不得低于现有能力声明的副作用等级(不降级)。
-  3. 无法识别 / 无法提取必要信息时返回 None,不猜测、不自动放行。
+ 1. 只负责「识别 + 规范化」,不负责权限判断,也不负责执行。
+ 2. effect 必须显式映射,且不得低于现有能力声明的副作用等级(不降级)。
+ 3. 无法识别 / 无法提取必要信息时返回 None,不猜测、不自动放行。
 
 本模块不 import permission(无循环依赖);permission.evaluate 按需调用 canonicalize 做 deny 归一化。
 """
@@ -42,7 +42,7 @@ class _IntentSpec:
 #   recall_memory   side_effect="read"  → read   (工具 TOOL_CAPABILITIES)
 #   gmail_send      side_effect="send"  → send
 #   calendar_create side_effect="write" → write
-#   browser:*       Web 动作(SC-08)——navigate/click/type 有副作用,scroll/extract/wait 只读
+# browser:* Web 动作——navigate/click/type 有副作用,scroll/extract/wait 只读
 _DEFAULT_INTENTS: dict[str, _IntentSpec] = {
     "calculator": _IntentSpec("compute", "eval", "read"),
     "recall_memory": _IntentSpec("memory", "recall", "read"),
@@ -106,7 +106,7 @@ class ObservationIntent:
     """观察意图(frozen)。感知通道与操作通道正交:观察暴露隐私,授权看 scope。"""
     source: str        # "screen" | "browser" | "clipboard" | "uia" | "windows" | "ocr"
     scope: str         # "full" | "window:<id>" | "app:<name>" | "resource:<uri>"
-    sensitivity: str = "public"   # SC-02 语义标签;污点由 taint_level(source) 决定,与此无关
+    sensitivity: str = "public"   # 语义标签;污点由 taint_level(source) 决定,与此无关
 
     def to_key(self) -> str:
         """观察规则匹配键:source:scope(范围限制靠此生效)。"""

@@ -1,11 +1,11 @@
-"""A1 动作三分类测试 —— tier 标注命中规则所属的档,不随裁决结果漂移。全离线。
+""" 动作三分类测试 —— tier 标注命中规则所属的档,不随裁决结果漂移。全离线。
 
 覆盖:
-  1. deny → prohibited;readonly 模式 deny → prohibited
-  2. destructive / 副作用 / ask 规则 → explicit;确认后放行 tier 仍是 explicit
-  3. 只读 / allow 规则 → regular
-  4. 参数缺失(ask 但非档位判定)→ tier 为空
-  5. PolicyGate 门面透传 tier;fail-closed 路径 tier 为空
+ 1. deny → prohibited;readonly 模式 deny → prohibited
+ 2. destructive / 副作用 / ask 规则 → explicit;确认后放行 tier 仍是 explicit
+ 3. 只读 / allow 规则 → regular
+ 4. 参数缺失(ask 但非档位判定)→ tier 为空
+ 5. PolicyGate 门面透传 tier;fail-closed 路径 tier 为空
 """
 import os, sys
 from pathlib import Path

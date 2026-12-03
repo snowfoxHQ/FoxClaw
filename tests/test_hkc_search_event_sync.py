@@ -2,28 +2,28 @@
 HKC 事件 → 索引 C/U/D 同步测试(阶段 B 提交)。
 
 覆盖范围:
-  E1  CREATED → vector.append_ku,vector_size + 1
-  E2  CREATED × N → vector_size + N,顺序保持
-  E3  UPDATED 内容变(text_hash 变)→ vector.update_ku 重编,size 不变
-  E4  UPDATED 内容同(text_hash 同)→ vector.update_ku 跳过 encode,size 不变
-  E5  UPDATED 把 Claim 改成 superseded → vector.remove
-  E6  DELETED → vector.remove
-  E7  sqlite_store.delete 返 True/False(已删/不存在)
-  E8  KEE _process_new_claim 状态变化后 publish UPDATED(vector 同步 remove)
-  E9  KEE _try_auto_resolve 后 publish UPDATED(loser 从 vector 移除)
-  E10 KEE _merge_evidence 后 publish UPDATED(text_hash 同,跳过 encode 但事件仍发)
-  E11 KEE manual_resolve 后 publish UPDATED
-  E12 routes.delete_source 级联删 publish DELETED(每个被删 KU 都从 vector 移除)
-  E13 重复 KU 被 KEE 软删后 CREATED 处理器不再加入索引(回归用户特别要求)
-  E14 _sync_ku 五分支(4)active + 不在 vector → append
-  E15 _sync_ku 五分支(3)status=superseded + 在 vector → remove
-  E16 批量 DELETED 事件(paylod.ku_ids 列表)→ 全部 remove
+ E1 CREATED → vector.append_ku,vector_size + 1
+ E2 CREATED × N → vector_size + N,顺序保持
+ E3 UPDATED 内容变(text_hash 变)→ vector.update_ku 重编,size 不变
+ E4 UPDATED 内容同(text_hash 同)→ vector.update_ku 跳过 encode,size 不变
+ E5 UPDATED 把 Claim 改成 superseded → vector.remove
+ E6 DELETED → vector.remove
+ E7 sqlite_store.delete 返 True/False(已删/不存在)
+ E8 KEE _process_new_claim 状态变化后 publish UPDATED(vector 同步 remove)
+ E9 KEE _try_auto_resolve 后 publish UPDATED(loser 从 vector 移除)
+ E10 KEE _merge_evidence 后 publish UPDATED(text_hash 同,跳过 encode 但事件仍发)
+ E11 KEE manual_resolve 后 publish UPDATED
+ E12 routes.delete_source 级联删 publish DELETED(每个被删 KU 都从 vector 移除)
+ E13 重复 KU 被 KEE 软删后 CREATED 处理器不再加入索引(回归用户特别要求)
+ E14 _sync_ku 五分支(4)active + 不在 vector → append
+ E15 _sync_ku 五分支(3)status=superseded + 在 vector → remove
+ E16 批量 DELETED 事件(paylod.ku_ids 列表)→ 全部 remove
 
-设计原则(同 P0/P1):
-  - 不 mock:真 SQLite + 真 faiss + StubBackend + 真 HKCContainer + 真 KEE。
-  - vendor 隔离硬阻断:模块级解析后立即自检 __file__,不是 vendor 就 RuntimeError。
-  - 不依赖网络 / 真实模型;全程 tmp_path。
-  - 每个测试独立 tmp_path;HKCContainer init/reset 严格 try/finally。
+设计原则(同 /):
+ - 不 mock:真 SQLite + 真 faiss + StubBackend + 真 HKCContainer + 真 KEE。
+ - vendor 隔离硬阻断:模块级解析后立即自检 __file__,不是 vendor 就 RuntimeError。
+ - 不依赖网络 / 真实模型;全程 tmp_path。
+ - 每个测试独立 tmp_path;HKCContainer init/reset 严格 try/finally。
 """
 from __future__ import annotations
 

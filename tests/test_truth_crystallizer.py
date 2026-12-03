@@ -1,11 +1,11 @@
 """
-真值走 HKC/KEE(v2 ④ Step1)测试 —— 全离线,假 HKC(不调 LLM)。
+真值走 HKC/KEE测试 —— 全离线,假 HKC(不调 LLM)。
 
 覆盖:
-  1. 默认关:on_truth 不结晶(行为不变)
-  2. 启用:后台把真值 fact 经 hkc.client.ingest_text(KDE→KEE)结晶
-  3. 被拦截任务跳过 / HKC 不可用跳过(不崩)
-  4. 真实接线:Foxclaw 把结晶器订阅到 truth.appended;发该事件即触发(启用+假HKC)
+ 1. 默认关:on_truth 不结晶(行为不变)
+ 2. 启用:后台把真值 fact 经 hkc.client.ingest_text(KDE→KEE)结晶
+ 3. 被拦截任务跳过 / HKC 不可用跳过(不崩)
+ 4. 真实接线:Foxclaw 把结晶器订阅到 truth.appended;发该事件即触发(启用+假HKC)
 """
 import os, sys, asyncio, tempfile, shutil, types
 from pathlib import Path

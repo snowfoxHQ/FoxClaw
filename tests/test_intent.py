@@ -1,12 +1,12 @@
-"""G1 意图规范化测试。全离线(无真实 Shell/文件操作,不接权限管线)。
+""" 意图规范化测试。全离线(无真实 Shell/文件操作,不接权限管线)。
 
 覆盖:
-  1. 四项现有能力映射(domain/action/effect 与现有 side_effect 一致)
-  2. 副作用保持(无 send/write → read 降级)
-  3. 目标信息保留(gmail_send → args["to"])
-  4. 未知能力 → None(不猜、不放行)
-  5. 缺少必要目标字段 → None
-  6. 合成删除等价:shell / file_delete / 文件管理器 → 同一 file.delete
+ 1. 四项现有能力映射(domain/action/effect 与现有 side_effect 一致)
+ 2. 副作用保持(无 send/write → read 降级)
+ 3. 目标信息保留(gmail_send → args["to"])
+ 4. 未知能力 → None(不猜、不放行)
+ 5. 缺少必要目标字段 → None
+ 6. 合成删除等价:shell / file_delete / 文件管理器 → 同一 file.delete
 """
 import sys
 from pathlib import Path

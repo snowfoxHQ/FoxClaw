@@ -1,30 +1,30 @@
 """
-治理决策统一审计(P1-2 基础 / P3-4 decision_id)。
+治理决策统一审计(基础 / decision_id)。
 
 系统的裁决点分散在四层,各说各话:
-  · Harness(推理漂移:语义/工具/范围)—— emit harness_pass/warn/block
-  · Permission(动作权限:deny>ask>allow 四阶段)—— 经 PolicyGate emit policy.decision.*
-  · Orchestrator(跨 Agent 委派裁决)
-  · SkillAdapter(执行终态:成功/失败/断路器/封杀)
+ · Harness(推理漂移:语义/工具/范围)—— emit harness_pass/warn/block
+ · Permission(动作权限:deny>ask>allow 四阶段)—— 经 PolicyGate emit policy.decision.*
+ · Orchestrator(跨 Agent 委派裁决)
+ · SkillAdapter(执行终态:成功/失败/断路器/封杀)
 
 本模块提供一条**统一治理审计流**,不改变任何裁决行为,只做记录:
 
-  事件通道:脊柱广播 `governance.decision`(不在 WS 静音列表 → 前端可见)
-  落盘通道:{data_dir}/audit/governance.jsonl(环形缓冲之外的持久样本)
+ 事件通道:脊柱广播 `governance.decision`(不在 WS 静音列表 → 前端可见)
+ 落盘通道:{data_dir}/audit/governance.jsonl(环形缓冲之外的持久样本)
 
 每条记录带 **decision_id**(本次裁决的唯一 ID)与 **correlation_id**(跨层关联键):
-  · permission 裁决生成 decision_id → 同一 SkillAdapter.invoke 的执行审计用它做
-    correlation_id ⇒ 「谁批准的这个动作、执行结果如何」可join
-  · Orchestrator 用 req.id 做 correlation_id ⇒ 多轮协商的历次裁决串成一条链
+ · permission 裁决生成 decision_id → 同一 SkillAdapter.invoke 的执行审计用它做
+ correlation_id ⇒ 「谁批准的这个动作、执行结果如何」可join
+ · Orchestrator 用 req.id 做 correlation_id ⇒ 多轮协商的历次裁决串成一条链
 
 verdict 词汇(两类,查询时注意区分):
-  · 裁决类:allow / warn / deny / confirm(与 PolicyGate 归一词汇一致)
-  · 执行类:success / failed(SkillAdapter 的执行终态)
+ · 裁决类:allow / warn / deny / confirm(与 PolicyGate 归一词汇一致)
+ · 执行类:success / failed(SkillAdapter 的执行终态)
 
 记录策略(防止高频正常路径淹没审计流):
-  · harness / permission 层只记**非 allow**(warn/deny/confirm)——PASS 是每步推理的常态
-  · orchestration 层全量(跨 Agent 委派本来就低频)
-  · skill 层全量(执行审计是 P2-0 的核心价值;一次任务仅个位数调用)
+ · harness / permission 层只记**非 allow**(warn/deny/confirm)——PASS 是每步推理的常态
+ · orchestration 层全量(跨 Agent 委派本来就低频)
+ · skill 层全量(执行审计是 的核心价值;一次任务仅个位数调用)
 
 与 shared_write 审计(audit_sink.py)的关系:那是「记忆写入准入」专项,这是「治理裁决」
 总流;两者并存、各自落盘,互不替代。

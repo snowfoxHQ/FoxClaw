@@ -628,22 +628,22 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
     async def run_task(self, task: str, context: dict | None = None, stop_event=None,
                        constraints=None) -> dict:
         """统一任务生命周期:开会话 → [认知管线:recall → act] → 组装返回。
-        Harness BLOCK 统一在此兜底为结构化错误。返回
-        {"result",...,"session_id","agent","thought_summary", **extra}。
-        v2 ②:执行体由 CognitivePipeline 驱动(Step1 抽壳,行为与 P1-1 模板逐字一致)。
+ Harness BLOCK 统一在此兜底为结构化错误。返回
+ {"result",...,"session_id","agent","thought_summary", **extra}。
+ v2 ②:执行体由 CognitivePipeline 驱动(Step1 抽壳,行为与 模板逐字一致)。
 
-        stop_event(P3,opt-in,与 stream_reply 同一约定):threading/asyncio.Event,置位则让
-        认知管线在下一 stage 边界 / reflect 重试前优雅停止;默认 None → 永不停,行为逐字不变。
-        中断时返回体带 `"interrupted": True`,result 为已完成 stage 的部分产物。
+ stop_event(opt-in,与 stream_reply 同一约定):threading/asyncio.Event,置位则让
+ 认知管线在下一 stage 边界 / reflect 重试前优雅停止;默认 None → 永不停,行为逐字不变。
+ 中断时返回体带 `"interrupted": True`,result 为已完成 stage 的部分产物。
 
-        断点续跑(P1,opt-in):`context={"_resume_task_id": <上次 task_id>}` → 装载上次已完成
-        的工具步骤,命中即复用结果不再重复执行;返回体带 `resumed_from` / `resumed_steps`
-        说明续了哪一次、复用了多少步。
+ 断点续跑(opt-in):`context={"_resume_task_id": <上次 task_id>}` → 装载上次已完成
+ 的工具步骤,命中即复用结果不再重复执行;返回体带 `resumed_from` / `resumed_steps`
+ 说明续了哪一次、复用了多少步。
 
-        constraints(G2·TaskContext,opt-in):用户明确提出的任务约束,随任务开始写入
-        TaskContext 并落盘,创建后不可被模型放宽;恢复路径以已落盘快照为权威。
-        HTTP 路径可经 `context={"_constraints": [...]}` 传入(免改本签名)。
-        返回体带 `task_context`(任务状态快照)。"""
+ constraints(TaskContext,opt-in):用户明确提出的任务约束,随任务开始写入
+ TaskContext 并落盘,创建后不可被模型放宽;恢复路径以已落盘快照为权威。
+ HTTP 路径可经 `context={"_constraints": [...]}` 传入(免改本签名)。
+ 返回体带 `task_context`(任务状态快照)。"""
         return await self._run_task_core(task, context, stop_event=stop_event, on_stage=None,
                                          constraints=constraints)
 
@@ -699,7 +699,7 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
         _tc_tok = _active_tc.set(_tc)
         ctx = PipelineContext(agent=self, task=task, context=context,
                               session_id=session_id, stop_event=stop_event)
-        # P0-03.3:本任务的调用状态收集器——contextvar 绑定,asyncio.to_thread 复制传播;
+        # :本任务的调用状态收集器——contextvar 绑定,asyncio.to_thread 复制传播;
         # 归属是任务而非 Agent 实例,同一实例并发跑多任务时互不串扰。
         from ..core.call_status import (bind_collector, current_collector, reset_collector,
                                         settle_task_status)
@@ -900,12 +900,12 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
 
     def _emit_execution(self, task, result, blocked: bool, context: dict):
         """把本 Agent 的任务执行发到事件脊柱 → TruthPipeline(共享真值记录)
-        + CognitiveState/WS 可观测。修复"共享真值记录只在主管分发路径产生"的不一致:
-        现在直连领域 Agent 的任务也统一走这条真值链。
+ + CognitiveState/WS 可观测。修复"共享真值记录只在主管分发路径产生"的不一致:
+ 现在直连领域 Agent 的任务也统一走这条真值链。
 
-        被主管分发/路由调用时(context['_no_emit']=True)跳过——由主管任务级别的统一
-        `_emit_execution` 承载(P1-1 后主管也走本模板),避免同一子任务双发。
-        经能力中枢解析事件脊柱;无中枢(standalone/治理场景)则静默跳过。"""
+ 被主管分发/路由调用时(context['_no_emit']=True)跳过——由主管任务级别的统一
+ `_emit_execution` 承载(后主管也走本模板),避免同一子任务双发。
+ 经能力中枢解析事件脊柱;无中枢(standalone/治理场景)则静默跳过。"""
         if context.get("_no_emit"):
             return
         caps = getattr(self, "_caps", None)

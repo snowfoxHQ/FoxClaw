@@ -1,12 +1,12 @@
-"""SC-02 观察通道测试:ObservationIntent + ObservationRules + evaluate_observation +
+""" 观察通道测试:ObservationIntent + ObservationRules + evaluate_observation +
 PolicyGate.check_observation 分流。
 
 验证(7 约束 / 5 验收的合成形态):
-  - scope 限制:指定窗口授权不扩展到其他窗口
-  - fail-closed:未声明感知源 / 未授权观察一律拒绝
-  - deny 优先
-  - 跨通道独立:操作 read 不自动放行屏幕;观察授权不当操作授权用
-  - check_observation:评估器缺失 fail-closed;allow/deny 归一化为 Verdict + decision_id
+ - scope 限制:指定窗口授权不扩展到其他窗口
+ - fail-closed:未声明感知源 / 未授权观察一律拒绝
+ - deny 优先
+ - 跨通道独立:操作 read 不自动放行屏幕;观察授权不当操作授权用
+ - check_observation:评估器缺失 fail-closed;allow/deny 归一化为 Verdict + decision_id
 """
 import sys
 from pathlib import Path
@@ -46,7 +46,7 @@ def test_deny_overrides_allow():
 
 
 def test_decision_carries_no_taint():
-    # 污点不在此层判定:sensitivity 是 SC-02 语义标签,SC-03 污点由 taint_level(source) 决定。
+    # 污点不在此层判定:sensitivity 是 语义标签, 污点由 taint_level(source) 决定。
     d = evaluate_observation(ObservationIntent("browser", "page", sensitivity="sensitive"),
                              ObservationRules(allow=["browser:*"]))
     assert d.decision == "allow"

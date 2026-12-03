@@ -157,7 +157,7 @@ class CredentialBrokerClient:
     def revoke_task(self, task_id: str) -> dict:
         return self._request("revoke_task", {"task_id": task_id})
 
-    # ── 聊天凭证代理(G2-3 剩余: 模式 A) ──────────────────────
+    # ── 聊天凭证代理(剩余: 模式 A) ──────────────────────
 
     @property
     def session_token(self) -> str:

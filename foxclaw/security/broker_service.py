@@ -1,15 +1,15 @@
 """Broker 独立进程：stdio JSON-lines,与 kernel.sentinel 同范式。
 
-认证改进(G0 发现 sentinel 的 IPC 无对端认证):父进程生成会话令牌经环境变量
+认证改进(发现 sentinel 的 IPC 无对端认证):父进程生成会话令牌经环境变量
 FOXCLAW_BROKER_SESSION_TOKEN 传入,后续每个请求必须携带同一令牌
 (hmac.compare_digest 比对),否则一律拒绝 —— 未授权进程或误连管道拿不到任何服务。
 
 启动:python -m foxclaw.security.broker_service
 环境变量:
-  FOXCLAW_BROKER_SESSION_TOKEN  必填,会话令牌(缺省 → 启动失败,fail-closed)
-  FOXCLAW_BROKER_PROOF_KEY      必填,hex 编码的 HMAC 证明密钥(与治理宿主共享)
-  FOXCLAW_CRED_VAULT            keyring(默认)| memory(仅测试/显式声明)
-  FOXCLAW_CRED_AUDIT            审计 JSONL 路径(默认 <FOXCLAW_DATA_DIR>/credential_audit.jsonl)
+ FOXCLAW_BROKER_SESSION_TOKEN 必填,会话令牌(缺省 → 启动失败,fail-closed)
+ FOXCLAW_BROKER_PROOF_KEY 必填,hex 编码的 HMAC 证明密钥(与治理宿主共享)
+ FOXCLAW_CRED_VAULT keyring(默认)| memory(仅测试/显式声明)
+ FOXCLAW_CRED_AUDIT 审计 JSONL 路径(默认 <FOXCLAW_DATA_DIR>/credential_audit.jsonl)
 
 父进程退出(stdin 关闭)时自然结束。
 """

@@ -17,8 +17,8 @@ class PreferenceMixin:
 
     def _maybe_store_preference(self, task):
         """检测明确的用户偏好/纠正表达 → 存为 preference 类型(shared,跨会话跨 Agent 持久)。
-        保守:只在含明确偏好信号词时存,宁漏不误。偏好是"用户主动声明的持久意愿",不受 P5
-        「记忆是快照非事实」约束(那管的是会过时的金额/状态)。任何异常不影响主流程。"""
+ 保守:只在含明确偏好信号词时存,宁漏不误。偏好是"用户主动声明的持久意愿",不受 
+ 「记忆是快照非事实」约束(那管的是会过时的金额/状态)。任何异常不影响主流程。"""
         if os.environ.get("FOXCLAW_PREF_CAPTURE", "") == "0":
             return
         t = (task or "").strip()
@@ -51,7 +51,7 @@ class PreferenceMixin:
 
     def _pref_augment(self, messages):
         """对话流式路径的偏好注入:把偏好合并进**最后一条 user 消息**(避免
-        连续两条 user 违反模型无关铁律,见 A3)。无偏好 → 原样返回。"""
+ 连续两条 user 违反模型无关铁律,见)。无偏好 → 原样返回。"""
         ctx = self._prefs_context()
         if not ctx:
             return messages
@@ -64,14 +64,14 @@ class PreferenceMixin:
         return [{"role": "user", "content": ctx}] + merged
 
     def list_preferences(self, limit=50):
-        """列出所有已记住的用户偏好(preference tag,含 shared)——供查看/清理误存(F3)。"""
+        """列出所有已记住的用户偏好(preference tag,含 shared)——供查看/清理误存。"""
         try:
             return self.hmr.recall_by_tag(agent_id=None, tag="preference", limit=limit)
         except Exception:
             return []
 
     def delete_preference(self, pref_id):
-        """删一条误存的用户偏好(by memory id)——防误报偏好持久污染(F3)。返回是否删到。"""
+        """删一条误存的用户偏好(by memory id)——防误报偏好持久污染。返回是否删到。"""
         try:
             return self.hmr.delete_memory(pref_id)
         except Exception:

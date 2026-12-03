@@ -1,12 +1,12 @@
 """
-M2 · 并行子 Agent 回归测试
+ · 并行子 Agent 回归测试
 
 验证:
-  1. 并行 fork-join:无依赖子任务并发派给不同 Agent,墙钟显著短于顺序;结果按序汇聚不丢;
-  2. 依赖尊重:含顺序连接词的任务仍走顺序 multi;
-  3. 故障隔离:某分支超时被租约界定为 failed,不抛异常、不拖垮整批;
-  4. 并发安全:真线程并发写共享库(ThoughtChain/ProcessManager/SystemBus/HMR)零异常、
-     零丢失、无 database is locked —— 这是"先加锁再放并发"的直接证据。
+ 1. 并行 fork-join:无依赖子任务并发派给不同 Agent,墙钟显著短于顺序;结果按序汇聚不丢;
+ 2. 依赖尊重:含顺序连接词的任务仍走顺序 multi;
+ 3. 故障隔离:某分支超时被租约界定为 failed,不抛异常、不拖垮整批;
+ 4. 并发安全:真线程并发写共享库(ThoughtChain/ProcessManager/SystemBus/HMR)零异常、
+ 零丢失、无 database is locked —— 这是"先加锁再放并发"的直接证据。
 """
 import asyncio
 import sys

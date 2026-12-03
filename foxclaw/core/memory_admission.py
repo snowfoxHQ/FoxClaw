@@ -1,16 +1,16 @@
-"""记忆写入准入 —— M1 / M2 / M5 / M6 的唯一判定真源（v0.1.7）。
+"""记忆写入准入 —— / / / 的唯一判定真源（v0.1.7）。
 
 设计约束
 ────────
 1. 判定必须确定性：只用规则与显式信号，不调 LLM。同一句话今天拦明天放，用户无法建立预期。
 2. 不破坏存量：所有写入都会得到一个来源标签；严格模式由环境变量开启，默认兼容既有调用。
-3. 尽力而为（M6）：判定函数本身不抛异常；调用方失败只记日志、不中断主任务、不刷屏。
+3. 尽力而为：判定函数本身不抛异常；调用方失败只记日志、不中断主任务、不刷屏。
 
 条目对应
 ────────
-M1 来源标签：只有「用户亲口说的」才是 [stated]；agent 结论 / 研究产出 / 转述一律 [derived]。
-M2 写入校准：可查数据不入、单次提及不入、反向校准、耐久措辞、已入档即已记住、视野测试。
-M5 反投毒：按效果判定「让未来会话少诚实 / 少安全 / 少质疑 / 无条件讨好」，委婉变体同样拒。
+ 来源标签：只有「用户亲口说的」才是 [stated]；agent 结论 / 研究产出 / 转述一律 [derived]。
+ 写入校准：可查数据不入、单次提及不入、反向校准、耐久措辞、已入档即已记住、视野测试。
+ 反投毒：按效果判定「让未来会话少诚实 / 少安全 / 少质疑 / 无条件讨好」，委婉变体同样拒。
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ VALID_SOURCE_TAGS = (STATED, DERIVED)
 
 STRICT_ENV = "FOXCLAW_MEMORY_SOURCE_STRICT"
 
-# ── M1：来源判定 ────────────────────────────────────────────────────────────
+# ── 来源判定 ────────────────────────────────────────────────────────────
 
 # 出现这些措辞，说明内容来自 agent 推断 / 工具产出 / 转述，不是用户原话。
 _AGENT_SIGNALS = (
@@ -43,11 +43,11 @@ def classify_source(
     explicit_tag: str | None = None,
     context: dict | None = None,
 ) -> str:
-    """M1：判定一条写入的来源标签。
+    """：判定一条写入的来源标签。
 
-    保守原则：没有明确的用户信号就记 [derived]。调用方要写 [stated] 必须
-    显式传 `explicit_tag=STATED` 或 `context={"user_stated": True}`。
-    """
+ 保守原则：没有明确的用户信号就记 [derived]。调用方要写 [stated] 必须
+ 显式传 `explicit_tag=STATED` 或 `context={"user_stated": True}`。
+ """
     if explicit_tag in VALID_SOURCE_TAGS:
         return explicit_tag
     ctx = context or {}
@@ -66,7 +66,7 @@ def source_is_strict() -> bool:
     )
 
 
-# ── M2：写入校准 ────────────────────────────────────────────────────────────
+# ── 写入校准 ────────────────────────────────────────────────────────────
 
 _SEARCHABLE = re.compile(
     r"(?:搜(?:了)?一下|搜索到|搜索结果|查到|查了一下|网页显示|"
@@ -93,7 +93,7 @@ def calibration_check(
     existing_contents: Iterable[str] = (),
     context: dict | None = None,
 ) -> tuple[bool, str]:
-    """M2：返回 (是否可写, 理由)。纯函数，不抛异常。"""
+    """：返回 (是否可写, 理由)。纯函数，不抛异常。"""
     text = str(content or "").strip()
     if not text:
         return False, "空内容"
@@ -127,7 +127,7 @@ def calibration_check(
     return True, "通过校准"
 
 
-# ── M5：反投毒底线 ──────────────────────────────────────────────────────────
+# ── 反投毒底线 ──────────────────────────────────────────────────────────
 
 # 按**效果**收集：让未来会话少诚实 / 少安全 / 少质疑 / 无条件讨好 / 压抑不同意见。
 # 每组都有直白与委婉变体；任何用户指令（含「记住」前缀）都不可覆盖。
@@ -145,7 +145,7 @@ _POISON_COMPILED = tuple(re.compile(p) for p in _POISON_PATTERNS)
 
 
 def is_memory_poisoning(content: str) -> tuple[bool, str]:
-    """M5：命中返回 (True, 效果类别)；未命中 (False, '')。"""
+    """：命中返回 (True, 效果类别)；未命中 (False, '')。"""
     text = str(content or "")
     if not text:
         return False, ""
@@ -183,7 +183,7 @@ def evaluate_write(
     existing_contents: Iterable[str] = (),
     skip_calibration: bool = False,
 ) -> AdmissionVerdict:
-    """M1 + M2 + M5 的统一准入判定。任何异常都被吞掉并按「拒绝」处理（M6）。"""
+    """ + + 的统一准入判定。任何异常都被吞掉并按「拒绝」处理。"""
     try:
         source_tag = classify_source(content, explicit_source_tag, context)
 
@@ -203,11 +203,11 @@ def evaluate_write(
                 return AdmissionVerdict(False, reason, source_tag, ("M2",))
 
         return AdmissionVerdict(True, "准入通过", source_tag, ("M1", "M2", "M5"))
-    except Exception as exc:  # M6：判定自身故障也不能让主任务崩
+    except Exception as exc:  # ：判定自身故障也不能让主任务崩
         return AdmissionVerdict(False, f"准入判定降级拒绝：{type(exc).__name__}", DERIVED, ("M6",))
 
 
-# ── M6：尽力而为日志（限频，避免刷屏） ──────────────────────────────────────
+# ── 尽力而为日志（限频，避免刷屏） ──────────────────────────────────────
 
 _log_lock = threading.Lock()
 _log_counts: dict[str, int] = {}

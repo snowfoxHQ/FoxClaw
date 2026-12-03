@@ -3,18 +3,18 @@ BrowserService —— HIR-Browser 在 Foxclaw 内的 async 安全接入层。
 
 它解决把"同步 Playwright 浏览器"塞进"async FastAPI"的三个硬约束：
 
-  A1 可选依赖：playwright（及 chromium 内核）是可选 extra。未安装时
-     available()=False，perceive/act 返回结构化"不可用"而非崩溃，
-     与 search 子系统的优雅降级一致。
+ 可选依赖：playwright（及 chromium 内核）是可选 extra。未安装时
+ available=False，perceive/act 返回结构化"不可用"而非崩溃，
+ 与 search 子系统的优雅降级一致。
 
-  A2 线程亲和 + 事件循环禁区：Playwright sync API 不能在 asyncio 事件
-     循环线程里运行，且其对象绑定创建它的线程。故本 Service 用一条
-     max_workers=1 的**专用工作线程**独占持有会话——所有浏览器操作都
-     被 run_in_executor 派发到这同一条线程，既满足线程亲和，也天然把
-     单会话（v1 只支持单会话）的访问串行化。
+ 线程亲和 + 事件循环禁区：Playwright sync API 不能在 asyncio 事件
+ 循环线程里运行，且其对象绑定创建它的线程。故本 Service 用一条
+ max_workers=1 的**专用工作线程**独占持有会话——所有浏览器操作都
+ 被 run_in_executor 派发到这同一条线程，既满足线程亲和，也天然把
+ 单会话（v1 只支持单会话）的访问串行化。
 
-  A3 感知入口：额外暴露 perceive()（只感知、不动作），供 agent/前端在
-     决策前读取页面语义结构；原 WebAdapter 只有 execute。
+ 感知入口：额外暴露 perceive（只感知、不动作），供 agent/前端在
+ 决策前读取页面语义结构；原 WebAdapter 只有 execute。
 
 对外方法都是 async，直接 await 即可；内部 _*_sync 方法只在工作线程上跑。
 """

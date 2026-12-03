@@ -1,18 +1,18 @@
 """
-共享层写入审计落盘 sink —— P0-3 配套
+共享层写入审计落盘 sink —— 配套
 
 为什么必须落盘
 ──────────────
 EventSpine._history 是 deque(maxlen=1000) 的**进程内环形缓冲**,且全系统事件共享:
 高频事件(agent.cognition.* / knowledge.created)会很快把 memory.shared.write 冲掉,
-进程退出即全丢。而 P0-3 切 enforce 的判据恰恰是「真实流量中有没有**合法的**写入被拒」
+进程退出即全丢。而 切 enforce 的判据恰恰是「真实流量中有没有**合法的**写入被拒」
 —— 没有落盘,这个样本永远积累不起来(总不能让人蹲守 /api/bus/history),策略表就
 只能停在「自洽的假设」上,灰度推进(audit→warn→enforce)没有事实依据。
 
 行为
 ────
 订阅 EventSpine 的 memory.shared.write 主题,逐条 JSON 追加到:
-  {data_dir}/audit/shared_write.jsonl
+ {data_dir}/audit/shared_write.jsonl
 每行:{"ts": ISO 时间, "topic": ..., "correlation_id": ..., "payload": {原始审计字段}}
 payload 即 guard_shared_write 发布的全部字段(agent_id/type/tags/allowed/reason/mode/
 content_sha/content_preview)——正文只留 60 字符预览 + 16 位哈希,不落敏感全文。
@@ -20,7 +20,7 @@ content_sha/content_preview)——正文只留 60 字符预览 + 16 位哈希,�
 写入失败一律静默吞掉 —— **审计绝不影响写入主流程**(与 guard_shared_write 同一设计约束)。
 
 开关:FOXCLAW_SHARED_WRITE_AUDIT=0 关闭(默认开;每条 <300 字节,量级可忽略)。
-判读:用 read() 或直接看文件 —— allowed=false 的每一行都要逐条判读
+判读:用 read 或直接看文件 —— allowed=false 的每一行都要逐条判读
 (是真越界,还是策略表误伤),全部为真越界且无一条误伤,方可切 enforce。
 """
 

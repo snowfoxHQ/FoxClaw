@@ -1,13 +1,13 @@
 """
-CognitivePipeline —— 显式分阶段认知管线(v2 ② Step1:抽壳)。
+CognitivePipeline —— 显式分阶段认知管线:抽壳)。
 
 目标形态:
-    perceive → recall → plan → route → act → verify → reflect → persist
+ perceive → recall → plan → route → act → verify → reflect → persist
 每个 stage 接收并就地更新共享的 PipelineContext(同步或异步均可)。
 管线本身只负责"按序跑 stage",不含任何领域/编排逻辑——那些在各 stage 内。
 
-Step 1 只实现 recall / act 两个 stage(等价于 P1-1 模板的召回+领域执行)。
-异常(如 HarnessBlockedError)向上抛出,由 base.run_task 统一兜底/emit——保持 P1-1 行为。
+Step 1 只实现 recall / act 两个 stage(等价于 模板的召回+领域执行)。
+异常(如 HarnessBlockedError)向上抛出,由 base.run_task 统一兜底/emit——保持 行为。
 """
 from __future__ import annotations
 import asyncio
@@ -113,11 +113,11 @@ class CognitivePipeline:
 async def stage_perceive(ctx: PipelineContext) -> None:
     """感知:把原始输入框定为结构化感知(Step 5)。默认只记轻量输入特征(行为不变)。
 
-    SC-03 opt-in:context['_perceive']=True 时经统一感知准入边界(caps 里的 observe)触发
-    browser.perceive——权限放行后才感知;结果强制 wrap_untrusted(source="browser")并
-    抬升会话污点(_taint_raise,单调不减),后续 action 经 Stage 3.5 审查。
-    未开启/未授权/无边界一律不感知(fail-closed);感知异常不阻断任务(fail-safe)。
-    """
+ opt-in:context['_perceive']=True 时经统一感知准入边界(caps 里的 observe)触发
+ browser.perceive——权限放行后才感知;结果强制 wrap_untrusted(source="browser")并
+ 抬升会话污点(_taint_raise,单调不减),后续 action 经 Stage 3.5 审查。
+ 未开启/未授权/无边界一律不感知(fail-closed);感知异常不阻断任务(fail-safe)。
+ """
     ctx.perceived = {
         "task_len": len(ctx.task or ""),
         "has_context": bool(ctx.context),
@@ -145,7 +145,7 @@ async def stage_perceive(ctx: PipelineContext) -> None:
 
 @named_stage("recall")
 async def stage_recall(ctx: PipelineContext) -> None:
-    """召回相关记忆(等价 P1-1 模板的 _recall_memory(_recall_query, top_k))。"""
+    """召回相关记忆(等价 模板的 _recall_memory(_recall_query, top_k))。"""
     a = ctx.agent
     ctx.memories = a._recall_memory(a._recall_query(ctx.task), top_k=a._recall_topk)
 
@@ -175,18 +175,18 @@ def _record_plan_node(ctx: PipelineContext) -> None:
 
 @named_stage("plan")
 def stage_plan(ctx: PipelineContext) -> None:
-    """结构规划:用 **P1-2 统一规划引擎** 分析任务结构(是否多步/并行),记录到 ctx.plan。
+    """结构规划:用 ** 统一规划引擎** 分析任务结构(是否多步/并行),记录到 ctx.plan。
 
-    本 stage 为 **informational**——写入 `ctx.plan` 供
-    观测/审计,但**没有任何 `_execute` 读取 ctx.plan**,故当前不改变执行(act 整段交 LLM)。
-    (2026-11-07 起额外落一条 `plan` 推理节点并经 SSE `{"plan":…}` 事件送前端:计划**可见**,
-     但仍不驱动执行——「按 plan 逐步执行」是行为改变,仍需 opt-in + confirm 挂起,不在此做。)
-    它与主管的实际分派**共用同一 P1-2 引擎**(engine 层已统一),但主管的分派在 SupervisorAgent
-    自己的流程里、不经本管线。
-    **它不做 skill 规划/dispatch**——skills 目前走独立治理面(`use_skill` / `ahs_pipeline`,
-    经 `/api/ahs/*`),完全绕过本管线。"把 skill 接入管线的 act 阶段"是独立路线项
-    (见 「后续路线项 · Skill 接入认知管线」),属行为改变的特性,
-    须 opt-in + 建模 confirm 挂起 + fail-safe,不在本 stage 顺手做。"""
+ 本 stage 为 **informational**——写入 `ctx.plan` 供
+ 观测/审计,但**没有任何 `_execute` 读取 ctx.plan**,故当前不改变执行(act 整段交 LLM)。
+ (2026-11-07 起额外落一条 `plan` 推理节点并经 SSE `{"plan":…}` 事件送前端:计划**可见**,
+ 但仍不驱动执行——「按 plan 逐步执行」是行为改变,仍需 opt-in + confirm 挂起,不在此做。)
+ 它与主管的实际分派**共用同一 引擎**(engine 层已统一),但主管的分派在 SupervisorAgent
+ 自己的流程里、不经本管线。
+ **它不做 skill 规划/dispatch**——skills 目前走独立治理面(`use_skill` / `ahs_pipeline`,
+ 经 `/api/ahs/*`),完全绕过本管线。"把 skill 接入管线的 act 阶段"是独立路线项
+ (见 「后续路线项 · Skill 接入认知管线」),属行为改变的特性,
+ 须 opt-in + 建模 confirm 挂起 + fail-safe,不在本 stage 顺手做。"""
     from ..planning import planner as P
     task = (ctx.task or "").strip()
     if any(k in task for k in P.PARALLEL_TRIGGERS):
@@ -240,15 +240,15 @@ def _route_policy(agent, context: dict) -> dict:
 def stage_route(ctx: PipelineContext) -> None:
     """路由决策:记录本任务由谁处理到 ctx.route(target=self 或 skill)。
 
-    **A·Step1(2026-07-08,铺线,默认关、行为不变)**:开启后(见 `_route_policy`)用 P1-2 router
-    在 Agent 的 `skill_registry` 上选主 skill,命中置信≥阈值 →
-    `ctx.route={target:"skill", skill_id, confidence}`;否则/未开启/无 registry/选路异常 →
-    `{target:"self"}`(与现状逐字一致,fail-safe 回落)。
-    **本步仍不改变执行**:`stage_act` 尚未消费 `ctx.route`(真正按路由 dispatch skill 是 Step2),
-    故即便选中 skill,act 仍走 `_execute`(LLM)。这里只把"路由到 skill 的决策"显式落到 ctx.route,
-    为 Step2 的**受 PolicyGate 治理的 dispatch + confirm 挂起**铺线
-    (见 「Skill 接入认知管线」)。主管的子 Agent 分派仍在
-    SupervisorAgent 流程里、不经本管线;`use_skill`/`ahs_pipeline` 独立面不受影响。"""
+ **A·Step1(2026-07-08,铺线,默认关、行为不变)**:开启后(见 `_route_policy`)用 router
+ 在 Agent 的 `skill_registry` 上选主 skill,命中置信≥阈值 →
+ `ctx.route={target:"skill", skill_id, confidence}`;否则/未开启/无 registry/选路异常 →
+ `{target:"self"}`(与现状逐字一致,fail-safe 回落)。
+ **本步仍不改变执行**:`stage_act` 尚未消费 `ctx.route`(真正按路由 dispatch skill 是 Step2),
+ 故即便选中 skill,act 仍走 `_execute`(LLM)。这里只把"路由到 skill 的决策"显式落到 ctx.route,
+ 为 Step2 的**受 PolicyGate 治理的 dispatch + confirm 挂起**铺线
+ (见 「Skill 接入认知管线」)。主管的子 Agent 分派仍在
+ SupervisorAgent 流程里、不经本管线;`use_skill`/`ahs_pipeline` 独立面不受影响。"""
     ctx.route = {"target": "self", "reason": "领域 Agent 自处理"}
     policy = _route_policy(ctx.agent, ctx.context)
     if not policy["enabled"]:
@@ -314,16 +314,16 @@ def _confirmed_for(context: dict, sid: str) -> bool:
 
 
 def _origin_explicitly_requested(ctx, skill) -> bool:
-    """A3:原始请求即批准——确定性判定,任一条件不成立即 False(fail-closed)。
+    """:原始请求即批准——确定性判定,任一条件不成立即 False(fail-closed)。
 
-    条件(全 AND):
-      · 用户发起:context 无 _no_emit(主管派发的子任务带该标记,不算用户请求);
-      · 发送者可信:sender_trusted 为真;
-      · 任务文本点名该动作:skill id(去前缀)或 skill 名逐字出现在任务文本;
-      · 非 pay、非 destructive——资金与不可逆动作一律仍走确认。
-    成立时 Stage 4 常规确认免除(不重复问一遍用户已经说过的事),
-    审计 reason_code=ORIGIN_APPROVED 可追溯。
-    """
+ 条件(全 AND):
+ · 用户发起:context 无 _no_emit(主管派发的子任务带该标记,不算用户请求);
+ · 发送者可信:sender_trusted 为真;
+ · 任务文本点名该动作:skill id(去前缀)或 skill 名逐字出现在任务文本;
+ · 非 pay、非 destructive——资金与不可逆动作一律仍走确认。
+ 成立时 Stage 4 常规确认免除(不重复问一遍用户已经说过的事),
+ 审计 reason_code=ORIGIN_APPROVED 可追溯。
+ """
     context = ctx.context or {}
     if "_no_emit" in context:
         return False
@@ -346,15 +346,15 @@ def _origin_explicitly_requested(ctx, skill) -> bool:
 
 async def _act_via_skill(ctx: "PipelineContext"):
     """按 ctx.route 选中的 skill,经 **SkillAdapter(→PolicyGate 四阶段权限)** dispatch。
-    返回 (result, extra),或 None 表示"无法走 skill,回落 _execute"。
+ 返回 (result, extra),或 None 表示"无法走 skill,回落 _execute"。
 
-    **安全铁律(A·Step2 的核心)**:
-      · 经 adapter.invoke,权限门在 dispatch **之前**裁决——destructive/send/pay 类未确认 →
-        needs_confirmation,**根本不执行、零副作用**(与直呼 skill 面同一治理)。
-      · 非成功结果(needs_confirmation/blocked/circuit_open/...)**绝不静默当完成**,而是结构化
-        标记 pending/status 回传;**绝不 fail-open**(呼应 P3)。把它提升为 run_task 顶层
-        needs_confirmation 是 Step3。
-      · 同步 invoke 放 to_thread,避免阻塞事件循环(与 _call_llm 一致)。"""
+ **安全铁律(A·Step2 的核心)**:
+ · 经 adapter.invoke,权限门在 dispatch **之前**裁决——destructive/send/pay 类未确认 →
+ needs_confirmation,**根本不执行、零副作用**(与直呼 skill 面同一治理)。
+ · 非成功结果(needs_confirmation/blocked/circuit_open/...)**绝不静默当完成**,而是结构化
+ 标记 pending/status 回传;**绝不 fail-open**(呼应)。把它提升为 run_task 顶层
+ needs_confirmation 是 Step3。
+ · 同步 invoke 放 to_thread,避免阻塞事件循环(与 _call_llm 一致)。"""
     agent = ctx.agent
     reg = getattr(agent, "skill_registry", None)
     adp = getattr(agent, "skill_adapter", None)
@@ -389,13 +389,13 @@ async def _act_via_skill(ctx: "PipelineContext"):
     # 永远出不去(功能死锁)。nonce 由 pending_action 带给用户,确认时经 context 回传。
     _nonce = str((ctx.context or {}).get("_confirm_nonce") or "")
     token = set_loop_session(getattr(ctx, "session_id", None))
-    # A2:评估上下文——请求来源信号,例外引擎(trusted 例外)从这里读。
+    # :评估上下文——请求来源信号,例外引擎(trusted 例外)从这里读。
     # 无上下文 = 例外条件不成立(fail-closed)。
     _ectx = set_eval_context({
         "source": "user_chat",
         "untrusted": not (ctx.context or {}).get("sender_trusted", False),
     })
-    # A3:原始请求即批准——用户发起且请求文本点名该动作,免重复确认。
+    # :原始请求即批准——用户发起且请求文本点名该动作,免重复确认。
     _pre = _origin_explicitly_requested(ctx, skill)
     try:
         res = await asyncio.to_thread(adp.invoke, skill, args, confirmed,
@@ -429,11 +429,11 @@ async def _act_via_skill(ctx: "PipelineContext"):
 
 @named_stage("act")
 async def stage_act(ctx: PipelineContext) -> None:
-    """领域执行步骤。默认:领域 `_execute`(→ LLM),等价 P1-1 模板。
+    """领域执行步骤。默认:领域 `_execute`(→ LLM),等价 模板。
 
-    **A·Step2(opt-in,首个真改执行的步骤)**:开启 skill dispatch(见 `_skill_dispatch_enabled`)
-    且 `ctx.route.target=="skill"` 时,经 SkillAdapter(PolicyGate 治理)真正 dispatch 选中的 skill;
-    无工具箱/无匹配 spec/未开启 → 回落 `_execute`(行为不变)。安全见 `_act_via_skill`。"""
+ **A·Step2(opt-in,首个真改执行的步骤)**:开启 skill dispatch(见 `_skill_dispatch_enabled`)
+ 且 `ctx.route.target=="skill"` 时,经 SkillAdapter(PolicyGate 治理)真正 dispatch 选中的 skill;
+ 无工具箱/无匹配 spec/未开启 → 回落 `_execute`(行为不变)。安全见 `_act_via_skill`。"""
     if (ctx.route or {}).get("target") == "skill" \
             and _skill_dispatch_enabled(ctx.agent, ctx.context):
         r = await _act_via_skill(ctx)
@@ -491,10 +491,10 @@ def _reflect_policy(agent, context: dict) -> dict:
 async def stage_reflect(ctx: PipelineContext) -> None:
     """反思:读 verify 信号(max_delta),决定接受还是**有上限地**重试(Step 3)。
 
-    默认接受 → 无行为变化(现有全部任务不受影响)。opt-in 开启后,当漂移超阈值且
-    仍有重试额度时,重跑 act(领域执行)+ verify,直到达标或用尽额度。
-    **fail-safe**:重试自身若出错(如重跑又漂移到 BLOCK),回滚到重试前的结果并停止——
-    重试只会改善、绝不让结果变差(呼应 P3 的守门人 fail-safe 教训)。"""
+ 默认接受 → 无行为变化(现有全部任务不受影响)。opt-in 开启后,当漂移超阈值且
+ 仍有重试额度时,重跑 act(领域执行)+ verify,直到达标或用尽额度。
+ **fail-safe**:重试自身若出错(如重跑又漂移到 BLOCK),回滚到重试前的结果并停止——
+ 重试只会改善、绝不让结果变差(呼应 的守门人 fail-safe 教训)。"""
     policy = _reflect_policy(ctx.agent, ctx.context)
     decision, retries = "accept", 0
     if policy["enabled"]:

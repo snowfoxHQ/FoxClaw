@@ -1,12 +1,12 @@
 """
-P2 function-calling(工具化)守卫测试 —— 全离线,不打真实 LLM/网络。
+ function-calling(工具化)守卫测试 —— 全离线,不打真实 LLM/网络。
 
 覆盖:
-  1. P1 运行时事实基准注入(_runtime_context / _inject_runtime 幂等)。
-  2. ToolRegistry:默认工具集、deny 过滤、tool_use 开关读 env。
-  3. ModelRouter.call_tools:不支持 tools 的 provider → supported=False(降级)。
-  4. _reply_with_tools:多轮工具循环(调用→回灌→最终答);不支持 → None(fallback)。
-  5. _dispatch_tool:recall_memory 命中 / deny 闸 / 未知工具拒绝。
+ 1. 运行时事实基准注入(_runtime_context / _inject_runtime 幂等)。
+ 2. ToolRegistry:默认工具集、deny 过滤、tool_use 开关读 env。
+ 3. ModelRouter.call_tools:不支持 tools 的 provider → supported=False(降级)。
+ 4. _reply_with_tools:多轮工具循环(调用→回灌→最终答);不支持 → None(fallback)。
+ 5. _dispatch_tool:recall_memory 命中 / deny 闸 / 未知工具拒绝。
 """
 import os, sys, types
 from pathlib import Path

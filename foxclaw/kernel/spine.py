@@ -1,5 +1,5 @@
 """
-EventSpine —— 全系统唯一的进程内事件脊柱(P0 第二项:统一事件总线)。
+EventSpine —— 全系统唯一的进程内事件脊柱(第二项:统一事件总线)。
 
 统一事件总线整合了多套发布订阅机制（
 HKC EventBus / steering_queue),WS 只桥接了 harness 一套 → truth/process 等
@@ -7,13 +7,13 @@ HKC EventBus / steering_queue),WS 只桥接了 harness 一套 → truth/process 
 WS / CLI / robot / edge 都只是订阅脊柱的投影,不再各自接线。
 
 设计:
-  · 主题(topic)用 `domain.entity.action` 命名;subscribe 支持**前缀匹配**
-    (订阅 "harness" 命中 "harness.drift.blocked";订阅 "" 命中一切)。
-  · project(sink):sink 收到**每一条**事件(WS/robot/edge 的统一出口)。
-  · 并发纪律与 SystemBus 一致:锁只护 history + 订阅表快照,handler 在锁外执行,
-    保证全局锁序恒为 spine→(pm/hmr),无反向嵌套 → 无死锁。
-  · Event 刻意提供 .channel/.payload/.to_dict(),与旧 BusMessage 同形,
-    使 SystemBus 可退化为本脊柱的薄门面而不改任何既有消费者。
+ · 主题(topic)用 `domain.entity.action` 命名;subscribe 支持**前缀匹配**
+ (订阅 "harness" 命中 "harness.drift.blocked";订阅 "" 命中一切)。
+ · project(sink):sink 收到**每一条**事件(WS/robot/edge 的统一出口)。
+ · 并发纪律与 SystemBus 一致:锁只护 history + 订阅表快照,handler 在锁外执行,
+ 保证全局锁序恒为 spine→(pm/hmr),无反向嵌套 → 无死锁。
+ · Event 刻意提供 .channel/.payload/.to_dict,与旧 BusMessage 同形,
+ 使 SystemBus 可退化为本脊柱的薄门面而不改任何既有消费者。
 """
 from __future__ import annotations
 import threading

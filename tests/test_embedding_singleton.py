@@ -1,12 +1,12 @@
 """
-EmbeddingService 单例(P0 性能修复)测试 —— 全离线,不加载真实重模型。
+EmbeddingService 单例(性能修复)测试 —— 全离线,不加载真实重模型。
 
 用一个**不存在的模型名** + HF_HUB_OFFLINE,让 sentence-transformers 加载快速失败,
 从而无需真的载入 7s 的模型,即可确定性地证明:
-  1. 同名模型只发起一次加载(缓存命中不再加载)
-  2. 5 个 SemanticDrift 用同名 → 只加载 1 次（避免重复加载）
-  3. 不同模型名 → 各自一次
-  4. 加载失败时 SemanticDrift 优雅降级 hash 模式,encode/score 行为不变
+ 1. 同名模型只发起一次加载(缓存命中不再加载)
+ 2. 5 个 SemanticDrift 用同名 → 只加载 1 次（避免重复加载）
+ 3. 不同模型名 → 各自一次
+ 4. 加载失败时 SemanticDrift 优雅降级 hash 模式,encode/score 行为不变
 """
 import os, sys
 from pathlib import Path

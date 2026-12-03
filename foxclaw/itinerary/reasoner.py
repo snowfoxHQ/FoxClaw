@@ -1,8 +1,8 @@
 """
-ItineraryConflictReasoner —— 行程冲突推理的认知化(v2 ③ Step4)。
+ItineraryConflictReasoner —— 行程冲突推理的认知化。
 
 把 ItineraryReasoning.detect_conflicts 的规则裁决,形式化为
-    观察 → 假设 → 证据 → 裁决,
+ 观察 → 假设 → 证据 → 裁决,
 **规则永远权威**(检测到时间冲突/通勤赶不及 → confirm,绝不被 LLM 推翻);
 可选 LLM 层(默认关)只对"无硬冲突、但排程紧凑"的微妙情形**升级** approve→confirm,
 结构上无从推翻规则、无从隐藏已检出的冲突。裁决带证据链(可审计)。

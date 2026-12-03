@@ -1,16 +1,16 @@
 """TaskContext — 任务级结构化状态(基准 v1.0 §L1 Task Runtime)。
 
 三类数据严格分工(与冻结基准一致):
-  · TaskContext —— 当前任务的权威状态:goal / constraints / 验收条件 / 进度 / 产物;
-  · task_log.jsonl —— 追加式持久化通道(event=task_state 快照,由 recovery 写);
-  · PipelineContext —— 单次执行期间的临时上下文。
+ · TaskContext —— 当前任务的权威状态:goal / constraints / 验收条件 / 进度 / 产物;
+ · task_log.jsonl —— 追加式持久化通道(event=task_state 快照,由 recovery 写);
+ · PipelineContext —— 单次执行期间的临时上下文。
 
-硬约束(实施依据 G2):
-  · constraints 与 acceptance_criteria 在任务开始时生成,创建后**不可被模型放宽**;
-    恢复(resume)时以已落盘快照为权威,不接受调用方重放时传入的新约束。
-  · 验收条件只能更新验证结果(update_criterion_result),不能改文本/类别。
-  · TaskContext 不接管 HMR:管当前任务,不管跨任务记忆。
-  · 本模块只是内存对象 + 序列化,不建第二套存储;进度类列表有界,不当内存放大器。
+硬约束(实施依据):
+ · constraints 与 acceptance_criteria 在任务开始时生成,创建后**不可被模型放宽**;
+ 恢复(resume)时以已落盘快照为权威,不接受调用方重放时传入的新约束。
+ · 验收条件只能更新验证结果(update_criterion_result),不能改文本/类别。
+ · TaskContext 不接管 HMR:管当前任务,不管跨任务记忆。
+ · 本模块只是内存对象 + 序列化,不建第二套存储;进度类列表有界,不当内存放大器。
 """
 from __future__ import annotations
 
@@ -20,10 +20,10 @@ import time
 SCHEMA_VERSION = 1
 
 STATUS_IN_PROGRESS = "in_progress"
-# 终态沿用 P0-03.3 的统一结算状态(COMPLETED/PARTIAL/FAILED/INTERRUPTED/BLOCKED)。
+# 统一结算状态。
 TERMINAL_STATUSES = frozenset({"COMPLETED", "PARTIAL", "FAILED", "INTERRUPTED", "BLOCKED"})
-# 任务终态回调注册表(G2-2:CredentialBroker 在此挂 revoke_task —— 任务结算即
-# 撤销其全部有效 Grant,)。回调异常被吞,不影响任务结算。
+# 任务终态回调注册表（CredentialBroker 在此挂 revoke_task —— 任务结算即
+# 撤销其全部有效 Grant）。回调异常被吞，不影响任务结算。
 _terminal_hooks = []
 
 CRITERION_RESULTS = ("pending", "pass", "fail", "unknown")
@@ -98,10 +98,10 @@ class TaskContext:
     def create(cls, task_id: str, goal: str, constraints=None,
                channel_plan: dict | None = None) -> "TaskContext":
         """任务开始时创建:验收条件由 goal + constraints 显式生成。
-        goal 是语义要求(无法确定性验证 → 初始 unknown,不许假装 pass);
-        每条用户约束是约束检查(初始 pending,G3 接确定性检查器)。
-        channel_plan:子目标的通道声明 {preferred, fallback},创建时定,
-        创建后不可改(与 constraints 同为不可放宽项)。"""
+ goal 是语义要求(无法确定性验证 → 初始 unknown,不许假装 pass);
+ 每条用户约束是约束检查(初始 pending, 接确定性检查器)。
+ channel_plan:子目标的通道声明 {preferred, fallback},创建时定,
+ 创建后不可改(与 constraints 同为不可放宽项)。"""
         goal = _clip(goal, _GOAL)
         if isinstance(constraints, str):  # 防御:传字符串别被逐字符拆开
             constraints = [constraints]

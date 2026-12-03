@@ -1,11 +1,11 @@
 """
-领域认知化(v2 ③ Step1:DomainReasoner + 财务守门人形式化)测试 —— 全离线。
+领域认知化:DomainReasoner + 财务守门人形式化)测试 —— 全离线。
 
 覆盖:
-  1. DomainReasoner 基座:reason() 按序 observe→hypothesize→gather_evidence→arbitrate
-  2. FinanceGatekeeperReasoner:小额→approve、大额→confirm、低余额→reject(freeze);
-     裁决与原守门人逐字一致 + 显式证据链(source=rules) + 假设
-  3. 真实路径:orchestrator.route_request 走认知化守门人,req 附证据链(可审计)
+ 1. DomainReasoner 基座:reason 按序 observe→hypothesize→gather_evidence→arbitrate
+ 2. FinanceGatekeeperReasoner:小额→approve、大额→confirm、低余额→reject(freeze);
+ 裁决与原守门人逐字一致 + 显式证据链(source=rules) + 假设
+ 3. 真实路径:orchestrator.route_request 走认知化守门人,req 附证据链(可审计)
 """
 import os, sys, asyncio, tempfile, shutil
 from pathlib import Path

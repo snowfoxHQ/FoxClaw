@@ -1,8 +1,8 @@
-"""FoxClaw — 操作意图授权边界 (Operation Intent Authorization · SC-08)。
+"""FoxClaw — 操作意图授权边界 (Operation Intent Authorization ·)。
 
-browser Web 动作(/api/browser/act)与 Agent 技能路径正交,但共用同一 PolicyGate:
-不直接执行 browser_service.act(),先经 check_action 归一化意图 + 授权,deny/confirm
-未放行一律 fail-closed 拒绝(与 SC-03 的 observe 对称,不 import permission)。
+browser Web 动作/api/browser/act)与 Agent 技能路径正交,但共用同一 PolicyGate:
+不直接执行 browser_service.act,先经 check_action 归一化意图 + 授权,deny/confirm
+未放行一律 fail-closed 拒绝(与 的 observe 对称,不 import permission)。
 """
 from __future__ import annotations
 

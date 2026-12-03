@@ -1,7 +1,7 @@
 """
-Foxclaw — 工具注册表(ToolRegistry / P2 function-calling)
+Foxclaw — 工具注册表(ToolRegistry / function-calling)
 
-病根(见  ):系统里散落多套"用关键词猜用户意图"的
+病根(见):系统里散落多套"用关键词猜用户意图"的
 启发式(_model_augment / _skill_augment …),各管一摊、彼此不知情,加一处碰坏一处。
 设计目的是让 LLM 自主决定"自己决定用哪个工具"。
 
@@ -186,7 +186,7 @@ TOOL_CAPABILITIES: dict[str, dict] = {
     "ocr": {"side_effect": "read", "read_only": True, "external": False,
             "destructive": False, "parallel_safe": True},
     # desktop_act 覆盖 read(file:read/clipboard:read) 与 write(键鼠/shell/文件)混合动作,
-    # 工具级统一 write(HITL),不标 destructive(否则触发 SC-05 critical 契约);精确
+    # 工具级统一 write(HITL),不标 destructive(否则触发 critical 契约);精确
     # destructive 由能力层 desktop_action_spec 按具体 action 细分。
     "desktop_act": {"side_effect": "write", "read_only": False, "external": False,
                     "destructive": False, "parallel_safe": False},

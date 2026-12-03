@@ -1,4 +1,4 @@
-"""SC-04·工具路径接入 PolicyGate(_guard_tool 经统一门,消除 F5 旁路)。
+"""·工具路径接入 PolicyGate(_guard_tool 经统一门,消除 旁路)。
 
 覆盖:有 gate 走 check_action(deny/ask/allow 三分支)、fail-closed(raw=None)、
 无 gate 时 fallback 直接 permission.evaluate(standalone 行为不变)。

@@ -1,4 +1,4 @@
-"""凭证隔离 G1 回归:Vault / Broker / 审计 / IPC(G1 验收 + T 矩阵子集)。
+"""凭证隔离 回归:Vault / Broker / 审计 / IPC(验收 + T 矩阵子集)。
 
 全部离线:http 用 httpx.MockTransport;IPC 用进程内回环 HTTP 服务器。
 基准文档:snowserve 仓库 docs/凭证隔离与受控使用机制开发基准.md(已冻结 v1.0)。
@@ -358,7 +358,7 @@ class TestBrokerIPC:
             build_broker()
 
 
-# ── G2-1:证明绑定 PolicyGate 裁决(decision_id) ──────────────────────────
+# ── 证明绑定 PolicyGate 裁决(decision_id) ──────────────────────────
 
 
 class TestDecisionIdBinding:
@@ -396,7 +396,7 @@ class TestBrokerSsrf:
         assert out["decision"] == "OK", "显式 allow_local 时 SSRF 放行,请求照常受控执行"
 
 
-# ── G2-1:SkillAdapter 经 Broker 受控执行 web_api(G2-1 生产路径) ─────────
+# ── SkillAdapter 经 Broker 受控执行 web_api(生产路径) ─────────
 
 
 class TestSkillAdapterBrokerPath:
@@ -512,7 +512,7 @@ class TestSkillAdapterBrokerPath:
             reset_loop_session(token)
 
 
-# ── G2:Grant 持久化与重启语义 ─────────────────────────────────────
+# ── Grant 持久化与重启语义 ─────────────────────────────────────
 
 
 class TestGrantStore:
@@ -558,7 +558,7 @@ class TestGrantStore:
         assert SECRET not in path.read_text(encoding="utf-8")
 
 
-# ── G2:任务终态撤销钩子 ───────────────────────────────────────────
+# ── 任务终态撤销钩子 ───────────────────────────────────────────
 
 
 class TestTaskTerminalHook:
@@ -601,7 +601,7 @@ class TestTaskTerminalHook:
         assert calls == ["task-broker-x"]
 
 
-# ── G2:Broker 运行时单例 ────────────────────────────────────────────────
+# ── Broker 运行时单例 ────────────────────────────────────────────────
 
 
 class TestBrokerRuntime:
@@ -635,7 +635,7 @@ class TestBrokerRuntime:
         assert calls == ["task-x"]
 
 
-# ── G2:llm_admin 受控连通性测试路径(G2-3 第一条生产路径) ────────────────
+# ── llm_admin 受控连通性测试路径(第一条生产路径) ────────────────
 
 
 class TestLlmAdminBrokerPath:
@@ -817,7 +817,7 @@ class TestLlmAdminBrokerPath:
         assert deleted == ["llm:m1"]
 
 
-# ── G2:受控 http 操作支持 JSON 请求体 ───────────────────────────────────
+# ── 受控 http 操作支持 JSON 请求体 ───────────────────────────────────
 
 
 class TestHttpJsonBody:
@@ -835,7 +835,7 @@ class TestHttpJsonBody:
         assert captured["body"] == {"model": "m", "max_tokens": 5}
 
 
-# ── G3 工作项 6:跨执行后端授权(execution_backend 绑定进 HMAC 证明) ───────
+# ── 工作项 6:跨执行后端授权(execution_backend 绑定进 HMAC 证明) ───────
 
 
 class TestCrossBackendGrant:
@@ -853,7 +853,7 @@ class TestCrossBackendGrant:
         assert b._grants[gid].execution_backend == "local"
 
 
-# ── 探活重生(G2-3 验证发现 2):Broker 进程死亡 → get_broker_client 重生 ──
+# ── 探活重生(验证发现 2):Broker 进程死亡 → get_broker_client 重生 ──
 
 
 class TestBrokerRespawn:
@@ -934,7 +934,7 @@ class TestBrokerRespawn:
             broker_runtime._client = None
 
 
-# ── G2-3:聊天凭证代理(模式 A) ────────────────────────────────
+# ── 聊天凭证代理(模式 A) ────────────────────────────────
 
 
 class _Upstream:

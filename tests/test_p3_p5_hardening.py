@@ -1,14 +1,14 @@
-"""批次 7 · P3 收尾 + P4/P5 小项测试
+"""批次 7 · 收尾 + / 小项测试
 
-  [1] P3-1:_constant_time_eq 行为(等/不等/空/None 兜底)
-  [2] P3-8:_is_guarded_path 行为
-  [3] P3-1+P3-8 接线防退化:两个中间件 + WS 端点统一走辅助函数(源码级)
-  [4] P3-7:knowledge_ability 异常分类——isinstance 精确 / 真 HKC 异常证据 gate / 回退鸭子判断
-  [5] P3-5:blocked 任务只留审计 trace + truth.skipped,不发 truth.appended、不沉淀(含正常对照)
-  [6] P3-0:真值沉淀 agent_id="system" + origin tag 追溯
-  [7] P3-6/P4-1:SystemBus exact 订阅/前缀默认/history exact + TruthPipeline 不被前缀事件干扰
-  [8] P5-3:ProcessManager._transition 终态守卫(幂等忽略不重复 -1;非终态非法跳转仍抛)
-  [9] P5-1:PermissionDecision.reason_code 五码分类 + 非 ask 留空 + to_dict 携带
+ [1] :_constant_time_eq 行为(等/不等/空/None 兜底)
+ [2] :_is_guarded_path 行为
+ [3] + 接线防退化:两个中间件 + WS 端点统一走辅助函数(源码级)
+ [4] :knowledge_ability 异常分类——isinstance 精确 / 真 HKC 异常证据 gate / 回退鸭子判断
+ [5] :blocked 任务只留审计 trace + truth.skipped,不发 truth.appended、不沉淀(含正常对照)
+ [6] :真值沉淀 agent_id="system" + origin tag 追溯
+ [7] /:SystemBus exact 订阅/前缀默认/history exact + TruthPipeline 不被前缀事件干扰
+ [8] :ProcessManager._transition 终态守卫(幂等忽略不重复 -1;非终态非法跳转仍抛)
+ [9] :PermissionDecision.reason_code 五码分类 + 非 ask 留空 + to_dict 携带
 """
 import asyncio
 import inspect

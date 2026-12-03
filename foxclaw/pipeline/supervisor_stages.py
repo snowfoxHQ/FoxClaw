@@ -3,15 +3,15 @@
 拆成可组合、可观测、可中断的 stage,使主管改走 base 统一模板 `_run_task_core`,从而获得
 hooks / 流式(run_task_stream)/ stop_event 中断 / 统一 `_emit_execution` / blocked 顶层提升。
 
-设计约束(与文稿 P1-1 规格 + 现行为逐点对齐):
-  · stage 是操作 ctx 的可调用(async 函数 + stage_name 属性),与 cognitive_pipeline 既有约定一致;
-  · 只操作 ctx 与 agent 的既有方法(_route/_schedule/_plan_task/_dispatch_*),不新增语义;
-  · 分诊 prompt / 自答 prompt / 调度 think 文案全部**逐字搬移**自 agents.py 原实现,不改行为;
-  · 主管自答(无关键词命中+模型可用)是 route 的**决策**、dispatch 的**执行**——决策与执行分 stage,
-    让 stop_event 在"决定自答"与"花钱调 LLM"之间有检查点;
-  · execution.completed 不再由 dispatch 手动 publish(改由 base 模板 `_emit_execution` 统一发,
-    文稿 P1-1 Step 4);无总线时的手动兜底沉淀(_store_memory)保留(standalone/测试场景);
-  · 内部短路标记放 ctx.extra 的 `_meta_answered`/`_self_answer`,aggregate 负责清除,不外泄到返回体。
+设计约束(与文稿 规格 + 现行为逐点对齐):
+ · stage 是操作 ctx 的可调用(async 函数 + stage_name 属性),与 cognitive_pipeline 既有约定一致;
+ · 只操作 ctx 与 agent 的既有方法(_route/_schedule/_plan_task/_dispatch_*),不新增语义;
+ · 分诊 prompt / 自答 prompt / 调度 think 文案全部**逐字搬移**自 agents.py 原实现,不改行为;
+ · 主管自答(无关键词命中+模型可用)是 route 的**决策**、dispatch 的**执行**——决策与执行分 stage,
+ 让 stop_event 在"决定自答"与"花钱调 LLM"之间有检查点;
+ · execution.completed 不再由 dispatch 手动 publish(改由 base 模板 `_emit_execution` 统一发,
+ 文稿 Step 4);无总线时的手动兜底沉淀(_store_memory)保留(standalone/测试场景);
+ · 内部短路标记放 ctx.extra 的 `_meta_answered`/`_self_answer`,aggregate 负责清除,不外泄到返回体。
 """
 import asyncio
 import hashlib
@@ -19,11 +19,11 @@ from datetime import datetime
 
 from ..core.dispatch import dispatch_failed
 from ..g1.python_numeric import compute as _g1_compute
-from .cognitive_pipeline import PipelineContext, stage_recall  # noqa: F401  (recall 复用默认 stage)
+from .cognitive_pipeline import PipelineContext, stage_recall  # noqa: 01 (recall 复用默认 stage)
 from .stage_meta import named_stage
 
 # 固定白名单与条件纳入项：
-# T3-003/009 已恢复——入口检查早于 finance 派发生效,可覆盖。
+# /009 已恢复——入口检查早于 finance 派发生效,可覆盖。
 _G1_WHITELIST = frozenset({f"T3-{i:03d}" for i in range(1, 11)})
 
 
@@ -119,7 +119,7 @@ async def sv_route(ctx: PipelineContext) -> None:
 async def sv_plan(ctx: PipelineContext) -> None:
     if ctx.extra.get("_meta_answered") or ctx.extra.get("_self_answer"):
         return
-    if _g1_whitelist_match(ctx) is not None:  # G1 前置保护:禁止规划阶段先调模型
+    if _g1_whitelist_match(ctx) is not None:  # 前置保护:禁止规划阶段先调模型
         return
     agent = ctx.agent
     plan_obj, step_routes = await asyncio.to_thread(agent._plan_task, ctx.task, ctx.sched)

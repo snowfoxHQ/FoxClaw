@@ -1,7 +1,7 @@
 """DesktopService —— 桌面操控的 async 感知/操作接入层。
 
 与 BrowserService 同构：可选依赖优雅降级，同步后端派发到工作线程，
-感知统一走 observe（SC-03），操作统一走 check_action（SC-08）。
+感知统一走 observe，操作统一走 check_action。
 操作动作名约定为 `category:sub`，如 `mouse:click` / `shell:run` / `file:write`。
 """
 import asyncio

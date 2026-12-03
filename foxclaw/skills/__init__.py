@@ -37,7 +37,7 @@ def reset_loop_session(token) -> None:
 
 
 class _ClaimedTask:
-    """认领执行的任务身份壳:Broker Grant 绑定 task_id=contract_id(G3·第二刀)。"""
+    """认领执行的任务身份壳:Broker Grant 绑定 task_id=contract_id(第二刀)。"""
 
     def __init__(self, contract_id: str):
         self.task_id = contract_id
@@ -245,10 +245,10 @@ class SkillAdapter:
                         reason: str, detail: dict | None = None) -> None:
         """把 skill 执行终态记入统一治理审计流(governance.decision, layer=skill)。
 
-        审计器从 policy_gate.auditor 取(standalone 无 gate → 无审计,与既有降级策略一致);
-        correlation_id 用权限裁决的 decision_id(P3-4:同一 invoke 的「裁决→执行」可 join);
-        早于权限管线的出口(封杀/pre钩子)没有裁决,correlation_id 为空。
-        审计失败绝不影响调用(审计器内部已兜异常)。"""
+ 审计器从 policy_gate.auditor 取(standalone 无 gate → 无审计,与既有降级策略一致);
+ correlation_id 用权限裁决的 decision_id:同一 invoke 的「裁决→执行」可 join);
+ 早于权限管线的出口(封杀/pre钩子)没有裁决,correlation_id 为空。
+ 审计失败绝不影响调用(审计器内部已兜异常)。"""
         gate = self.policy_gate
         auditor = getattr(gate, "auditor", None) if gate is not None else None
         if auditor is None:
@@ -307,7 +307,7 @@ class SkillAdapter:
                                 confirmed=confirmed, mode=mode,
                                 taint_level=taint_level, taint_threshold=taint_threshold,
                                 pre_approved=pre_approved)
-        # G2-1:裁决号贯穿到受控凭证使用 —— Broker 授权证明绑定 PolicyGate 裁决。
+        # :裁决号贯穿到受控凭证使用 —— Broker 授权证明绑定 PolicyGate 裁决。
         _decision_id = str(getattr(verdict, "decision_id", "") or "") if verdict is not None else ""
         if decision.decision == "deny":
             return SkillResult(skill.id, False, status="blocked",
@@ -406,16 +406,16 @@ class SkillAdapter:
                                message=f"调用失败: {e}",
                                execution_backend="blocked" if _is_write else "")
 
-    # ── G3·第二刀:client_delegated 认领执行(claim → 本地精确执行 → report) ──
+    # ── 第二刀:client_delegated 认领执行(claim → 本地精确执行 → report) ──
 
     def claim_and_execute(self, skill: SkillSpec, contract_id: str) -> SkillResult:
         """认领已授权契约并本地精确执行,回报证据。T11 闭环的执行半环。
 
-        - 认领返回的 steps/args 是被批准的精确指令,不替换不增删参数;
-        - 本地执行绑定契约任务身份:task_id=contract_id、decision_id=serve:{cid}
-          (Broker Grant 据此绑定,G2-1 受控凭证通道复用);
-        - 无论执行成败都必须回报,否则契约停在 executing 直至超时(execution_unknown)。
-        """
+ - 认领返回的 steps/args 是被批准的精确指令,不替换不增删参数;
+ - 本地执行绑定契约任务身份:task_id=contract_id、decision_id=serve:{cid}
+ (Broker Grant 据此绑定, 受控凭证通道复用);
+ - 无论执行成败都必须回报,否则契约停在 executing 直至超时(execution_unknown)。
+ """
         claimed = self.executor.claim_execution(contract_id)
         if claimed.status != "executing":
             return SkillResult(skill.id, False, status="blocked",
@@ -611,11 +611,11 @@ class SkillAdapter:
         """web_api + secret_ref 且无守门人时,经 CredentialBroker
         受控执行:授权证明绑定 PolicyGate 裁决(decision_id)与任务身份,key 不进主进程。
 
-        fail-closed:Broker 不可达/拒绝 → blocked(),绝不回退到进程内直发。
+        fail-closed:Broker 不可达/拒绝 → blocked，绝不回退到进程内直发。
         返回 None = Broker 未启用(FOXCLAW_CREDENTIAL_BROKER≠1),由旧路径接管
         (旧路径本就不携带凭证,ref 仅存于守门人/Broker vault,无明文暴露)。
         任务身份:活动 TaskContext(_active_tc)优先,回退循环会话 _loop_session;
-        两者皆缺 → blocked(Grant 必须绑定任务,)。
+        两者皆缺 → blocked（Grant 必须绑定任务）。
         """
         from ..security import broker_runtime
 

@@ -80,9 +80,9 @@ def _save_key(name: str, key: str, base_url: str = "") -> dict:
 
 def _mirror_to_broker_vault(name: str, key: str, base_url: str = "") -> None:
     """Broker 启用时把 key 同步进 Broker Vault(ref=llm:<name>),供受控
-    使用路径(连通性测试 + 聊天凭证代理 G2-3);base_url 一并登记 ref→upstream
-    (代理只转发已登记 ref,防开放代理)。best-effort:失败只告警 —— keyring
-    路径仍是 model_router 的数据源,同步失败只影响受控路径,不破坏现状。"""
+ 使用路径(连通性测试 + 聊天凭证代理);base_url 一并登记 ref→upstream
+ (代理只转发已登记 ref,防开放代理)。best-effort:失败只告警 —— keyring
+ 路径仍是 model_router 的数据源,同步失败只影响受控路径,不破坏现状。"""
     if not (key or "").strip():
         return
     try:

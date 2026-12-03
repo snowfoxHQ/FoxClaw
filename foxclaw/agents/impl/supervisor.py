@@ -264,7 +264,7 @@ class SupervisorAgent(CognitiveAgent):
                 )
                 break
             new_routes = [(s["name"], s["agent"]) for s in replan["steps"]]
-            # A6:修正计划里已被权限拒绝的步骤不再重试转派——被拒结论跟随任务走
+            # :修正计划里已被权限拒绝的步骤不再重试转派——被拒结论跟随任务走
             _pre = len(new_routes)
             new_routes = [(n, a) for n, a in new_routes if not is_denied(context, n)]
             _dropped = _pre - len(new_routes)
@@ -322,7 +322,7 @@ class SupervisorAgent(CognitiveAgent):
         for idx, (subtask, ag) in enumerate(step_routes, 1):
             if ag not in subagents:
                 ag = self._coerce_agent(ag, subtask, subagents)
-            # A6:被权限拒绝的子任务不再转派任何 Agent——拒绝结论跟随任务走
+            # :被权限拒绝的子任务不再转派任何 Agent——拒绝结论跟随任务走
             if is_denied(context, subtask):
                 self._think(
                     content=f"第{idx}步「{subtask}」已被权限拒绝,不转派执行",
@@ -429,7 +429,7 @@ class SupervisorAgent(CognitiveAgent):
 
         async def run_group(ag, items):
             for idx, subtask in items:
-                # A6:被权限拒绝的子任务不再转派任何 Agent
+                # :被权限拒绝的子任务不再转派任何 Agent
                 if is_denied(context, subtask):
                     q.publish(batch, ag, {"idx": idx, "subtask": subtask, "agent": ag,
                                           "output": f"该子任务已被权限拒绝,不再转派执行:{subtask}",
@@ -530,10 +530,10 @@ class SupervisorAgent(CognitiveAgent):
 
     async def _dispatch_single(self, task, target, sched, session_id,
                                subagents, context, memories, plan_obj) -> dict:
-        """单 Agent 分发(从原 _run_task_body 抽出,行为逐字一致,除两点 P1-1 变更):
-        ① execution.completed 不再在此手动 publish——改由 base 模板 `_emit_execution`
-          统一发一条**任务级**事件(子 Agent 调用带 _no_emit=True 仍不双发);
-        ② 返回体不再带 session_id/agent/thought_summary(由 base 模板统一组装)。"""
+        """单 Agent 分发(从原 _run_task_body 抽出,行为逐字一致,除两点 变更):
+ ① execution.completed 不再在此手动 publish——改由 base 模板 `_emit_execution`
+ 统一发一条**任务级**事件(子 Agent 调用带 _no_emit=True 仍不双发);
+ ② 返回体不再带 session_id/agent/thought_summary(由 base 模板统一组装)。"""
         pm: Any = getattr(self, "_process_manager", None)
         proc = pm.create(task, agent_id=target, schedule=sched.to_dict()) if pm else None
 

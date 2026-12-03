@@ -1,4 +1,4 @@
-"""FoxClaw — 观察权限通道 (Observation Permission · SC-02)。
+"""FoxClaw — 观察权限通道 (Observation Permission ·)。
 
 感知(读屏/读页/读剪贴板)与操作(写/发/付)是正交风险:感知暴露隐私,操作产生
 副作用。观察通道独立授权,不复用操作通道的 read;未授权一律 fail-closed。
@@ -39,10 +39,10 @@ def _hits(patterns: list[str], key: str) -> bool:
 def evaluate_observation(obs, rules: ObservationRules | None = None) -> ObservationDecision:
     """观察通道判定(鸭子类型:取 obs.source / obs.scope)。
 
-    顺序:未声明 source → fail-closed 拒;deny 命中 → 拒;allow 命中(scope 覆盖) → 放;
-    其余 → 拒(未授权不观察)。污点不在此层判定——SC-03 污点传播由 taint_level(source)
-    按来源单一事实源决定(见 observe),sensitivity 仅是 SC-02 的意图语义标签。
-    """
+ 顺序:未声明 source → fail-closed 拒;deny 命中 → 拒;allow 命中(scope 覆盖) → 放;
+ 其余 → 拒(未授权不观察)。污点不在此层判定—— 污点传播由 taint_level(source)
+ 按来源单一事实源决定(见 observe),sensitivity 仅是 的意图语义标签。
+ """
     rules = rules or ObservationRules()
     source = getattr(obs, "source", "")
     scope = getattr(obs, "scope", "")
@@ -85,12 +85,12 @@ def _serialize(raw) -> str:
 
 async def observe(policy_gate, perceive, source, scope, sensitivity="public",
                   rules=None) -> ObservationResult:
-    """统一感知准入边界(SC-03)。Agent 与 API 共用;perceive 依赖注入(不 import browser)。
+    """统一感知准入边界。Agent 与 API 共用;perceive 依赖注入(不 import browser)。
 
-    硬约束:先 check_observation 后 perceive——deny 时绝不到达 perceive();放行后的结果
-    必过 wrap_untrusted(source) 才返回,未包装感知数据无出口。污点按来源分级
-    (taint_level(source)):browser=个人数据级、screen=最高敏感级。
-    """
+ 硬约束:先 check_observation 后 perceive——deny 时绝不到达 perceive;放行后的结果
+ 必过 wrap_untrusted(source) 才返回,未包装感知数据无出口。污点按来源分级
+ (taint_level(source)):browser=个人数据级、screen=最高敏感级。
+ """
     from .intent import ObservationIntent
     verdict = policy_gate.check_observation(
         ObservationIntent(source, scope, sensitivity), rules=rules)

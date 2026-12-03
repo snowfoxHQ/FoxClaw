@@ -30,8 +30,8 @@ async def browser_status():
 @app.get("/api/browser/perceive")
 async def browser_perceive():
     """只感知当前页面语义结构(带编号的可交互元素 + 摘要),不改变页面。
-    SC-03:经统一感知准入边界(observe)——权限放行后才感知;结果带 wrapped/source/taint;
-    未授权 fail-closed 拒绝,不再直接返回原始感知。"""
+ :经统一感知准入边界(observe)——权限放行后才感知;结果带 wrapped/source/taint;
+ 未授权 fail-closed 拒绝,不再直接返回原始感知。"""
     r = await _api.os_instance().observe(source="browser", scope="page:*", sensitivity="private")
     if not r.allowed:
         return {"ok": False, "denied": True, "reason": r.reason,
@@ -46,9 +46,9 @@ async def browser_perceive():
 @app.post("/api/browser/act")
 async def browser_act(p: BrowserActPayload):
     """执行一个 Web 动作,返回校验后最新语义结构。
-    SC-08:先经操作意图授权边界(os.browser_act → check_action),deny/confirm fail-closed
-    拒绝,不再直接执行;write 副作用动作需前端带 confirmed=true **和**首次调用返回的
-    confirm_nonce 才放行(nonce 一次性、绑参数、5 分钟过期)。"""
+ :先经操作意图授权边界(os.browser_act → check_action),deny/confirm fail-closed
+ 拒绝,不再直接执行;write 副作用动作需前端带 confirmed=true **和**首次调用返回的
+ confirm_nonce 才放行(nonce 一次性、绑参数、5 分钟过期)。"""
     payload = p.model_dump()
     confirmed = payload.pop("confirmed", False)
     confirm_nonce = payload.pop("confirm_nonce", "")

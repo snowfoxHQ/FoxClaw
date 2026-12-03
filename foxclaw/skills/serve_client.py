@@ -56,7 +56,7 @@ class ServeClient:
         self._known_contracts: dict[str, str] = {}
         self._uncertain_keys: set[str] = set()
         self._known_lock = threading.Lock()
-        # G3·第二刀:认领执行日志(auth 文档要求 journal by contract_id;
+        # 第二刀:认领执行日志(auth 文档要求 journal by contract_id;
         # 防止本进程重复认领,并为 evidence_write_failed 重试回报保留 grant/steps)
         self._execution_journal: dict[str, dict] = {}
         if start_monitor and self.serve_url and self._token:
@@ -141,7 +141,7 @@ class ServeClient:
                 reason = type(exc).__name__
         snapshot = {"status": state, "checked_at": time.time(), "reason": reason}
         if state in ("ok", "degraded"):
-            # G3/T11 收尾:保留租户能力明细(executor 执行模式等),供路由决策
+            # /T11 收尾:保留租户能力明细(executor 执行模式等),供路由决策
             try:
                 snapshot["tenants"] = data.get("tenants") or {}
             except Exception:
@@ -269,7 +269,7 @@ class ServeClient:
         return ServeResult(status, self._category(status), data,
                            str(data.get("reason") or ""))
 
-    # ── G3·第二刀:client_delegated 认领/回报 ─────────────────────────────
+    # ── 第二刀:client_delegated 认领/回报 ─────────────────────────────
 
     def journal_entry(self, contract_id: str) -> dict | None:
         with self._known_lock:

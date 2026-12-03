@@ -1,4 +1,4 @@
-"""M5 · 上下文压缩 · 工具消息配对保护(回归)。
+""" · 上下文压缩 · 工具消息配对保护(回归)。
 
 病根:压缩器原按**条数**切 keep_recent,边界若切在一轮 function-calling
 中间,会切出「有 tool 结果、但其 assistant.tool_calls 已被摘要掉」的孤立

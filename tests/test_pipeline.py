@@ -1,11 +1,11 @@
 """
-认知管线(Cognitive Pipeline, v2 ② Step1 抽壳)测试 —— 全离线,不建整机。
+认知管线(Cognitive Pipeline, 抽壳)测试 —— 全离线,不建整机。
 
 覆盖:
-  1. 默认管线 recall→act:stage 按序执行,ctx 逐步填充(memories→result/extra),trace 记录顺序
-  2. 同步/异步 stage 混跑
-  3. 可插桩:往 stages 里插入一个自定义 stage,按位置执行(为后续 verify/reflect/plan 铺路)
-  4. 异常透传:stage 抛异常向上传播(由 run_task 统一兜底,管线本身不吞)
+ 1. 默认管线 recall→act:stage 按序执行,ctx 逐步填充(memories→result/extra),trace 记录顺序
+ 2. 同步/异步 stage 混跑
+ 3. 可插桩:往 stages 里插入一个自定义 stage,按位置执行(为后续 verify/reflect/plan 铺路)
+ 4. 异常透传:stage 抛异常向上传播(由 run_task 统一兜底,管线本身不吞)
 """
 import sys, asyncio
 from pathlib import Path

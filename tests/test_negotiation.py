@@ -48,7 +48,7 @@ def test_negotiation():
 
 
     class _Caps:
-        """假能力注册中枢:Orchestrator 经它惰性解析 agents(P1-3 打断对象环)。"""
+        """假能力注册中枢:Orchestrator 经它惰性解析 agents(打断对象环)。"""
         def __init__(self, agents): self._a = agents
         def get(self, name): return self._a if name == "agents" else None
 

@@ -1,11 +1,11 @@
 """任务结算绑定回归。
 
 锁住三件事:
-  ① `settle_task_status` 的判定阶梯:COMPLETED / PARTIAL / FAILED / INTERRUPTED / BLOCKED;
-     降级(STUB/DEGRADED)与「全部模型失败」文本绝不冒充 COMPLETED(M03/M04);
-  ② 工具事实决定 PARTIAL:账本落账成功 + 分析未完成 → PARTIAL(M09,不靠字符串判成败);
-  ③ `_run_task_core` 把统一状态写进 `resp["task_status"]` 并如实落到 task_finished,
-     与既有 `resp["status"]`(skill_status / needs_confirmation)并存不覆盖。
+ ① `settle_task_status` 的判定阶梯:COMPLETED / PARTIAL / FAILED / INTERRUPTED / BLOCKED;
+ 降级(STUB/DEGRADED)与「全部模型失败」文本绝不冒充 COMPLETED(3/4);
+ ② 工具事实决定 PARTIAL:账本落账成功 + 分析未完成 → PARTIAL(9,不靠字符串判成败);
+ ③ `_run_task_core` 把统一状态写进 `resp["task_status"]` 并如实落到 task_finished,
+ 与既有 `resp["status"]`(skill_status / needs_confirmation)并存不覆盖。
 """
 from __future__ import annotations
 
@@ -43,18 +43,18 @@ def test_real_and_fallback_are_completed():
 
 
 def test_all_providers_failed_is_failed():
-    # M03:全是失败文本,绝不标真实完成
+    # 3:全是失败文本,绝不标真实完成
     assert settle_task_status(
         _col(cs.DEGRADED), "全部模型失败,本次回复不可信") == cs.FAILED
 
 
 def test_stub_is_not_completed():
-    # M04:Stub 占位文本不是业务结果
+    # 4:Stub 占位文本不是业务结果
     assert settle_task_status(_col(cs.STUB), "【离线模式】你好") == cs.FAILED
 
 
 def test_degraded_with_verified_tool_fact_is_partial():
-    # M09:账本落账成功(工具事实在),分析未完成 → PARTIAL
+    # 9:账本落账成功(工具事实在),分析未完成 → PARTIAL
     col = _col(cs.DEGRADED, trace=_exec_steps("verified"))
     assert settle_task_status(col, "已记账 105 元") == cs.PARTIAL
 

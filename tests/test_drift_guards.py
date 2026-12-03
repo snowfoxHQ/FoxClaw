@@ -4,10 +4,10 @@
 钉成测试,三层中最容易漏的两层:
 
 - 默认值快照:治理开关 opt-in → default-on 的悄悄漂移(Hestia 化最常见入口)。
-  改默认值必须有意更新本快照并在提交信息里写理由。
+ 改默认值必须有意更新本快照并在提交信息里写理由。
 - 冷启动回归(D01/D06):清空全部治理开关后,Local 核心路径仍完整可用 ——
-  Serve/守门人/Broker 不是核心功能的强制依赖。
-- import 门禁(F08):企业侧命名空间/重框架依赖不得进入 foxclaw。
+ Serve/守门人/Broker 不是核心功能的强制依赖。
+- import 门禁(8):企业侧命名空间/重框架依赖不得进入 foxclaw。
 
  drift 判定问题:这是在增强个人智能体的能力,还是在增强管理个人智能体的
 平台的能力?测试红 = 你正在做后者。
@@ -37,7 +37,7 @@ _GOVERNANCE_SWITCHES = [
     # FOXCLAW_CRED_VAULT_KEY 是部署注入的主密钥(非治理开关),不入快照。
 ]
 
-# 企业侧命名空间/重框架依赖:出现即为架构违例(F08)。按需扩充。
+# 企业侧命名空间/重框架依赖:出现即为架构违例(8)。按需扩充。
 _FORBIDDEN_IMPORT_ROOTS = [
     "snowserve",      # 企业侧治理本体(双模的 Serve 侧),foxclaw 只允许薄 client 且经懒加载的独立实现
     "kubernetes",     # 企业基础设施
@@ -100,7 +100,7 @@ def test_local_cold_start_without_governance(monkeypatch):
         pytest.fail(f"冷启动客户端装配被非配置因素阻断: {e}")
 
 
-# ── import 门禁(F08:不依赖组织/租户/企业侧命名空间) ─────────────────────
+# ── import 门禁(8:不依赖组织/租户/企业侧命名空间) ─────────────────────
 
 
 def _iter_py_files():
@@ -135,9 +135,9 @@ def test_no_enterprise_namespace_imports():
         + ", ".join(offenders))
 
 
-# ── G4 边界门禁(Browser/Desktop Worker 面不触碰凭证面;T12/D03 配套) ────────
+# ── 边界门禁(Browser/Desktop Worker 面不触碰凭证面;T12/D03 配套) ────────
 
-# 凭证面模块:Browser/Desktop Worker 面出现任一 import 即为违例(G4 工作项 3/4)。
+# 凭证面模块:Browser/Desktop Worker 面出现任一 import 即为违例(工作项 3/4)。
 # 凭证读取集中在 skill/broker/sentinel 路径;Worker 面只有动作语义,没有凭证语义。
 _CREDENTIAL_FACE_MODULES = ("foxclaw.core.secrets", "foxclaw.security")
 
@@ -154,11 +154,11 @@ def _resolved_module(node) -> list[str]:
 
 
 def test_worker_planes_never_import_credential_face():
-    """G4 工作项 3/4:browser/desktop Worker 面不得 import 凭证面。
+    """ 工作项 3/4:browser/desktop Worker 面不得 import 凭证面。
 
-    凭证语义(密钥加载/Vault/Broker)只存在于 skill/sentinel/broker 路径;
-    Worker 面引入凭证语义 = 凭证泄漏面扩大,必须先过评审并同步宪章。
-    """
+ 凭证语义(密钥加载/Vault/Broker)只存在于 skill/sentinel/broker 路径;
+ Worker 面引入凭证语义 = 凭证泄漏面扩大,必须先过评审并同步宪章。
+ """
     offenders: list[str] = []
     for plane in ("browser", "desktop"):
         for py in (_pkg_root() / plane).rglob("*.py"):
@@ -176,11 +176,11 @@ def test_worker_planes_never_import_credential_face():
 
 
 def test_browser_driver_never_attaches_persistent_profile():
-    """G4 工作项 1/2 + 验收「Agent 无法导出浏览器 Cookie」的结构性依据。
+    """ 工作项 1/2 + 验收「Agent 无法导出浏览器 Cookie」的结构性依据。
 
-    Browser 只用 chromium.launch 临时实例:无 user_data_dir(不指向用户 profile)、
-    无 CDP 直连、无 storage_state 导出。出现任一字符串 = 引入持久会话/导出面。
-    """
+ Browser 只用 chromium.launch 临时实例:无 user_data_dir(不指向用户 profile)、
+ 无 CDP 直连、无 storage_state 导出。出现任一字符串 = 引入持久会话/导出面。
+ """
     banned = ("user_data_dir", "connect_over_cdp", "--remote-debugging-port",
               "storage_state")
     hits: list[str] = []
