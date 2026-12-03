@@ -23,7 +23,7 @@ STATUS_IN_PROGRESS = "in_progress"
 # 终态沿用 P0-03.3 的统一结算状态(COMPLETED/PARTIAL/FAILED/INTERRUPTED/BLOCKED)。
 TERMINAL_STATUSES = frozenset({"COMPLETED", "PARTIAL", "FAILED", "INTERRUPTED", "BLOCKED"})
 # 任务终态回调注册表(G2-2:CredentialBroker 在此挂 revoke_task —— 任务结算即
-# 撤销其全部有效 Grant,基准 §5.2 规则 10)。回调异常被吞,不影响任务结算。
+# 撤销其全部有效 Grant,)。回调异常被吞,不影响任务结算。
 _terminal_hooks = []
 
 CRITERION_RESULTS = ("pending", "pass", "fail", "unknown")
@@ -75,7 +75,7 @@ class TaskContext:
             "created_at": float(d.get("created_at") or time.time()),
             "updated_at": float(d.get("updated_at") or time.time()),
             "resumed_from": _clip(d.get("resumed_from"), 128),
-            # 【G4·三通道】任务级通道声明(创建时定,与 constraints 同为不可放宽项)
+            # 任务级通道声明(创建时定,与 constraints 同为不可放宽项)
             # + 能力探测证据(只认探测结果,授权结果绝不进这里,见 channel_policy)。
             "channel_plan": self._norm_plan(d.get("channel_plan")),
             "channel_probes": _bounded(d.get("channel_probes") or []),
@@ -100,7 +100,7 @@ class TaskContext:
         """任务开始时创建:验收条件由 goal + constraints 显式生成。
         goal 是语义要求(无法确定性验证 → 初始 unknown,不许假装 pass);
         每条用户约束是约束检查(初始 pending,G3 接确定性检查器)。
-        channel_plan(G4):子目标的通道声明 {preferred, fallback},创建时定,
+        channel_plan:子目标的通道声明 {preferred, fallback},创建时定,
         创建后不可改(与 constraints 同为不可放宽项)。"""
         goal = _clip(goal, _GOAL)
         if isinstance(constraints, str):  # 防御:传字符串别被逐字符拆开
@@ -224,7 +224,7 @@ def on_task_terminal(cb) -> None:
         self._touch()
 
     def add_probe(self, channel: str, ok: bool, detail: str = ""):
-        """【G4】能力探测结果(证据,非授权):只由 channel_policy.record_probe 落账。"""
+        """能力探测结果(证据,非授权):只由 channel_policy.record_probe 落账。"""
         self._data["channel_probes"] = _bounded(
             self._data["channel_probes"]
             + [{"channel": channel, "ok": bool(ok), "detail": _clip(detail, 200),
@@ -250,7 +250,7 @@ def on_task_terminal(cb) -> None:
         self._touch()
 
     def update_criterion_result(self, criterion_id: str, result: str) -> bool:
-        """只允许更新验证结果,不允许改验收条件的文本/类别(基准 §L4:不得中途放宽)。"""
+        """只允许更新验证结果,不允许改验收条件的文本/类别。"""
         if result not in CRITERION_RESULTS:
             return False
         for c in self._data["acceptance_criteria"]:

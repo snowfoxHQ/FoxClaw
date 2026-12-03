@@ -1,7 +1,7 @@
 """
 Foxclaw — 工具注册表(ToolRegistry / P2 function-calling)
 
-病根(见 docs/internal/TOOL_USE_PLAN.md §0):系统里散落多套"用关键词猜用户意图"的
+病根(见  ):系统里散落多套"用关键词猜用户意图"的
 启发式(_model_augment / _skill_augment …),各管一摊、彼此不知情,加一处碰坏一处。
 根因是 LLM 从没机会"自己决定用哪个工具"。
 
@@ -193,7 +193,7 @@ TOOL_CAPABILITIES: dict[str, dict] = {
 }
 _DEFAULT_CAP = {"side_effect": "write", "read_only": False, "external": True, "destructive": False}
 
-# 复核者裁定 2026-11-16:分离「执行状态」与「业务结果」两个维度——只读工具
+# 分离「执行状态」与「业务结果」两个维度——只读工具
 # 成功执行但查询无命中,是合法执行结果(执行=SUCCESS,业务=EMPTY),必须落盘
 # 可追溯证据,不得与失败(异常/超时/权限拒绝/参数错)混同。标记为模块常量,
 # 生产方(_invoke_tool,仅 read_only 工具)与消费方(verify/_settle)按常量等值

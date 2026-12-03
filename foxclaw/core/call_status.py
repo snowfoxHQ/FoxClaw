@@ -1,4 +1,4 @@
-"""调用级状态对象 + 任务级收集器(P0-03.1)。
+"""调用级状态对象 + 任务级收集器。
 
 替代「Router 全局降级标记」与「Agent 实例暂存字段」两种归属方式:
 - Router 级布尔 `_call_degraded` 会被并发任务互相串扰(任务 A 降级、任务 B 读到);
@@ -118,7 +118,7 @@ class TaskCallCollector:
         return bool(snap) and all(s.state == REAL for s in snap)
 
 
-# 任务级结算状态(P0-03.3)。与 resp["status"](skill_status / needs_confirmation)
+# 任务级结算状态。与 resp["status"](skill_status / needs_confirmation)
 # 并存但语义不同:task_status 是统一生命周期,status 是既有确认闭环字段。
 COMPLETED = "COMPLETED"      # 必需业务结果 + 后置条件全满足
 PARTIAL = "PARTIAL"          # 部分真实结果(工具事实在,最终解释降级)

@@ -227,7 +227,7 @@ class SkillAdapter:
         不带污点,permission.evaluate 的 Stage 3.5 形同虚设 → 「知识库/记忆被取回后经技能
         外发」少一道闸。调用方(agents/mixins/skillbox.py)按 `_taint_get(agent)` 传入。
 
-        `pre_approved`(A3):原始请求已明确包含该动作(调用方确定性判定),
+        `pre_approved`:原始请求已明确包含该动作(调用方确定性判定),
         Stage 4 常规确认免除——不重复问一遍用户已经说过的事;pay/destructive 不适用。
         """
         from .permission import evaluate
@@ -243,7 +243,7 @@ class SkillAdapter:
 
     def _audit_terminal(self, skill: SkillSpec, verdict, outcome: str,
                         reason: str, detail: dict | None = None) -> None:
-        """【P2-0】把 skill 执行终态记入统一治理审计流(governance.decision, layer=skill)。
+        """把 skill 执行终态记入统一治理审计流(governance.decision, layer=skill)。
 
         审计器从 policy_gate.auditor 取(standalone 无 gate → 无审计,与既有降级策略一致);
         correlation_id 用权限裁决的 decision_id(P3-4:同一 invoke 的「裁决→执行」可 join);
@@ -482,7 +482,7 @@ class SkillAdapter:
 
     def _dispatch(self, skill: SkillSpec, args: dict, downgrade: bool,
                   decision_id: str = "") -> SkillResult:
-        """按 kind 实际分派调用。decision_id(G2-1)供受控凭证路径绑定裁决。"""
+        """按 kind 实际分派调用。decision_id供受控凭证路径绑定裁决。"""
         if skill.kind == "local" and skill.handler:
             out = skill.handler(**args)
             return SkillResult(skill.id, True, output=out if isinstance(out, dict)
@@ -608,14 +608,14 @@ class SkillAdapter:
 
     def _invoke_web_via_broker(self, skill: SkillSpec, args: dict,
                                decision_id: str = "") -> "SkillResult | None":
-        """【G2-1·第二条生产路径】web_api + secret_ref 且无守门人时,经 CredentialBroker
+        """web_api + secret_ref 且无守门人时,经 CredentialBroker
         受控执行:授权证明绑定 PolicyGate 裁决(decision_id)与任务身份,key 不进主进程。
 
-        fail-closed:Broker 不可达/拒绝 → blocked(基准 §5.2),绝不回退到进程内直发。
+        fail-closed:Broker 不可达/拒绝 → blocked(),绝不回退到进程内直发。
         返回 None = Broker 未启用(FOXCLAW_CREDENTIAL_BROKER≠1),由旧路径接管
         (旧路径本就不携带凭证,ref 仅存于守门人/Broker vault,无明文暴露)。
         任务身份:活动 TaskContext(_active_tc)优先,回退循环会话 _loop_session;
-        两者皆缺 → blocked(Grant 必须绑定任务,基准 §5.1)。
+        两者皆缺 → blocked(Grant 必须绑定任务,)。
         """
         from ..security import broker_runtime
 

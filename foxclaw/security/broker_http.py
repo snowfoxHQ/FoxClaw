@@ -1,7 +1,7 @@
-"""受控 HTTP 执行(凭证隔离基准 §6.1 模式 A):Broker 进程内注入凭证。
+"""受控 HTTP 执行( 模式 A):Broker 进程内注入凭证。
 
 凭证只在 Broker 进程内取自 Vault 并注入 Authorization;响应体若回显凭证,
-替换为 [REDACTED](§6.1「返回结果不得包含原始凭证」)。错误一律抛
+替换为 [REDACTED](「返回结果不得包含原始凭证」)。错误一律抛
 CredentialDenied,由 Broker 统一按默认拒绝处理。
 """
 from __future__ import annotations

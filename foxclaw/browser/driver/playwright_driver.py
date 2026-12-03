@@ -9,7 +9,7 @@ PlaywrightDriver —— 默认底层驱动实现。
 没有依赖 accessibility tree API（虽然更准确，但部分 headless 场景下
 获取成本更高），这是 v1 的工程妥协，标注在这里方便后续替换。
 
-【融合适配 A1/A2】
+
 - playwright 在 Foxclaw 里是**可选依赖**（extra `browser`），所以 import
   刻意放进 __init__ 而非模块顶层：仅"真正构造 driver"时才需要 playwright，
   `import foxclaw.browser` 本身不拖 playwright，缺失时子系统优雅降级而非崩溃。

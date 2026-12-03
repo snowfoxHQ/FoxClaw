@@ -4,7 +4,7 @@ SessionManager —— 单浏览器会话的生命周期管理与组件组装。
 v1.0 明确只支持单会话（对应审计里"v1不做分布式/多浏览器集群"的边界）。
 多会话池、并发调度属于 Infrastructure Plane，v2 再做。
 
-【融合注记 A2】本类构造即 launch chromium（有线程亲和性），
+本类构造即 launch chromium（有线程亲和性），
 必须始终在 BrowserService 的同一条专用工作线程上构造与调用。
 """
 

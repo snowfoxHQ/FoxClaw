@@ -53,7 +53,7 @@ class GlobalSituation:
 class Orchestrator:
     """主管编排引擎:汇总态势 + 路由跨 Agent 请求到目标守门人。
 
-    【P1-3】不再直接持有 agents 字典,而是持 CapabilityRegistry、按需惰性解析
+    不再直接持有 agents 字典,而是持 CapabilityRegistry、按需惰性解析
     (打断 Supervisor⇄Orchestrator 直接环:主管持有本引擎,本引擎经注册表解析 agents,
     不再反向直接持有含主管的 agents 字典)。"""
 
@@ -111,7 +111,7 @@ class Orchestrator:
         return req
 
     def _audit_verdict(self, req: CrossAgentRequest) -> None:
-        """【P1-3】把本次裁决记入统一治理审计流(governance.decision)。
+        """把本次裁决记入统一治理审计流(governance.decision)。
 
         correlation_id=req.id:negotiate 的多轮裁决共用同一 req.id ⇒ 协商链可 join;
         每次裁决的 decision_id 各自独立(由审计器生成)。审计失败绝不影响路由。"""

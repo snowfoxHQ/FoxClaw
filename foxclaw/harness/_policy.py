@@ -64,7 +64,7 @@ class PolicyMixin:
     def _trigger_policy_learning(self, node: ThoughtNode, result: HarnessResult):
         """BLOCK 事件 → 规则候选进 **shadow_rules(不生效)** → 影子观察 → promote/discard。
 
-        【P0-1】原为「BLOCK → 规则直接写 rules + reindex → 下次 check 立即生效」——
+        原为「BLOCK → 规则直接写 rules + reindex → 下次 check 立即生效」——
         在线无验证学习是真实风险(一次偶发 BLOCK 就永久改变判定)。改后:
           · 规则级:候选进 shadow_rules,观察 N 次达标才 promote(生效)/discard;
           · 权重级:保持现状(触发维度 +0.05 归一化)——文稿只影子化规则级,权重微调风险低;
@@ -227,7 +227,7 @@ class PolicyMixin:
         })
 
     def rollback(self, rule_id: str) -> bool:
-        """【P0-1 回滚】把一条已生效规则撤出生效集(误 promote 的后悔药)。
+        """把一条已生效规则撤出生效集(误 promote 的后悔药)。
 
         规则从 rules 移回 shadow_rules 并标记 rolled_back(不再生效、保留可审计),
         重建索引 + 记 history + 发事件。找不到返回 False。"""

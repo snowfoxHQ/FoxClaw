@@ -169,7 +169,7 @@ class SupervisorAgent(CognitiveAgent):
         返回 (plan, step_routes) 或 (None, None)。
         step_routes: [(子任务文本, 该去的子Agent)],让 planner 的拆解真正映射到 Agent。
 
-        【P0-1】FOXCLAW_LLM_PLAN=1 时优先 LLM 规划(function-calling 拆解+路由);
+        FOXCLAW_LLM_PLAN=1 时优先 LLM 规划(function-calling 拆解+路由);
         不可用/失败/单步 → 回退下方规则拆解(行为不变)。
         """
         llm = self._llm_plan(task)
@@ -189,7 +189,7 @@ class SupervisorAgent(CognitiveAgent):
             return None, None
 
     def _llm_plan(self, task: str):
-        """【P0-1】LLM 驱动规划：function-calling 拆解任务并路由到子 Agent。
+        """LLM 驱动规划：function-calling 拆解任务并路由到子 Agent。
 
         返回 (plan, step_routes) 或 None(未开启/不支持 tools/失败/单步)。
         单步返回 None 交回 _route 关键词路由，不改变单步行为。
@@ -228,7 +228,7 @@ class SupervisorAgent(CognitiveAgent):
         return plan, step_routes
 
     def _replan_enabled(self) -> bool:
-        """【P0-1】反思重规划是否可用：opt-in + 模型支持 tools + 有子 Agent。"""
+        """反思重规划是否可用：opt-in + 模型支持 tools + 有子 Agent。"""
         from ...planning.llm_planner import replan_enabled
         return (replan_enabled()
                 and not self.router.is_stub
@@ -237,7 +237,7 @@ class SupervisorAgent(CognitiveAgent):
 
     async def _replan_and_redo(self, task, sched, session_id, subagents,
                                context, memories, dispatch_result, max_rounds: int = 2):
-        """【P0-1】反思重规划：多步执行含失败时，用 LLM 反思并产出修正计划，重新执行。
+        """反思重规划：多步执行含失败时，用 LLM 反思并产出修正计划，重新执行。
 
         返回最终 dispatch_result（成功则为最后一次执行结果；失败/不可用则保留最后结果）。
         循环最多 max_rounds 轮防死循环；每轮先反思再执行，成功即停。

@@ -121,7 +121,7 @@ class CompositionResult:
 
     @property
     def is_pending(self) -> bool:
-        """【P2-2】是否处于待确认暂停态。"""
+        """是否处于待确认暂停态。"""
         return self.pending_confirmation is not None
 
     @property
@@ -221,7 +221,7 @@ def compose(plan_obj: Plan, registry, adapter, confirmed: bool = False,
       · pending —— 遇到 needs_confirmation,**暂停(不回滚)**,待用户确认后续跑
       · failed  —— 遇到 blocked/circuit_open/error/timeout,逆序回滚补偿
 
-    【P2-2】needs_confirmation 不再当失败处理:暂停而非回滚,避免撤销已完成的
+    needs_confirmation 不再当失败处理:暂停而非回滚,避免撤销已完成的
     有效步骤(反例:创建日程已成功、发邮件待确认,旧逻辑会把日程回滚掉)。
     可选 resume_state(上次 compose 的 pending_confirmation)用于从断点续跑:
     恢复已完成步骤的 upstream/executed 现场,跳过 resume_at 之前的步骤。
@@ -336,12 +336,12 @@ class PipelineResult:
 
     @property
     def pending_confirmation(self) -> dict | None:
-        """【P2-2】待确认状态(若无则 None)。结构见 compose 的 pending_confirmation。"""
+        """待确认状态(若无则 None)。结构见 compose 的 pending_confirmation。"""
         return self.composition.get("pending_confirmation")
 
     @property
     def is_pending(self) -> bool:
-        """【P2-2】是否处于待确认暂停态(此时 success=False,但语义是"暂停等确认")。"""
+        """是否处于待确认暂停态(此时 success=False,但语义是"暂停等确认")。"""
         return self.pending_confirmation is not None
 
 
@@ -354,7 +354,7 @@ class AHSPipeline:
 
     def run(self, task: str, confirmed: bool = False,
             resume_state: dict | None = None, confirm_nonce: str = "") -> PipelineResult:
-        """同步执行。【P2-2】resume_state 用于从待确认状态断点续跑
+        """同步执行。resume_state 用于从待确认状态断点续跑
         (传上次返回的 pending_confirmation;确认后调 run(task, confirmed=True, resume_state=...))。
 
         `confirm_nonce`(关键操作):compose 会把它并进 resume_state 传给 adapter 校验;
@@ -402,7 +402,7 @@ class AHSPipeline:
     async def run_async(self, task: str, confirmed: bool = False,
                         resume_state: dict | None = None,
                         confirm_nonce: str = "") -> PipelineResult:
-        """【P2-1】异步入口:把同步 run 放到线程池,避免阻塞事件循环。
+        """异步入口:把同步 run 放到线程池,避免阻塞事件循环。
 
         内部用 asyncio.to_thread 包装,故 run 里的同步 IO(MCP/Web API/本地 handler)
         不会阻塞调用方的事件循环。async 调用方(如 /api/ahs/run)应调本方法。

@@ -88,7 +88,7 @@ class GovernanceExecutor:
             if global_mode == "local":
                 return RouteDecision("blocked", "此操作要求企业审计；当前为 local 模式，请切换到 serve")
             configured = "serve"
-        # 凭证隔离 G3/T11(裁决 §3+收尾):凭证绑定技能(secret_ref)永不交 Serve
+        # 凭证隔离 G3/T11(裁决 +收尾):凭证绑定技能(secret_ref)永不交 Serve
         # 服务端执行——本地长期凭证不进企业边界。仅当租户 health 明确暴露
         # client_delegated 执行能力时放行提交:审批后由认领通道本地精确执行
         # (claim_and_execute),凭证经 Broker 注入,Serve 全链路只见证据。

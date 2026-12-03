@@ -7,7 +7,7 @@ from typing import Any
 
 
 def _new_call_status():
-    """为本次 LLM 调用创建独立 CallStatus 并登记到本任务收集器(P0-03.1)。
+    """为本次 LLM 调用创建独立 CallStatus 并登记到本任务收集器。
 
     归属是「任务」而非 Router 全局 / Agent 实例:contextvar 在 run_task 边界
     绑定,asyncio.to_thread 复制传播,并发任务互不串扰。无收集器时仍返回
@@ -72,7 +72,7 @@ class LlmMixin:
                 _task = next((str(m.get("content") or "") for m in reversed(messages)
                               if m.get("role") == "user"), "")
                 try:
-                    # 复核者裁定 2026-11-16:工具循环是同步阻塞 I/O(模型工具轮 +
+                    # 工具循环是同步阻塞 I/O(模型工具轮 +
                     # 记忆检索等本地耗时),必须与下方 complete/stream 同一执行
                     # 语义——移入工作线程,不得阻塞事件循环(否则同循环上的其他
                     # Agent 任务/请求/异步调度全被拖住)。

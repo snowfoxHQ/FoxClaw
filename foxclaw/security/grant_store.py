@@ -1,4 +1,4 @@
-"""Grant 持久化(G2-4):Broker 重启后旧 Grant 不得「意外恢复有效」(基准 §5.2)。
+"""Grant 持久化:Broker 重启后旧 Grant 不得「意外恢复有效」()。
 
 落盘只存授权元数据(Grant 表),绝无凭证材料;Broker 加载时按当前时钟重算:
 已过 TTL 的一律标 EXPIRED(不得作为 ACTIVE 复活),REVOKED 保持。JSON +

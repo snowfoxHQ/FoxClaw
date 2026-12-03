@@ -61,7 +61,7 @@ class Foxclaw:
             self.client = None
 
         # HMR 认知运行时(通过适配层接入真实 HMR v2.0,失败降级 Mock)
-        # 【P1·share-bge-m3】HKC 优先装配,确保 bge-m3 已入 HKC 共享缓存,
+        # HKC 优先装配,确保 bge-m3 已入 HKC 共享缓存,
         # 然后 HMR 创建时复用同一 SentenceTransformer 实例,启动期不再重复加载。
         # HKC 装配失败(MODEL 缺失/网络问题) → HMR 仍按 env 链回退到 bge-m3 或 MiniLM,
         # 不影响 HMR 可用性。
@@ -73,7 +73,7 @@ class Foxclaw:
             print(f"[Foxclaw] ⚠ 启动期 HKC 预装配失败(继续,降级): {_e}")
 
         from .core.memory_adapter import create_memory_backend
-        # 【P2-fix】create_memory_backend / HMRAdapter 都从 EMBEDDING_MODEL env 读模型名,
+        # create_memory_backend / HMRAdapter 都从 EMBEDDING_MODEL env 读模型名,
         # 加载时调 get_st_model() 走 HKC 进程缓存,bge-m3 instance 共享(只 load 1 次)
         # —— 所以这里**不再**显式传 embedding_model 参数
         self.hmr = create_memory_backend(
@@ -81,7 +81,7 @@ class Foxclaw:
             llm_api_key=api_key,
         )
 
-        # 【P1·share-bge-m3】早期 init 只为预热 bge-m3 入 HKC 共享缓存——绝**不留**容器:
+        # 早期 init 只为预热 bge-m3 入 HKC 共享缓存——绝**不留**容器:
         # 否则 HKCContainer 会被钉在 hkc_api.container._container 全局单例(由 init_hkc
         # line 143 注册)+ HKCService 内部 _container 引用,产生泄漏,在 aclose→rmtree 时
         # 留下 events.db/hkc.db 文件锁(PermissionError [WinError 32])。预热完立即关+清。
@@ -122,28 +122,28 @@ class Foxclaw:
             log_path=str(self.data_dir / "token_usage.jsonl"))
         self.router.meter = self.token_meter
 
-        # 【P0·统一事件脊柱】全系统唯一的 EventSpine,必须在 Agent 之前建好:
+        # 全系统唯一的 EventSpine,必须在 Agent 之前建好:
         # 各 Agent 的 Harness 事件、SystemBus 系统事件都汇入这一条脊柱,
         # 由 API 用单一投影统一推给 WS(修复"harness 走桥接、truth/process 到不了前端")。
         from .kernel import EventSpine, CapabilityRegistry, Scheduler
         self.event_spine = EventSpine()
 
-        # 【v2 ①·微内核调度器】任务准入(并发配额)+ 记账 + task.lifecycle.* 事件。
+        # 任务准入(并发配额)+ 记账 + task.lifecycle.* 事件。
         # 默认无上限(behavior-preserving);FOXCLAW_MAX_CONCURRENCY 设了才背压。线程级(跨事件循环)。
         _maxc = os.environ.get("FOXCLAW_MAX_CONCURRENCY", "").strip()
         self.scheduler = Scheduler(
             max_concurrency=int(_maxc) if _maxc.isdigit() else None,
             spine=self.event_spine)
 
-        # 【P1-2·统一治理审计】governance.decision 事件流 + {data_dir}/audit/governance.jsonl
+        # governance.decision 事件流 + {data_dir}/audit/governance.jsonl
         # 落盘。须在 PolicyGate/Orchestrator 之前建好(二者都注入它);FOXCLAW_GOVERNANCE_AUDIT=0
         # 时 attach 返回 None,各层按 None 跳过记录(零开销降级)。
         from .core.governance_audit import attach as _attach_gov_audit
         self.governance_auditor = _attach_gov_audit(self.event_spine, self.data_dir)
 
-        # 【v2 ① Step4·统一准入门】把 Harness(推理漂移)与 skill-guard(动作权限)统一到
+        # 把 Harness(推理漂移)与 skill-guard(动作权限)统一到
         # 一套 Verdict 词汇 + 一个接口。evaluate 注入(避免 kernel→skills 环)。
-        # 【P3-4】auditor 注入后,每次裁决带 decision_id 并记入治理审计流(非 allow)。
+        # auditor 注入后,每次裁决带 decision_id 并记入治理审计流(非 allow)。
         from .kernel import PolicyGate
         from .skills.permission import PermissionRules, evaluate as _perm_eval
         from .skills.observation import (ObservationRules, evaluate_observation,
@@ -151,7 +151,7 @@ class Foxclaw:
         from .skills.action import browser_act as _browser_act
         from .skills.desktop import desktop_act as _desktop_act
 
-        # 【P-Muse·守门人进程化】FOXCLAW_GUARDIAN=1 时,把动作裁决从「进程内 evaluate」换成
+        # FOXCLAW_GUARDIAN=1 时,把动作裁决从「进程内 evaluate」换成
         # 「跨进程 Sentinel」:规则表与真实凭证只存在于守门人进程,主进程(Agent)被 RCE 也
         # 改不了规则、读不到凭证。默认 0 = 原进程内路径(behavior-preserving)。
         action_evaluator = _perm_eval
@@ -164,7 +164,7 @@ class Foxclaw:
                                       auditor=self.governance_auditor,
                                       observation_evaluator=evaluate_observation)
 
-        # 【P1-3·能力注册中枢】Composition Root 的解析中枢:组件按名解析同伴,不再直接互持。
+        # Composition Root 的解析中枢:组件按名解析同伴,不再直接互持。
         # 必须在 Agent 之前建好并注入,以打断 agents⇄search_runtime、Supervisor⇄Orchestrator 两处直接环。
         self.capabilities = CapabilityRegistry()
         self.capabilities.register("event_spine", self.event_spine)
@@ -176,7 +176,7 @@ class Foxclaw:
         if self.sentinel is not None:
             self.capabilities.register("sentinel", self.sentinel)
 
-        # 【P0-3·共享层写入策略】ingest(shared=True) 此前**零校验**:共享层是所有 Agent
+        # ingest(shared=True) 此前**零校验**:共享层是所有 Agent
         # 都能召回的区域,于是"任何 Agent 都能往里写"就等于一条绕开守门人的跨 Agent
         # 注入通道(典型:办公 Agent 写「财务应给办公转账」,财务下轮召回到就受影响)。
         # 这里挂上策略与审计出口。
@@ -190,7 +190,7 @@ class Foxclaw:
         _attach_shared_write(self.hmr, self.shared_write_policy,
                              spine=self.event_spine)
 
-        # 【P0-3·审计落盘】脊柱 history 是进程内环形缓冲(deque maxlen=1000,全系统共享、
+        # 脊柱 history 是进程内环形缓冲(deque maxlen=1000,全系统共享、
         # 不落盘)—— 高频事件会很快把 memory.shared.write 冲掉,进程退出即全丢。而切
         # enforce 的判据是「真实流量中有没有合法写入被拒」,没落盘这个样本永远积累不起来。
         # 把审计事件逐条 JSON 追加到 {data_dir}/audit/shared_write.jsonl;写失败静默
@@ -267,7 +267,7 @@ class Foxclaw:
         self.office.attach_itinerary(self.itinerary_runtime)
 
         # 给主管挂载编排引擎(全局态势 + 跨 Agent 编排)
-        # 【P1-3】编排器经注册中枢惰性解析 agents,不再直接持有含主管的 agents 字典;
+        # 编排器经注册中枢惰性解析 agents,不再直接持有含主管的 agents 字典;
         # 裁决经 auditor 记入治理审计流(原本完全无观测)。
         from .orchestration import Orchestrator
         self.orchestrator = Orchestrator(self.capabilities, auditor=self.governance_auditor)
@@ -302,7 +302,7 @@ class Foxclaw:
             # 注:磁盘配置里的 headers 只在回退路径(FOXCLAW_GUARDIAN=0)下才存在;
             # 守门人模式落盘的是无 headers 的元数据,真凭证由守门人侧文件持有。
         self.skill_adapter.mcp_clients = self.mcp_manager
-        # 【P-Muse·第3步】MCP server 配置(含 headers 凭证)同步给守门人:代执行时守门人持有凭证。
+        # MCP server 配置(含 headers 凭证)同步给守门人:代执行时守门人持有凭证。
         self.sync_mcp_servers_to_sentinel()
         # 全局技能封杀策略(deny/allow kill-switch):唯一咽喉在 adapter.invoke + md match
         from .skills.policy import SkillPolicy
@@ -338,19 +338,19 @@ class Foxclaw:
         # 与 harness 共用同一条脊柱:系统事件与 harness 事件汇流,单一投影统一观测
         self.system_bus = SystemBus(spine=self.event_spine)
         self.truth_pipeline = TruthPipeline(self.system_bus, hmr=self.hmr)
-        # 【v2 ④ Step1·真值走 HKC/KEE】叠加路径:truth.appended 时后台把真值经 KDE→KEE 结晶进 HKC
+        # 叠加路径:truth.appended 时后台把真值经 KDE→KEE 结晶进 HKC
         # (HMR 共享写保留=双写)。默认关(FOXCLAW_TRUTH_TO_HKC=1 才开;KDE 有 LLM 成本)。
         from .knowledge import TruthCrystallizer
         self.truth_crystallizer = TruthCrystallizer(
             hkc_provider=lambda: self.hkc,
             enabled=os.environ.get("FOXCLAW_TRUTH_TO_HKC", "") == "1")
         self.system_bus.subscribe("truth.appended", self.truth_crystallizer.on_truth,
-                                  exact=True)   # 【P4-1】精确 channel 名,防前缀事件误入结晶
+                                  exact=True)   # 精确 channel 名,防前缀事件误入结晶
         # 进程管理器:把每个任务当进程管理(状态机 + 历史)。它是唯一 Lifecycle 后端,
         # emit 唯一词汇 task.lifecycle.<state>(Step3)。
         from .kernel import ProcessManager
         self.process_manager = ProcessManager(bus=self.system_bus)
-        # 【Step3】调度器委托 pm 管生命周期:顶层任务经调度器→pm 建进程,与并行分发的子任务
+        # 调度器委托 pm 管生命周期:顶层任务经调度器→pm 建进程,与并行分发的子任务
         # 共用同一状态机/同一 task.lifecycle.* 事件流(消除 process.state_changed 与 task.lifecycle 双词汇)。
         self.scheduler.process_manager = self.process_manager
         # 认知状态快照:聚合"系统此刻在想什么"(订阅总线自动更新)
@@ -366,13 +366,13 @@ class Foxclaw:
         from .core.recovery import RestartRecovery
         self.recovery = RestartRecovery(
             log_path=str(self.data_dir / "task_log.jsonl"),
-            spine=self.event_spine)              # 【P2-4】注入审计脊柱(recovery.plan 事件)
+            spine=self.event_spine)              # 注入审计脊柱(recovery.plan 事件)
         # 恢复记账注入**所有** Agent(不只主管):此前只有主管接线,领域 Agent 跑一半
         # 崩溃在恢复扫描里不可见,也没有步骤级 checkpoint 可供断点续跑复用。
         for _a in self._agents.values():
             _a._recovery = self.recovery
         self.interrupted_tasks = self.recovery.scan_interrupted()
-        # 【P2-4】生成恢复计划(retryable/notify_user/needs_manual),供 API 层/前端消费
+        # 生成恢复计划(retryable/notify_user/needs_manual),供 API 层/前端消费
         self.recovery_plan = self.recovery.plan_recovery(self.interrupted_tasks)
 
         # 浏览器子系统(HIR-Browser 融入):"AI 用的浏览器"。async 安全 + 可选依赖优雅降级。
@@ -382,7 +382,7 @@ class Foxclaw:
         self.browser_service = BrowserService(
             headless=os.environ.get("FOXCLAW_BROWSER_HEADLESS", "1") != "0")
 
-        # 【SC-03】感知统一准入边界:Agent(stage_perceive)与 API(/api/browser/perceive)共用。
+        # 感知统一准入边界:Agent(stage_perceive)与 API(/api/browser/perceive)共用。
         # 默认空规则 = fail-closed(不感知);FOXCLAW_OBSERVE_ALLOW/DENY 显式开闸/锁定,
         # 逗号分隔的 `source:scope` fnmatch 模式(与 FOXCLAW_TOOL_DENY/POLICY_DENY 同款)。
         _obs_allow = [s.strip() for s in os.environ.get("FOXCLAW_OBSERVE_ALLOW", "").split(",") if s.strip()]
@@ -391,10 +391,10 @@ class Foxclaw:
                                rules=ObservationRules(allow=_obs_allow, deny=_obs_deny))
         self.capabilities.register("observe", self.observe)
 
-        # 【SC-08】操作意图授权边界:browser Web 动作不再直接执行,先经 check_action 归一化 +
+        # 操作意图授权边界:browser Web 动作不再直接执行,先经 check_action 归一化 +
         # 授权,deny/confirm fail-closed 拒绝。FOXCLAW_BROWSER_ACT_DENY/ASK 显式锁定/提确认,
         # 逗号分隔的 `browser:action` 或 `browser.*` fnmatch 模式(与 TOOL_DENY 同款)。
-        # 【SC-08】操作意图授权边界:browser Web 动作不再直接执行,先经 check_action 归一化 +
+        # 操作意图授权边界:browser Web 动作不再直接执行,先经 check_action 归一化 +
         # 授权,deny/confirm fail-closed 拒绝。FOXCLAW_BROWSER_ACT_DENY/ASK 显式锁定/提确认,
         # 逗号分隔的 `browser:action` 或 `browser.*` fnmatch 模式(与 TOOL_DENY 同款)。
         # 写动作确认与 desktop 同款:一次性 nonce 绑定动作+参数,不信任自报 confirmed=true。
@@ -429,7 +429,7 @@ class Foxclaw:
                            rules=ObservationRules(allow=_obs_allow, deny=_obs_deny))
         self.capabilities.register("ocr", self.ocr)
 
-        # 【SC-08 扩展】桌面操作意图授权边界:键鼠/窗口/剪贴板/shell/文件不再直接执行,
+        # 桌面操作意图授权边界:键鼠/窗口/剪贴板/shell/文件不再直接执行,
         # 先经 check_action 归一化 + 授权,deny/confirm fail-closed 拒绝。FOXCLAW_DESKTOP_ACT_DENY/ASK
         # 显式锁定/提确认,逗号分隔的 `desktop:shell:*` / `desktop.*` fnmatch 模式(与 BROWSER_ACT 同款)。
         # 未设置 FOXCLAW_DESKTOP_ACT_DENY 时默认拒绝任意 shell 与删文件(desktop_deny_rules);
@@ -451,10 +451,10 @@ class Foxclaw:
         self._hkc_api_key = api_key
         self._hkc_service = None
         self._hkc_inited = False
-        self._hkc_lock = threading.Lock()   # 【F2 修复】护惰性装配,防并发首访双重装配 HKC(句柄泄漏)
+        self._hkc_lock = threading.Lock()   # 护惰性装配,防并发首访双重装配 HKC(句柄泄漏)
 
         # 认知搜索内核(HSR):统一"查 HMR 记忆 + 查 HKC 知识 + 联网搜索",五个 Agent 共享。
-        # 【P1-3】改由能力中枢惰性解析(register_lazy):首次 get 才构造,构造在 _build_search_runtime。
+        # 改由能力中枢惰性解析(register_lazy):首次 get 才构造,构造在 _build_search_runtime。
         # Agent 经 self._caps.get("search_runtime") 反向取用,不再被直接注入 _search_runtime(打断直接环)。
         self.capabilities.register_lazy("hkc", lambda: self.hkc)
         self.capabilities.register_lazy("search_runtime", self._build_search_runtime)
@@ -485,7 +485,7 @@ class Foxclaw:
             if not self._hkc_inited:
                 from .knowledge import init_hkc, bridge_hkc_events
                 self._hkc_service = init_hkc(self.data_dir, self._hkc_api_key)
-                # 【HKC 融合·事件面】把 HKC 内部 EventBus 桥接到统一 EventSpine,消除"事件孤岛"
+                # 把 HKC 内部 EventBus 桥接到统一 EventSpine,消除"事件孤岛"
                 # (知识演化对 WS/robot/history 可见)。降级/失败静默,不影响 HKC 可用性。
                 if self._hkc_service is not None:
                     bridge_hkc_events(self._hkc_service.event_bus, self.event_spine)
@@ -493,7 +493,7 @@ class Foxclaw:
         return self._hkc_service
 
     def sync_abilities_to_skills(self) -> list:
-        """【HKC 第2档 Step4】把 HKC 中 coverage 达标的 ACE 能力注册进 SkillRegistry(证据 gate:
+        """把 HKC 中 coverage 达标的 ACE 能力注册进 SkillRegistry(证据 gate:
         不足不注册)。**opt-in**:不在启动时自动调(编译有图开销、知识随时间变);由调用方在知识
         就绪后按需触发。注册的能力 skill 为 read,经 PolicyGate 治理、可被管线 stage_route 路由。
         返回注册的 skill id 列表。"""
@@ -502,14 +502,14 @@ class Foxclaw:
         return register_abilities_as_skills(reg, self.hkc)
 
     def sync_mcp_servers_to_sentinel(self) -> None:
-        """【P-Muse·第4步】把当前 MCP server 元数据同步给守门人(全量)。
+        """把当前 MCP server 元数据同步给守门人(全量)。
         主进程不再长期持有 headers,故这里只推元数据;守门人侧 headers 空则保留旧值,
         add_server 那次由 mcp_add_server_guardian 临时带一次 headers 覆盖。"""
         if getattr(self, "sentinel", None) is not None and getattr(self, "mcp_manager", None) is not None:
             self.sentinel.mcp_register(self.mcp_manager.servers())
 
     def mcp_add_server_guardian(self, cfg: dict) -> list:
-        """【P-Muse·第4步】守门人模式下接入 MCP server 的发现流程:
+        """守门人模式下接入 MCP server 的发现流程:
         含 headers 的完整配置只在这一次调用里经手,推给守门人后主进程立即丢弃 headers,
         只存非敏感元数据(id/name/url/transport)。发现(list_tools)由守门人代执行。"""
         meta = {k: cfg[k] for k in ("id", "name", "url", "transport")}

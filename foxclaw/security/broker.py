@@ -1,16 +1,16 @@
-"""CredentialBroker —— 凭证保管、使用授权与受控访问(凭证隔离基准 §4/§5)。
+"""CredentialBroker —— 凭证保管、使用授权与受控访问()。
 
-职责边界(基准 §2.1):PolicyGate 决定是否允许操作;Broker 决定如何安全使用凭证。
+职责边界():PolicyGate 决定是否允许操作;Broker 决定如何安全使用凭证。
 Broker 不得自行解释 Agent 意图、不得自行授予操作权限 —— 授权证明
 (authorization_proof)必须来自受信任的授权组件。G1 由治理宿主侧 HMAC 签名;
-G2 接入 PolicyGate/哨兵前,宿主侧 mint 属 CODE_ONLY(SECURITY_STATUS 不得标
+G2 接入 PolicyGate/哨兵前,宿主侧 mint 属 ( 不得标
 EFFECTIVE)。
 
-默认拒绝(基准 §5.2):证明缺失/伪造/过期/字段不匹配、ref 不存在、操作或资源
+默认拒绝():证明缺失/伪造/过期/字段不匹配、ref 不存在、操作或资源
 超出 scope、Grant 过期/已撤销、任务或主体不匹配、Broker 内部异常 —— 一律 DENY。
 
 execute() 永不返回原始凭证:凭证只在 Broker 进程内注入受控操作;响应体若回显
-凭证会被替换为 [REDACTED](基准 §6.1「返回结果不得包含原始凭证」)。
+凭证会被替换为 [REDACTED](「返回结果不得包含原始凭证」)。
 """
 from __future__ import annotations
 
@@ -47,9 +47,9 @@ def mint_authorization_proof(key: bytes, *, task_id: str, principal_id: str,
     """治理宿主侧签发授权证明:HMAC-SHA256 over 规范化请求字段 + exp。
 
     密钥由治理宿主持有并与 Broker 共享(G1 经受控环境变量传递);G2 接入
-    PolicyGate 后由 PolicyGate 侧持有。基准 §4.3:布尔值、Agent 自述或 Tool
+    PolicyGate 后由 PolicyGate 侧持有:布尔值、Agent 自述或 Tool
     自行生成的授权结果均不可信,不构成本证明。
-    decision_id(G2-1):PolicyGate 裁决的 decision_id,纳入 HMAC —— 证明与
+    decision_id:PolicyGate 裁决的 decision_id,纳入 HMAC —— 证明与
     「那次裁决」可审计关联(P3-4 correlation),篡改裁决号即签名不匹配。
     """
     fields = {
@@ -69,7 +69,7 @@ def mint_authorization_proof(key: bytes, *, task_id: str, principal_id: str,
 
 @dataclass
 class CredentialRequest:
-    """凭证使用请求(基准 §4.3)。authorization_proof 必须来自受信任授权组件。"""
+    """凭证使用请求。authorization_proof 必须来自受信任授权组件。"""
 
     task_id: str
     principal_id: str
@@ -94,12 +94,12 @@ class CredentialBroker:
         self._clock = clock
         self._default_ttl = default_ttl
         self._transport = transport  # 测试注入 httpx.MockTransport;生产为 None
-        self._grant_store = grant_store  # G2-4:重启后旧 Grant 不复活(§5.2)
+        self._grant_store = grant_store  # G2-4:重启后旧 Grant 不复活()
         self._grants: dict[str, CredentialGrant] = {}
         if self._grant_store is not None:
             self._load_grants()
 
-    # ── 授权(基准 §4.1 authorize) ──────────────────────────────────────
+    # ── 授权( authorize) ──────────────────────────────────────
 
     def authorize(self, request: CredentialRequest) -> dict:
         try:
@@ -107,7 +107,7 @@ class CredentialBroker:
         except CredentialDenied as e:
             self._audit_event(request, "", "DENIED", str(e))
             return {"decision": "DENY", "reason": str(e)}
-        except Exception as e:  # Broker 状态异常 → 默认拒绝(基准 §5.2)
+        except Exception as e:  # Broker 状态异常 → 默认拒绝()
             self._audit_event(request, "", "DENIED", f"broker_error: {e}")
             return {"decision": "DENY", "reason": "broker 状态异常,默认拒绝"}
         self._audit_event(request, grant.grant_id, "GRANTED", "")
@@ -169,7 +169,7 @@ class CredentialBroker:
             if not str(getattr(request, k) or "").strip():
                 raise CredentialDenied(f"请求字段为空: {k}")
 
-    # ── 受控使用(基准 §4.1 execute) ────────────────────────────────────
+    # ── 受控使用( execute) ────────────────────────────────────
 
     def execute(self, grant_id: str, operation: dict) -> dict:
         try:
@@ -221,7 +221,7 @@ class CredentialBroker:
 
         return execute_http(self._vault, grant, op, resource, transport=self._transport)
 
-    # ── 撤销(基准 §4.1 revoke / revoke_task) ──────────────────────────
+    # ── 撤销( revoke / revoke_task) ──────────────────────────
 
     def revoke(self, grant_id: str) -> dict:
         grant = self._grants.get(grant_id or "")
@@ -233,7 +233,7 @@ class CredentialBroker:
         return {"revoked": True}
 
     def revoke_task(self, task_id: str) -> dict:
-        """任务终止:撤销该任务全部有效 Grant(基准 §5.2 规则 10)。"""
+        """任务终止:撤销该任务全部有效 Grant()。"""
         count = 0
         for grant in list(self._grants.values()):
             if grant.task_id == task_id and grant.status == "ACTIVE":
@@ -243,7 +243,7 @@ class CredentialBroker:
                 count += 1
         return {"revoked": count}
 
-    # ── Grant 持久化(G2-4):只存授权元数据,重启后过期/已撤销不复活 ──────
+    # ── Grant 持久化:只存授权元数据,重启后过期/已撤销不复活 ──────
 
     def _load_grants(self) -> None:
         now = self._clock()
@@ -267,7 +267,7 @@ class CredentialBroker:
         except Exception as e:
             print(f"[CredBroker] ⚠ Grant 持久化失败: {e}", file=sys.stderr, flush=True)
 
-    # ── 审计(基准 §10;事件只含元数据,绝不含凭证材料) ─────────────────
+    # ── 审计(;事件只含元数据,绝不含凭证材料) ─────────────────
 
     def _audit_event(self, request: CredentialRequest, grant_id: str,
                      decision: str, reason: str) -> None:

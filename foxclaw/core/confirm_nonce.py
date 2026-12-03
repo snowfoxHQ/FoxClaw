@@ -53,7 +53,7 @@ def is_critical(side_effect: str, destructive: bool = False) -> bool:
 class PendingConfirm:
     """一条待确认记录。
 
-    scope(A3):批准的效力范围。
+    scope:批准的效力范围。
       · "single"  —— 默认,只覆盖本动作+本参数,消费即作废(既有语义);
       · "session" —— 用户在批准时明确扩大范围(「以后同类都放行」),TTL 内
                      同会话同动作类可复用,不校验参数指纹;过期即废。

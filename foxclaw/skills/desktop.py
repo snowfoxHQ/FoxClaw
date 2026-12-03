@@ -42,7 +42,7 @@ _DESKTOP_ACTION_META = {
     "ui:expand": ("write", False, False),
     "ui:collapse": ("write", False, False),
     "ui:click": ("write", False, False),
-    # 【G4】批量 UIA 操作:整批参数作为一次动作授权/确认(批内不产生豁免)。
+    # 批量 UIA 操作:整批参数作为一次动作授权/确认(批内不产生豁免)。
     "ui:batch": ("write", False, False),
 }
 
@@ -62,7 +62,7 @@ def desktop_action_spec(action: str) -> SimpleNamespace:
 
 
 def _channel_guard(plan, probes, action: str) -> dict | None:
-    """【G4·三通道】执行前确定性校验:声明了非 Visual 首选时,Visual 动作必须有降级证据。
+    """执行前确定性校验:声明了非 Visual 首选时,Visual 动作必须有降级证据。
 
     这是 Runtime 决策点,不是授权:deny/confirm 仍由 PolicyGate 先行、独立裁决;
     无声明(默认)时本守卫不干预,行为与改前一致。见 core/channel_policy。
@@ -139,7 +139,7 @@ async def desktop_act(policy_gate, act, action, args, rules=None, confirmed=Fals
         if nonce_reject:
             out["nonce_reject"] = nonce_reject
         return out
-    # 【G4·三通道】授权之后、执行之前的 Runtime 侧确定性校验:声明了非 Visual
+    # 授权之后、执行之前的 Runtime 侧确定性校验:声明了非 Visual
     # 首选时,Visual 动作必须有探测降级证据(声明制——无声明不干预)。
     _chan_guard = _channel_guard(_tc_plan(), _tc_probes(), action)
     if _chan_guard is not None:

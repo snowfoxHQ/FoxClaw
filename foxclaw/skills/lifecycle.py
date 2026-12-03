@@ -8,7 +8,7 @@
                   超时受限、容错、可审计;hook 是顾问不是控制器
                   (例外:pre_skill 显式返回 deny 可阻断)
 
-对应 docs/internal/HARNESS_STANDARD.md 第二期(稳健性)。
+对应  第二期(稳健性)。
 """
 from __future__ import annotations
 import time
@@ -130,7 +130,7 @@ class CircuitBreaker:
     def is_open(self, sid: str) -> bool:
         """只读查询:该 skill 当前是否处于「阻止调用」状态。
 
-        【P4-0】原实现写的是 `state == "open" and not self.allow(sid)` —— 但 allow() 在
+        原实现写的是 `state == "open" and not self.allow(sid)` —— 但 allow() 在
         「open 且冷却已满」时会**副作用性地**转入 half_open 并占掉唯一的探针名额。于是
         「只想看一眼断路器开着没」的监控代码会意外消耗掉恢复探测机会,把真正该放行的探针
         挡在外面。这里改成纯读,不做任何状态迁移。
@@ -216,7 +216,7 @@ class HookManager:
         """触发某事件的所有匹配 hook。仅 before_tool_call(原 pre_skill)的 block 生效;
         CONTEXT_HOOKS(pre_reasoning/agent_start)返回的 additional_context 会被收集拼接。
 
-        【P4-3】⚠ ctx 是**浅拷贝**(dict(...)),不是深拷贝。hook 不得原地修改 ctx 里的嵌套
+        ⚠ ctx 是**浅拷贝**(dict(...)),不是深拷贝。hook 不得原地修改 ctx 里的嵌套
         dict(如 ctx["args"]["x"])——那会连带改掉调用方的原对象。要改参数请用返回值
         `{"modified_args": {...}}` 整块替换(仅 before_tool_call 生效)。此处刻意不做 deepcopy,
         以免每次工具调用都付深拷贝开销;约束靠本注释 + 钩子约定维持。

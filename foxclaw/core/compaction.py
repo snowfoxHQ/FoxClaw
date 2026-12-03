@@ -1,7 +1,7 @@
 """
 Foxclaw Core — 上下文压缩 (Compaction)
 
-⚠ 【预留组件·无生产接入点】(2026-07-17 V3·B1 审核标注)
+⚠ (2026-07-17 V3·B1 审核标注)
    本压缩器**无任何生产调用路径**(仅 tests/test_governance.py::test_compaction 覆盖——
    说明它曾被认真实现+验证,只是没接进执行)。根因:Foxclaw 领域 agent 每次
    run_task/stream_reply 的 messages 都是**单轮新建**、不累积长对话历史;channel 层的
@@ -9,7 +9,7 @@ Foxclaw Core — 上下文压缩 (Compaction)
    故当前**没有会撑爆上下文窗口的长历史可压**。
    这是**能力预留**,不是在工作的机制。若未来出现长会话累积路径(如真做多轮对话记忆),
    在其 LLM 调用前接入 `Compactor.needs_compaction()` → `compact()` 即可。
-   —— 见 docs/internal/AGENT_HARNESS_REMEDIATION_PLAN.md「未接线清单」。
+   —— 见 「未接线清单」。
 
 借鉴 OpenClaw 的渐进降级压缩思路,适配 Foxclaw。长对话会撑爆上下文窗口,
 压缩把早期历史摘要化,腾出空间,同时保住关键信息(ID/数字等标识符不丢)。

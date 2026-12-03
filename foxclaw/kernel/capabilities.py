@@ -41,7 +41,7 @@ class CapabilityRegistry:
     def get(self, name: str, default: Any | None = None) -> Any:
         """解析能力。已注册直接返回;惰性则首次构造并缓存;都没有返回 default。
 
-        【F1 修复】慢惰性构造(如 search_runtime 首建要装 HKC+载模型)**不持全局锁**,
+        慢惰性构造(如 search_runtime 首建要装 HKC+载模型)**不持全局锁**,
         改用 per-name 构造锁:同一能力串行构造(只建一次、无双重构造),不同能力互不阻塞
         (避免"首建 search 时,并发的 cross_request 解析 agents 被卡住")。factory 内部
         可安全再 get 其它能力(全局锁此时未被本调用持有)。"""

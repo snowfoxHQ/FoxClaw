@@ -370,10 +370,10 @@ async def md_delete(skill_id: str):
 @app.post("/api/ahs/run")
 async def ahs_run(payload: AHSRunPayload):
     """跑一遍 AHS 执行链:router→planner→composition,全程过 guard+breaker+hooks。
-    【P3-2】用 run_async 把同步 compose 放到线程池,避免阻塞事件循环。
-    【P2-2】暴露 pending_confirmation/is_pending,供前端识别"待确认"并断点续跑
+    用 run_async 把同步 compose 放到线程池,避免阻塞事件循环。
+    暴露 pending_confirmation/is_pending,供前端识别"待确认"并断点续跑
     (确认后带 confirmed=True + resume_state 重发本接口)。
-    【P1】关键操作还需带 confirm_nonce(响应里的 pending_confirmation.confirm_nonce);
+    关键操作还需带 confirm_nonce(响应里的 pending_confirmation.confirm_nonce);
     缺/错/过期 → 仍返回 pending_confirmation 并换发新码,不会执行。"""
     from foxclaw.skills import set_loop_session, reset_loop_session
     sid = (payload.resume_state or {}).get("task_id") or f"ahs_{uuid.uuid4().hex[:8]}"

@@ -60,7 +60,7 @@ class TruthPipeline:
     def _on_trace_recorded(self, msg):
         """审计已记录 → 真值落库,发 truth.appended。
 
-        【P3-5】blocked=True 的任务不沉淀真值:被拦截 ≠ 真值。只留审计 trace
+        blocked=True 的任务不沉淀真值:被拦截 ≠ 真值。只留审计 trace
         (trace.recorded 照常发——审计要记录"发生过什么"),发 truth.skipped 事件
         供前端/审计观测"这次真值沉淀被跳过",不进入真值链。否则订阅 truth.appended
         的下游(如 TruthCrystallizer)会把被拦截的任务当真值结晶进 HKC。
@@ -81,13 +81,13 @@ class TruthPipeline:
     def _on_truth_appended(self, msg):
         """真值落库 → 沉淀到 HMR 共享记忆,发 memory.updated。
 
-        【P3-0】写共享层用 agent_id="system":真值沉淀是系统级管线行为,不是某个
+        写共享层用 agent_id="system":真值沉淀是系统级管线行为,不是某个
         Agent 的自主写入——若按来源 Agent 归因,memory.shared.write 审计事件会把
         系统写入误记成该 Agent 的写入(审计归因失真)。来源 Agent 保留在 tags 的
         origin:<id> 里,便于追溯。权限侧由 SharedWritePolicy 的 facet 全局豁免
         (tags 含 "truth_pipeline")+ 策略表 system:{"*"} 双通道保证不被误拦。
 
-        【P3-5】双保险:_on_trace_recorded 已挡 blocked,这里再检查一次。
+        双保险:_on_trace_recorded 已挡 blocked,这里再检查一次。
         """
         p = msg.payload
         update: dict[str, Any] = {"persisted": False}

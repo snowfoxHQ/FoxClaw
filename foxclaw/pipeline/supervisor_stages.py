@@ -1,5 +1,5 @@
 """
-主管专用 pipeline stages(P1-1)—— 把 SupervisorAgent 原 `_run_task_body` 的路由分发逻辑
+主管专用 pipeline stages—— 把 SupervisorAgent 原 `_run_task_body` 的路由分发逻辑
 拆成可组合、可观测、可中断的 stage,使主管改走 base 统一模板 `_run_task_core`,从而获得
 hooks / 流式(run_task_stream)/ stop_event 中断 / 统一 `_emit_execution` / blocked 顶层提升。
 

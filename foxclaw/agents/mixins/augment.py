@@ -21,7 +21,7 @@ class AugmentMixin:
         return os.environ.get("FOXCLAW_ABILITY_AUGMENT", "") == "1"
 
     def _ability_augment(self, query: str, messages: list[dict]) -> list[dict]:
-        """【HKC 第2档 Step3·能力→上下文注入】若启用且有 coverage 达标的能力与任务相关,
+        """若启用且有 coverage 达标的能力与任务相关,
         用 HKC 检索该能力 domain 下与任务相关的知识,注入 messages 前(增强回答)。
 
         **默认关 → 原样返回(行为逐字不变)**。无达标能力/无匹配/HKC 不可用/任何异常 → 原样返回

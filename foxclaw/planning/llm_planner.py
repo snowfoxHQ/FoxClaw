@@ -1,7 +1,7 @@
 """
 LLM 驱动规划器（P0-1）—— 把主管的多步任务拆解从「规则拆分」升级为 LLM function-calling 规划。
 
-病根（与 docs/internal/TOOL_USE_PLAN.md 同源）：planning/planner.py 的拆解靠
+病根（与  同源）：planning/planner.py 的拆解靠
 标点/连接词/触发词（"然后""同时""接着"），只能做表面切分，无法理解任务的语义结构；
 LLM 从没机会决定「这个任务该拆成几步、每步派给哪个 Agent」。于是「帮我查最近一周支出，
 再据此定下月预算，最后整理成邮件」这类真实任务，规则拆解经常切错边界、派错 Agent。

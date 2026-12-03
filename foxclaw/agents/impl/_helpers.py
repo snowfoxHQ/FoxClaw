@@ -77,7 +77,7 @@ def _norm_subtask(text: str) -> str:
 
 
 def _policy_denied(sub_result) -> bool:
-    """子 Agent 结果是否为权限拒绝(A6)。
+    """子 Agent 结果是否为权限拒绝。
 
     skill 权限 deny 经认知管线以上层 status="blocked" 上浮(此前只变成普通文本,
     主管识别不到——走私口子);harness 侧拒绝走 error="harness_blocked",另行判定。

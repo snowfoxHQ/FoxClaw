@@ -78,7 +78,7 @@ _prewarm_thread = None
 
 
 def _register_spine_projection(os_instance: Foxclaw):
-    """【P0·统一事件脊柱】注册**单一投影**:EventSpine 上的每一条事件 → 线程安全队列
+    """注册**单一投影**:EventSpine 上的每一条事件 → 线程安全队列
     → WS 广播。取代旧的"逐 Agent 逐事件手工转发"(那时只有 harness 4 类事件能到前端,
     truth/process/memory 等系统事件被漏掉)。现在 harness 事件与系统事件同经脊柱,
     一个投影全量观测。payload 经 _ws_safe_payload 净化(JSON 安全 + 有界),避免脏/大

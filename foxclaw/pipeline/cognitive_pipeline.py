@@ -22,7 +22,7 @@ from .stage_meta import named_stage
 class PipelineContext:
     """一次任务在管线里流动的共享上下文。stage 读它、也写它。
 
-    【P4 审核·可变但并发安全,2026-07-17 V3】ctx 是 run_task 内**每任务新建的局部对象**
+    ctx 是 run_task 内**每任务新建的局部对象**
     (base.run_task:`ctx = PipelineContext(...)`),且 CognitivePipeline.run 里 stage
     **顺序 await、无 stage 并行**——故 ctx **不跨任务共享**。范式原则五"不可变状态流转"
     反对的是"跨任务/并发共享可变状态"(改一半被读到不一致);ctx 不属于该反模式,可变安全。
@@ -72,7 +72,7 @@ def _emit_stage(ctx: "PipelineContext", stage_name: str) -> None:
 
 
 def _stop_requested(ctx: "PipelineContext") -> bool:
-    """协作式中断检查点(P3)。stop_event 置位 → 请求在下一个 stage 边界 / 重试迭代前停止。
+    """协作式中断检查点。stop_event 置位 → 请求在下一个 stage 边界 / 重试迭代前停止。
     duck-type 于 `.is_set()`(threading.Event 与 asyncio.Event 皆可,与 stream_reply→model_router
     的 stop_event **同一约定**)。默认 `ctx.stop_event=None` → 恒 False → 行为逐字不变(opt-in)。"""
     ev = ctx.stop_event
@@ -185,7 +185,7 @@ def stage_plan(ctx: PipelineContext) -> None:
     自己的流程里、不经本管线。
     **它不做 skill 规划/dispatch**——skills 目前走独立治理面(`use_skill` / `ahs_pipeline`,
     经 `/api/ahs/*`),完全绕过本管线。"把 skill 接入管线的 act 阶段"是独立路线项
-    (见 docs/internal/V2_ROADMAP_DESIGN.md「后续路线项 · Skill 接入认知管线」),属行为改变的特性,
+    (见 「后续路线项 · Skill 接入认知管线」),属行为改变的特性,
     须 opt-in + 建模 confirm 挂起 + fail-safe,不在本 stage 顺手做。"""
     from ..planning import planner as P
     task = (ctx.task or "").strip()
@@ -247,7 +247,7 @@ def stage_route(ctx: PipelineContext) -> None:
     **本步仍不改变执行**:`stage_act` 尚未消费 `ctx.route`(真正按路由 dispatch skill 是 Step2),
     故即便选中 skill,act 仍走 `_execute`(LLM)。这里只把"路由到 skill 的决策"显式落到 ctx.route,
     为 Step2 的**受 PolicyGate 治理的 dispatch + confirm 挂起**铺线
-    (见 docs/internal/V2_ROADMAP_DESIGN.md「Skill 接入认知管线」)。主管的子 Agent 分派仍在
+    (见 「Skill 接入认知管线」)。主管的子 Agent 分派仍在
     SupervisorAgent 流程里、不经本管线;`use_skill`/`ahs_pipeline` 独立面不受影响。"""
     ctx.route = {"target": "self", "reason": "领域 Agent 自处理"}
     policy = _route_policy(ctx.agent, ctx.context)
@@ -371,7 +371,7 @@ async def _act_via_skill(ctx: "PipelineContext"):
     from ..skills.permission import set_eval_context, clear_eval_context
     args = _build_args(skill, ctx.task, {})
     confirmed = _confirmed_for(ctx.context, sid)
-    # 【接线·污点透传】此前 dispatch 不带 taint,Stage 3.5(会话碰过敏感数据 →
+    # 此前 dispatch 不带 taint,Stage 3.5(会话碰过敏感数据 →
     # 外发/副作用须确认)在 skill dispatch 路径形同虚设。与 skillbox/tool_exec 同口径:
     # untrusted 来源至少抬到 TAINT_PERSONAL。懒导入避免 agents⇄pipeline 模块环。
     from ..core import injection_guard as _ig
@@ -384,7 +384,7 @@ async def _act_via_skill(ctx: "PipelineContext"):
     from ..core.confirm_nonce import is_critical as _is_critical
     _critical = _is_critical(getattr(skill, "side_effect", "write"),
                              bool(getattr(skill, "destructive", False)))
-    # 【确认闭环修复】critical(send/pay/destructive)的 confirmed=True 必须配有效 nonce,
+    # critical(send/pay/destructive)的 confirmed=True 必须配有效 nonce,
     # 否则 adapter 会退回 needs_confirmation——此前这里没有传 nonce 的通道,确认后重跑
     # 永远出不去(功能死锁)。nonce 由 pending_action 带给用户,确认时经 context 回传。
     _nonce = str((ctx.context or {}).get("_confirm_nonce") or "")

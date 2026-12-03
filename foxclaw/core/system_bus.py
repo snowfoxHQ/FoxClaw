@@ -26,20 +26,20 @@ class BusMessage:
 class SystemBus:
     """系统级发布订阅总线。
 
-    【P0·统一事件脊柱】SystemBus 现已退化为 EventSpine 的**薄门面**:系统级事件
+    SystemBus 现已退化为 EventSpine 的**薄门面**:系统级事件
     与 harness 事件汇入同一条脊柱,被同一个 WS 投影统一观测(修复"truth/process
     到不了前端")。对既有消费者(TruthPipeline/ProcessManager/CognitiveState/主管分发)
     零改动:publish/subscribe/history 签名不变;handler 收到的 Event 与旧 BusMessage
     同形(都有 .channel/.payload/.to_dict())。
 
-    【P3-6/P4-1】subscribe/history 加 exact 参数,语义显式化:
+    subscribe/history 加 exact 参数,语义显式化:
       · exact=False(默认):前缀匹配(EventSpine 原生行为)。订阅 "execution.completed"
         会同时收到 "execution.completed" 和 "execution.completed.extra"(如果有)。
         旧版独立 SystemBus 是精确匹配,门面化后语义悄悄变了——精确 channel 名的
         订阅点应显式传 exact=True,前缀意图保持默认。
       · exact=True:包一层过滤,只放行 topic 完全相等的事件(与旧版语义一致)。
 
-    【P4-1】调用点审查结论(grep `.subscribe(` 全仓):
+    调用点审查结论(grep `.subscribe(` 全仓):
       ✓ truth_pipeline.py ×3(execution.completed/trace.recorded/truth.appended)→ exact=True
       ✓ foxclaw/__init__.py(truth.appended → TruthCrystallizer)→ exact=True
       ✓ cognitive/state.py ×2(execution.completed/memory.updated)→ exact=True

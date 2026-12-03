@@ -12,7 +12,7 @@ from ..core import settings
 
 
 def _constant_time_eq(a: str, b: str) -> bool:
-    """【P3-1】常量时间字符串比较,防计时攻击。
+    """常量时间字符串比较,防计时攻击。
 
     攻击者可通过普通 == 的逐字符短路耗时差异逐位猜出 API Key(猜对前缀越长、
     响应越慢),从而把请求从 ip:* 身份伪造成 k:* 身份绕过 IP 限流。
@@ -24,7 +24,7 @@ def _constant_time_eq(a: str, b: str) -> bool:
 
 
 def _is_loopback_client(host: str) -> bool:
-    """【P3-loopback】本机回环判定:127.0.0.0/8(RFC 3330) + ::1(RFC 4291)。
+    """本机回环判定:127.0.0.0/8(RFC 3330) + ::1(RFC 4291)。
 
     FastAPI/Starlette 的 `request.client.host` 已是 TCP 层解析后的远端 IP,
     不识别 'localhost' 字符串(那是浏览器层主机名,握手时已解析为 IP)。
@@ -47,7 +47,7 @@ def _is_loopback_client(host: str) -> bool:
 
 
 def _loopback_bypass_on() -> bool:
-    """【P3-loopback】本机免密开关。默认开(本机开发体验优先);
+    """本机免密开关。默认开(本机开发体验优先);
     FOXCLAW_LOOPBACK_BYPASS=0 显式关(强迫症/特殊场景)。
     与 _gateway_on 同模式:每请求读 env(运行时可配 + 便于测试)。
 
@@ -64,7 +64,7 @@ def _loopback_bypass_on() -> bool:
 
 
 def _host_header_allowed(host_header: str) -> bool:
-    """【P3-rebind】Host 头校验,防 DNS rebinding。
+    """Host 头校验,防 DNS rebinding。
 
     攻击模型(本机默认部署即中招):用户在本机跑 `foxclaw serve`(回环监听、无 key),
     随后浏览器打开 evil.com;evil.com 的 DNS 解析到 127.0.0.1,于是页面内的
@@ -108,7 +108,7 @@ def _host_header_allowed(host_header: str) -> bool:
 
 
 def _is_guarded_path(path: str) -> bool:
-    """【P3-8】需要鉴权/限流/追踪的数据面路径:/api/*、/knowledge/*、/config/*。
+    """需要鉴权/限流/追踪的数据面路径:/api/*、/knowledge/*、/config/*。
 
     抽成辅助函数:此前 _api_key_guard / _gateway_mw / _trace_mw 各自重复
     `startswith("/api") or startswith("/knowledge")`,未来加新前缀(如 /ws 之外的
@@ -127,7 +127,7 @@ async def _api_key_guard(request, call_next):
     """设了 FOXCLAW_API_KEY 时,保护 /api/* 与 /ws/*。未设则放行(本地默认)。
     每请求读环境变量:可运行时配置,也便于测试。
 
-    【P3-loopback】本机客户端(127.0.0.1 / ::1)自动免密:仅对非 loopback 客户端
+    本机客户端(127.0.0.1 / ::1)自动免密:仅对非 loopback 客户端
     校验 X-API-Key。详见 _loopback_bypass_on。"""
     api_key = os.environ.get("FOXCLAW_API_KEY", "").strip()
     path = request.url.path

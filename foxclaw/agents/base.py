@@ -146,7 +146,7 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
         return rt.search(query, agent_id=self.AGENT_ID, internal_only=True)
 
     def available_abilities(self, keys: list | None = None) -> list:
-        """【HKC 第2档 Step2·能力自省】证据驱动地查 HKC 的 ACE 能力:哪些的知识覆盖已达标
+        """证据驱动地查 HKC 的 ACE 能力:哪些的知识覆盖已达标
         (可编译 sufficient=True)、哪些还差(sufficient=False + missing_skills)。
 
         **只读、informational——不改任何执行**。HKC 未启用/未 vendor → []。coverage 是确定性
@@ -361,7 +361,7 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
           + 可核对凭据(来源链接、真实存在的文件)在本轮结束时一次性送出,由端点作为
           SSE `evidence` 事件给前端展示 —— 「做成了」这句话从此可以点开看凭什么。
 
-        两条路径(单一决策源之争,见 TOOL_USE_PLAN.md):
+        两条路径(单一决策源之争,见 ):
           ① FOXCLAW_TOOL_USE=1 且 provider 支持 tools 且无图 → **LLM 自主工具循环**(_reply_with_tools),
              最终答案 chunk 输出;联网/召回由模型自己决策,不再靠关键词表。
           ② 否则(默认 / 不支持 tools / 带图)→ **现有关键词增强链 + 真流式**(fallback,行为不变)。"""
@@ -539,7 +539,7 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
     def _on_task_settled(self, session_id: str, status: str) -> None:
         """任务终结:落 task_finished,把该 task 从"进行中"摘掉。
 
-        status(P0-03.3)= COMPLETED / PARTIAL / FAILED / INTERRUPTED / BLOCKED。
+        status= COMPLETED / PARTIAL / FAILED / INTERRUPTED / BLOCKED。
         消费点已核对:RestartRecovery 只把 `in_progress` 当未完成(任何终态值都能摘掉
         "进行中"),`/api/recovery/status` 只读 interrupted 快照,`plan_recovery`
         不看 status —— 无强耦合,故直接承载统一状态,不再折叠成 done/failed。
@@ -585,7 +585,7 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
 
     def _task_context_start(self, session_id: str, task: str,
                             constraints, resume_tid: str = "", channel_plan=None):
-        """创建/恢复 TaskContext(基准 v1.0 §L1)。
+        """创建/恢复 TaskContext。
 
         恢复路径:约束与验收条件以**已落盘快照**为权威——续跑调用方传新约束不生效,
         防「恢复时放宽约束」。fail-safe:快照损坏/缺失时按新建处理,不阻塞任务。
@@ -684,17 +684,17 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
         _resume_tid = str(context.get("_resume_task_id") or "").strip()
         _resume_cache = self._load_resume_cache(_resume_tid) if _resume_tid else {}
         _resume_tok = _resume_steps.set(_resume_cache) if _resume_cache else None
-        # 【G2·TaskContext】任务级结构化状态随任务创建/恢复。constraints 优先取显式参数,
+        # 任务级结构化状态随任务创建/恢复。constraints 优先取显式参数,
         # 其次 context['_constraints'](HTTP 路径免改签名);恢复路径下约束/验收条件以已
         # 落盘快照为权威(_task_context_start),防「恢复时放宽约束」。
         _constraints = constraints if constraints is not None else context.get("_constraints")
-        # 【G4·三通道】子目标的通道声明(创建时定,创建后不可放宽);恢复路径以快照为权威。
+        # 子目标的通道声明(创建时定,创建后不可放宽);恢复路径以快照为权威。
         _chan_plan = context.get("_channel_plan") if isinstance(
             context.get("_channel_plan"), dict) else None
         _tc = self._task_context_start(session_id, task, _constraints, _resume_tid,
                                        channel_plan=_chan_plan)
         self._save_task_state(session_id, _tc)
-        # 【G3·Finish Gate】挂当前任务状态(contextvar 隔离,并发任务互不串写):
+        # 挂当前任务状态(contextvar 隔离,并发任务互不串写):
         # _settle 据此把已核验的文件产物落 artifacts,供终局结构检查
         _tc_tok = _active_tc.set(_tc)
         ctx = PipelineContext(agent=self, task=task, context=context,
@@ -711,7 +711,7 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
         def _stage_hook(name, _ctx):
             """stage 边界:记一条 checkpoint(跑到哪一步),再转发给调用方的流式回调。"""
             self._record_stage(session_id, name)
-            try:  # 【G2】stage 边界同步一份 TaskContext 快照(fail-safe)
+            try:  # stage 边界同步一份 TaskContext 快照(fail-safe)
                 _tc.set_focus(name)
                 self._save_task_state(session_id, _tc)
             except Exception:
@@ -749,7 +749,7 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
                         "skill_id": (ctx.extra or {}).get("skill_id"),
                         "task": task,
                         "message": _r.get("message", ""),
-                        # 【确认闭环修复】把 nonce 带给调用方:critical 操作确认时必须原样回传
+                        # 把 nonce 带给调用方:critical 操作确认时必须原样回传
                         # (context['_confirm_nonce']),否则 confirmed=True 过不了 broker 校验。
                         "confirm_nonce": _r.get("confirm_nonce", ""),
                         "confirm_expires_at": _r.get("confirm_expires_at", 0.0),
@@ -782,7 +782,7 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
                 _col, ctx.result,
                 interrupted=bool(ctx.interrupted),
                 blocked=bool(skill_incomplete))
-            # 【G3·Finish Gate】终局确定性核验:不依赖模型自我报告,只查执行期落账的
+            # 终局确定性核验:不依赖模型自我报告,只查执行期落账的
             # 产物证据。结构检查失败 → 拒绝成功终态(模型不能宣布没做成的任务完成)。
             from ..core import finish_gate as _fgate
             try:
@@ -796,7 +796,7 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
                     if isinstance(resp.get("result"), str):
                         resp["result"] += "\n" + _fgate.reject_message(_gate)
             resp["task_status"] = task_status
-            try:  # 【G2】终态快照:状态随结算落盘,终态任务归档(不再参与自动续跑)
+            try:  # 终态快照:状态随结算落盘,终态任务归档(不再参与自动续跑)
                 _tc.set_status(task_status)
                 if _gate is not None:
                     _tc.set_last_verified_state(f"finish_gate={_gate['status']}")
@@ -813,7 +813,7 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
             if _hooks is not None:
                 _hooks.fire("agent_end", "", {"task": task, "agent_id": self.AGENT_ID,
                                               "error": "harness_blocked"})
-            try:  # 【G2】被拦截任务同样落终态快照(fail-safe)
+            try:  # 被拦截任务同样落终态快照(fail-safe)
                 _tc.set_status("BLOCKED")
                 self._save_task_state(session_id, _tc)
             except Exception:
@@ -822,7 +822,7 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
             return {"error": "harness_blocked", "reason": e.result.reason,
                     "session_id": session_id, "task_status": "BLOCKED"}
         except Exception:
-            try:  # 【G2】异常路径落 FAILED 终态快照(fail-safe)
+            try:  # 异常路径落 FAILED 终态快照(fail-safe)
                 _tc.set_status("FAILED")
                 self._save_task_state(session_id, _tc)
             except Exception:
@@ -849,7 +849,7 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
 
         与 `stream_reply` 同构(同步 generator,由 SSE 端点在后台线程迭代),复用共享的
         `_run_task_core`,故生命周期/返回体与非流式 `run_task` **完全一致**——只是多了逐 stage /
-        逐 token 的即时反馈。`stop_event`(客户端断连)一处置位、两处生效:停管线 stage(P3)+
+        逐 token 的即时反馈。`stop_event`(客户端断连)一处置位、两处生效:停管线 stage+
         停 act 的 LLM 生成(省 token)。opt-in:不走此方法的 `run_task` 路径完全不受影响。
 
         实现:worker 线程跑 `asyncio.run(_run_task_core(..., on_stage=…))`(与 /api/task 一样在
@@ -899,7 +899,7 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
             yield item
 
     def _emit_execution(self, task, result, blocked: bool, context: dict):
-        """【P2·全路径触发】把本 Agent 的任务执行发到事件脊柱 → TruthPipeline(共享真值记录)
+        """把本 Agent 的任务执行发到事件脊柱 → TruthPipeline(共享真值记录)
         + CognitiveState/WS 可观测。修复"共享真值记录只在主管分发路径产生"的不一致:
         现在直连领域 Agent 的任务也统一走这条真值链。
 

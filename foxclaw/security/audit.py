@@ -1,9 +1,9 @@
-"""凭证使用审计(凭证隔离基准 §10)。
+"""凭证使用审计()。
 
 追加写 JSONL,事件间以 sha256 哈希链相连
 (hash = sha256(prev_hash + 规范化事件)),普通 Agent/Worker 改写历史会被
 verify() 发现。**事件只含元数据**:调用方严禁把 secret / Authorization Header /
-Cookie 放进 reason 等字段(基准 §10 禁止清单);凭证引用(credential_ref)本身
+Cookie 放进 reason 等字段( 禁止清单);凭证引用(credential_ref)本身
 不是机密,允许记录。
 
 audit.append 失败不抛异常(审计降级不阻塞业务),但会写 stderr —— 治理侧应

@@ -1,4 +1,4 @@
-"""Broker 独立进程(凭证隔离基准 §8.1):stdio JSON-lines,与 kernel.sentinel 同范式。
+"""Broker 独立进程():stdio JSON-lines,与 kernel.sentinel 同范式。
 
 认证改进(G0 发现 sentinel 的 IPC 无对端认证):父进程生成会话令牌经环境变量
 FOXCLAW_BROKER_SESSION_TOKEN 传入,后续每个请求必须携带同一令牌
@@ -43,7 +43,7 @@ def _grant_path() -> Path:
 
 
 def build_broker() -> tuple[CredentialBroker, dict[str, str]]:
-    """装配 Broker。缺会话令牌或证明密钥 → 启动失败(基准 §5.2:状态异常默认拒绝)。"""
+    """装配 Broker。缺会话令牌或证明密钥 → 启动失败(:状态异常默认拒绝)。"""
     session = os.environ.get("FOXCLAW_BROKER_SESSION_TOKEN", "")
     proof_hex = os.environ.get("FOXCLAW_BROKER_PROOF_KEY", "")
     if not session or not proof_hex:
@@ -60,7 +60,7 @@ def _authorized(msg: dict, session: dict[str, str]) -> bool:
     return bool(got) and hmac.compare_digest(got, session["session"])
 
 
-# 聊天凭证代理(§6.1 模式 A):Broker 进程内回环 HTTP 代理,惰性启动。
+# 聊天凭证代理():Broker 进程内回环 HTTP 代理,惰性启动。
 _CHAT_PROXY: dict = {}
 
 

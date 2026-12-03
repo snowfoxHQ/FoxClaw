@@ -1,15 +1,16 @@
-"""凭证隔离安全组件(凭证隔离基准 §3/§4/§5 的 G1 实现)。
+"""Credential isolation: encrypted storage, brokered access and audit logging.
 
-模块分工:
-  vault.py          CredentialVault:长期凭证加密存储(仅 Broker 进程内使用)
-  audit.py          CredentialAuditLog:追加写哈希链审计(基准 §10)
-  broker.py         CredentialBroker:授权/受控使用/撤销,默认拒绝(基准 §4/§5)
-  broker_service.py 独立 Broker 进程(stdio JSON-lines,带会话认证)
-  broker_client.py  治理宿主侧 IPC 客户端(证明在宿主侧签发)
+Components:
+  vault.py          CredentialVault: encrypted long-term credential storage
+  audit.py          CredentialAuditLog: append-only hash-chained audit log
+  broker.py         CredentialBroker: authorize / controlled use / revoke, deny by default
+  broker_service.py standalone Broker process (stdio JSON-lines with session auth)
+  broker_client.py  host-side IPC client (authorization proofs signed on the host)
 
-进程边界(基准 §8.1):Broker 独立进程;Agent / 普通 Tool / Worker 只能经
-BrokerClient 走受控协议,拿不到 CredentialVault 的 retrieve() 能力,更拿不到
-原始凭证。密钥与令牌经父进程环境变量传入子进程,不经 Agent 上下文。
+The Broker runs as a separate process. Agents, tools and workers reach it only
+through a controlled client protocol — they cannot retrieve raw credentials.
+Keys and tokens are passed to the child process through environment variables
+and never enter the agent context.
 """
 from .audit import CredentialAuditEvent, CredentialAuditLog
 from .broker import (

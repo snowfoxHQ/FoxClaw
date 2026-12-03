@@ -4,7 +4,7 @@
 守门人开关同款渐进式接线)。关闭时 `get_broker_client()` 抛
 BrokerUnavailable,生产路径全部退回现状。
 
-任务生命周期(G2-2 / 基准 §5.2 规则 10):`install_task_hook()` 把
+任务生命周期(G2-2 / ):`install_task_hook()` 把
 TaskContext 终态(COMPLETED/PARTIAL/FAILED/INTERRUPTED/BLOCKED)接到
 `notify_task_ended` → Broker `revoke_task`,任务结算即撤销其全部 Grant。
 """
@@ -101,11 +101,11 @@ def notify_task_ended(task_id: str) -> None:
 
 
 def chat_proxy_for(name: str) -> dict:
-    """custom 模型的受控聊天端点(G2-3,基准 §6.1 模式 A)。
+    """custom 模型的受控聊天端点(G2-3, 模式 A)。
 
     返回 {"base_url": 回环代理 URL, "api_key": 会话令牌} —— 主进程 SDK 用它
     替代 (真key, 真base_url),key 不再进入主进程。未启用/不可达 → 异常,由
-    调用方 fail-closed(§5.2:不回退到进程内明文 key)。
+    调用方 fail-closed(:不回退到进程内明文 key)。
     """
     client = get_broker_client()
     info = client.chat_proxy_info()
@@ -120,10 +120,10 @@ def chat_proxy_for(name: str) -> dict:
             "api_key": client.session_token}
 
 
-# ── preset providers 凭证收编(基准 §8.2/T01 收尾) ──────────────────────────
+# ── preset providers 凭证收编(/T01 收尾) ──────────────────────────
 
 # 可走回环代理的 preset 家族及其上游认证形态。OpenAI 兼容家族用 Bearer;
-# anthropic SDK 用 x-api-key 头(§8.2 协议扩展收编)。google 维持 env 注入:
+# anthropic SDK 用 x-api-key 头(协议扩展收编)。google 维持 env 注入:
 # 其旧 SDK(google.generativeai)是 discovery 文档式客户端,key 走 query 参数
 # 且 discovery 拉取直连真实 google 域,与"凭证只在回环代理内"的模型不兼容
 # ——代理协议已就位 x-goog-api-key 注入(切 header 直连 SDK 后即可收编);
@@ -171,7 +171,7 @@ def ensure_preset_upstream(provider: str) -> dict:
 
     幂等(同 ref 覆盖入库);成功返回 chat_proxy 形状端点,调用方应随后擦除
     os.environ 中的明文 key。Broker 不可达 → 抛异常,由调用方 fail-closed
-    (§5.2:不回退到进程内明文 key)。
+    (:不回退到进程内明文 key)。
     """
     style = _PRESET_AUTH_STYLE.get(provider)
     if style is None:

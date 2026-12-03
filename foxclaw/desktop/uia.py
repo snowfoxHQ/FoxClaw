@@ -302,7 +302,7 @@ _BATCH_MAX = 20
 
 
 def ui_batch_sync(ops) -> dict:
-    """批量执行 UIA 操作(G4):单 powershell 进程顺序跑 N 个操作,每个独立定位/报错。
+    """批量执行 UIA 操作:单 powershell 进程顺序跑 N 个操作,每个独立定位/报错。
 
     ops: [{"action": "invoke"|"set_value"|...|"locate", "locator": {...}, "value": str}]
     有界(≤20 条);只收白名单动作;失败操作逐条回报,不中断整批(locate 类探测除外)。

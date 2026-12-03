@@ -179,7 +179,7 @@ PROVIDER_ENV = {
     "generic":   "LLM_API_KEY",
 }
 
-# §8.2/T01 收尾:preset 收编成功后从 os.environ 擦除的明文 key 变量
+# /T01 收尾:preset 收编成功后从 os.environ 擦除的明文 key 变量
 _PRESET_KEY_ENVS = {
     "openai":   ("OPENAI_API_KEY",),
     "deepseek": ("DEEPSEEK_API_KEY",),
@@ -293,10 +293,10 @@ class ModelRouter:
         try:
             if p == "anthropic":
                 import anthropic
-                # §8.2 协议扩展:anthropic 经 Broker 收编(x-api-key 头族)——
+                # 协议扩展:anthropic 经 Broker 收编(x-api-key 头族)——
                 # SDK 指向回环代理且仅持会话令牌(SDK 本就发 x-api-key 头,
                 # 代理按登记的 auth style 注入真凭证);成功后擦明文 env,
-                # 失败 fail-closed(§5.2),不回退进程内明文 key。
+                # 失败 fail-closed(),不回退进程内明文 key。
                 from ..security import broker_runtime
                 if broker_runtime.broker_enabled():
                     if not (os.environ.get("ANTHROPIC_API_KEY") or _preset_mirrored(p)):
@@ -353,9 +353,9 @@ class ModelRouter:
                         extra = {str(k): str(v) for k, v in parsed.items()}
                 if not (key and base):
                     return None, f"未配置 {p} 的 API Key 或 BASE_URL(检查 .env)"
-                # §8.2/T01 收尾:preset OpenAI 兼容家族经 Broker 收编——env key
+                # /T01 收尾:preset OpenAI 兼容家族经 Broker 收编——env key
                 # 镜像进 Vault + 回环代理登记,SDK 仅持会话令牌,成功后擦明文 env。
-                # 收编失败 fail-closed(§5.2),不回退进程内明文 key。
+                # 收编失败 fail-closed(),不回退进程内明文 key。
                 if p in ("openai", "deepseek", "qwen", "minimax", "generic"):
                     from ..security import broker_runtime
                     if broker_runtime.broker_enabled():
@@ -438,8 +438,8 @@ class ModelRouter:
         match = next((m for m in models if m.get("name") == name), None)
         if not match:
             return None, "", f"未找到自定义模型: {name}"
-        # 凭证隔离 G2-3(基准 §6.1 模式 A):Broker 启用时聊天走回环凭证代理,
-        # key 不进主进程;Broker/代理不可达 → fail-closed(§5.2),不回退明文 key。
+        # 凭证隔离 G2-3( 模式 A):Broker 启用时聊天走回环凭证代理,
+        # key 不进主进程;Broker/代理不可达 → fail-closed(),不回退明文 key。
         from ..security import broker_runtime
         if broker_runtime.broker_enabled():
             try:

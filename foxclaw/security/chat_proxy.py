@@ -1,4 +1,4 @@
-"""聊天凭证代理(凭证隔离基准 §6.1 模式 A):Broker 进程内的回环 HTTP 代理。
+"""聊天凭证代理( 模式 A):Broker 进程内的回环 HTTP 代理。
 
 主进程的 OpenAI SDK 把 base_url 指向本代理(http://127.0.0.1:<port>/llm/<name>)、
 api_key 用 Broker 会话令牌;代理校验令牌与登记表(ref→upstream),从 Vault 取出
@@ -12,7 +12,7 @@ api_key 用 Broker 会话令牌;代理校验令牌与登记表(ref→upstream),�
   未登记一律 404 —— 防开放代理;
 - 不记录任何请求/响应内容(log_message 置空),上游凭证只进转发头。
 
-可用性语义:代理故障 → 主进程聊天 fail-closed(基准 §5.2),不回退明文 key。
+可用性语义:代理故障 → 主进程聊天 fail-closed(),不回退明文 key。
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ _STRIP_HEADERS = {"connection", "keep-alive", "te", "trailer", "transfer-encodin
                   "content-length", "accept-encoding", "authorization",
                   "x-api-key", "x-goog-api-key"}
 
-# 上游认证形态:同一个会话令牌校验,三种注入方式(凭证隔离 §6.1 模式 A 的
+# 上游认证形态:同一个会话令牌校验,三种注入方式(凭证隔离  的
 # 协议扩展,收编非 OpenAI 兼容家族)。anthropic SDK 发 x-api-key;google 直连
 # REST 发 x-goog-api-key;OpenAI 兼容家族维持 Authorization: Bearer。
 _AUTH_STYLES = ("bearer", "x-api-key", "x-goog-api-key")

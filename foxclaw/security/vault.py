@@ -1,18 +1,18 @@
-"""CredentialVault —— 长期凭证加密存储(凭证隔离基准 §3.2)。
+"""CredentialVault —— 长期凭证加密存储()。
 
 retrieve() 只允许 CredentialBroker 进程调用;Agent、普通 Tool、Worker 不得
-直接读本模块拿凭证(基准 §2.2 安全要求 1/2)。
+直接读本模块拿凭证( 安全要求 1/2)。
 
 存储后端(FOXCLAW_CRED_VAULT 选择):
 - keyring(默认):Windows 即 DPAPI,凭证交 OS 保管,不以文件形式存在;
 - file:加密文件 Vault(security.secret_file)——headless 场景的安全路径,
   AES-256-GCM + 主密钥链(部署注入 FOXCLAW_CRED_VAULT_KEY 或 keyring 托管
-  随机主密钥);§8.2 收尾新增,无主密钥来源 → VaultUnavailable(fail-closed);
+  随机主密钥);新增,无主密钥来源 → VaultUnavailable(fail-closed);
 - memory(FOXCLAW_CRED_VAULT=memory):仅测试/显式声明用,凭证只在进程内存,
   进程退出即消失。
 
 无凭据库且非 memory 后端 → VaultUnavailable(fail-closed)。**不提供 base64 等
-可还原回退**:基准 §3.2 禁止可还原密文落盘,本模块宁可拒绝保管也不降级。
+可还原回退**: 禁止可还原密文落盘,本模块宁可拒绝保管也不降级。
 """
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ def _check_ref(credential_ref: str) -> str:
 
 
 class CredentialVault:
-    """credential_ref → secret 的托管存储。接口对齐基准 §3.2。"""
+    """credential_ref → secret 的托管存储。接口对齐。"""
 
     def __init__(self, backend: str | None = None) -> None:
         self._backend = (backend or _backend()).lower()

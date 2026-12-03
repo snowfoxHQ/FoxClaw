@@ -55,10 +55,10 @@ _PROVIDER_KEY_ENV = {
 def _save_key(name: str, key: str, base_url: str = "") -> dict:
     """把 key 交给安全保管,返回该写进 custom_models.json 的字段。
 
-    保管链:OS 凭据库(keyring) → 加密文件 Vault(§8.2 收尾:headless 场景,
+    保管链:OS 凭据库(keyring) → 加密文件 Vault(:headless 场景,
     AES-256-GCM + 部署注入的 FOXCLAW_CRED_VAULT_KEY)→ 都不可用则**拒绝保存**
-    (基准 §3.2:base64 只是可还原混淆,不算加密;迁移阀门
-    FOXCLAW_ALLOW_OBF_SECRETS 已随加密文件 Vault 落地删除,§3.2 无例外条款)。
+    (:base64 只是可还原混淆,不算加密;迁移阀门
+    FOXCLAW_ALLOW_OBF_SECRETS 已随加密文件 Vault 落地删除,无例外条款)。
     成功接管 → 只留 `api_key_kr: True` 标记,JSON 里不再有任何可还原的密文。
     读取侧始终兼容旧的 `api_key_obf` 记录(下次保存即迁移)。两个键总是成对写,
     免得「旧密文 + 新标记」并存导致 has_key 与读取路径对不上。
@@ -79,7 +79,7 @@ def _save_key(name: str, key: str, base_url: str = "") -> dict:
 
 
 def _mirror_to_broker_vault(name: str, key: str, base_url: str = "") -> None:
-    """【G2】Broker 启用时把 key 同步进 Broker Vault(ref=llm:<name>),供受控
+    """Broker 启用时把 key 同步进 Broker Vault(ref=llm:<name>),供受控
     使用路径(连通性测试 + 聊天凭证代理 G2-3);base_url 一并登记 ref→upstream
     (代理只转发已登记 ref,防开放代理)。best-effort:失败只告警 —— keyring
     路径仍是 model_router 的数据源,同步失败只影响受控路径,不破坏现状。"""
@@ -96,7 +96,7 @@ def _mirror_to_broker_vault(name: str, key: str, base_url: str = "") -> None:
 
 
 def _broker_delete_ref(name: str) -> None:
-    """【G2】Broker 启用时同步删除 Vault 中的 llm:<name> 引用与代理 upstream
+    """Broker 启用时同步删除 Vault 中的 llm:<name> 引用与代理 upstream
     登记(best-effort)。"""
     try:
         if broker_runtime.broker_enabled():
@@ -124,11 +124,11 @@ def _loopback_base(base_url: str) -> bool:
 
 
 def _broker_test_custom(match: dict, model: str):
-    """【G2·第一条生产路径】Broker 启用时,连通性测试经 CredentialBroker 受控执行:
-    key 不进主进程,由 Broker 进程注入 Authorization(基准 §6.1 模式 A)。
+    """Broker 启用时,连通性测试经 CredentialBroker 受控执行:
+    key 不进主进程,由 Broker 进程注入 Authorization( 模式 A)。
 
-    SECURITY_STATUS:管理面路径 —— 授权证明由本管理路由(受信宿主代码)签发,
-    尚未接 PolicyGate(G2-1);Agent 触发路径接入后此口径升级。
+    :管理面路径 —— 授权证明由本管理路由(受信宿主代码)签发,
+    尚未接 PolicyGate;Agent 触发路径接入后此口径升级。
     返回 None = broker 未启用(或 ref 未同步,走旧 SDK 路径);dict = 直接作响应。
     """
     if not broker_runtime.broker_enabled():

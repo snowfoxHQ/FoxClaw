@@ -121,7 +121,7 @@ def extract_evidence(source: str, text: str, limit: int = MAX_EVIDENCE) -> list[
 
 def _desktop_act_checker(args: dict | None, text: str) -> tuple[bool, str]:
     """desktop_act 内 read/write 混合:read 动作(file:read/clipboard:read)有确定性
-    后置条件(ok:true + 数据),write 动作按 action 细分(【G3】file:* 直接查磁盘)。"""
+    后置条件(ok:true + 数据),write 动作按 action 细分(file:* 直接查磁盘)。"""
     from ..skills.desktop import desktop_action_spec
     action = str((args or {}).get("action", ""))
     if desktop_action_spec(action).side_effect != "read":
@@ -133,7 +133,7 @@ def _desktop_act_checker(args: dict | None, text: str) -> tuple[bool, str]:
 
 
 def _desktop_write_postcondition(action: str, args: dict) -> tuple[bool, str]:
-    """写动作的确定性后置条件(【G3·Finish Gate】)。
+    """写动作的确定性后置条件。
 
     file:write / file:append / file:delete 的证据就在磁盘上,直接查,不再一律
     UNVERIFIED;其余写动作(键鼠/shell/窗口)没有可观察后置条件,保持诚实 UNVERIFIED。
@@ -175,7 +175,7 @@ _CHECKERS: dict[str, Callable[..., tuple[bool, str]]] = {
 def verify(name: str, args: dict | None, text: str,
            capability: dict | None = None) -> Verification:
     """给一次工具调用的结果下结论(不抛异常:核验本身失败时不拖垮工具轮)。"""
-    # EMPTY 标记(复核者裁定 2026-11-16):只读工具成功执行但结果为空是合法
+    # EMPTY 标记():只读工具成功执行但结果为空是合法
     # 执行结果 → VERIFIED(执行状态=成功,业务结果=空);非只读工具出现该标记
     # 属违规,一律 FAILED,绝不放行。按常量等值判定,非任意字符串匹配。
     from .tools import EMPTY_RESULT_MARKER

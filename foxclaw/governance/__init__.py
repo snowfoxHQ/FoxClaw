@@ -12,7 +12,7 @@ LangGraph / OpenAI Agents SDK / 自研 loop 都能用,无需构造 Foxclaw、
         r = gov.observe("准备删库", tool="drop_table")   # 越权 → r.blocked=True
         audit = gov.audit()                              # 可审计推理链
 
-见 docs/internal/GOVERNANCE_MIDDLEWARE.md。
+见 。
 """
 from .middleware import (
     GovernanceSession,

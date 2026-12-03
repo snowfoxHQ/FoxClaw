@@ -1,4 +1,4 @@
-"""断点续跑现场(P1):上次被中断的任务 + 各自跑到哪一步。
+"""断点续跑现场:上次被中断的任务 + 各自跑到哪一步。
 
 只读端点,不触发新的日志写入。数据源:
   · `Foxclaw.interrupted_tasks` —— 启动时 `RestartRecovery.scan_interrupted()` 的快照

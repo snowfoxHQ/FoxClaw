@@ -110,12 +110,12 @@ class CredentialBrokerClient:
             result = resp.get("result")
             return result if isinstance(result, dict) else {}
 
-    # ── 治理宿主侧接口(基准 §4.2) ──────────────────────────────────────
+    # ── 治理宿主侧接口() ──────────────────────────────────────
 
     def mint_proof(self, *, task_id: str, principal_id: str, credential_ref: str,
                    operation: str, resource: str, execution_backend: str,
                    ttl: float | None = None, decision_id: str = "") -> str:
-        """宿主侧签发授权证明(HMAC)。密钥不出宿主;decision_id 绑定 PolicyGate 裁决(G2-1)。"""
+        """宿主侧签发授权证明(HMAC)。密钥不出宿主;decision_id 绑定 PolicyGate 裁决。"""
         kwargs: dict = {
             "task_id": task_id, "principal_id": principal_id,
             "credential_ref": credential_ref, "operation": operation,
@@ -157,7 +157,7 @@ class CredentialBrokerClient:
     def revoke_task(self, task_id: str) -> dict:
         return self._request("revoke_task", {"task_id": task_id})
 
-    # ── 聊天凭证代理(G2-3 剩余:基准 §6.1 模式 A) ──────────────────────
+    # ── 聊天凭证代理(G2-3 剩余: 模式 A) ──────────────────────
 
     @property
     def session_token(self) -> str:

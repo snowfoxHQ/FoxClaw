@@ -1,4 +1,4 @@
-"""trusted 例外引擎(A2)——把「开闸」从布尔开关重构为条件清单。
+"""trusted 例外引擎——把「开闸」从布尔开关重构为条件清单。
 
 旧形态:FOXCLAW_TRUSTED_MODE=1 + mode="trusted" → 一律放行(Stage 4 全跳)。
 新形态:trusted 模式下,**例外规则全部 AND 条件满足才豁免**;无例外命中 →

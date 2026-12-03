@@ -7,7 +7,7 @@
   Stage 3 capability  —— read_only / destructive / external,Fail-closed
   Stage 4 confirm      —— 有副作用/危险操作需确认
 
-对应 docs/internal/HARNESS_STANDARD.md 的 A 类工具权限护栏。
+对应  的 A 类工具权限护栏。
 """
 from __future__ import annotations
 import contextvars
@@ -20,7 +20,7 @@ from .intent import canonicalize
 
 Decision = Literal["allow", "ask", "deny"]
 
-# 动作三分类(A1):tier 标注的是「命中规则所属的档」,不是本次裁决结果——
+# 动作三分类:tier 标注的是「命中规则所属的档」,不是本次裁决结果——
 # explicit 档动作确认后放行,tier 仍是 explicit(审计可查「这是需要批准的那类动作」)。
 TIER_PROHIBITED = "prohibited"
 TIER_EXPLICIT = "explicit"
@@ -32,11 +32,11 @@ TRUSTED_ENV = "FOXCLAW_TRUSTED_MODE"
 def trusted_mode_enabled() -> bool:
     """trusted 模式是否被显式授权(env FOXCLAW_TRUSTED_MODE=1)。
 
-    【安全整改】trusted 会跳过 Stage 4 的 ask 规则/external/副作用确认,
+    trusted 会跳过 Stage 4 的 ask 规则/external/副作用确认,
     不能由调用方单方面声明——必须宿主显式开闸(与 FOXCLAW_MCP_AGENTS 同款设计),
     否则一律降级为 strict。
 
-    【A2 重构】trusted 不再是布尔全放行:仅当例外规则(foxclaw.skills.exceptions)
+    trusted 不再是布尔全放行:仅当例外规则(foxclaw.skills.exceptions)
     的全部 AND 条件满足才豁免 Stage 4;无例外命中 → 落回常规评估。deny 与
     destructive 确认在例外判定之前,不可被任何例外豁免。
     """
@@ -119,12 +119,12 @@ def evaluate(skill, args: dict, rules: Optional[PermissionRules] = None,
 
     skill: SkillSpec(需有 id / side_effect / kind,及可选 destructive/external/read_only)
 
-    【P-Muse·污点门槛】taint_level = 本会话已取回数据的最高敏感度(见
+    taint_level = 本会话已取回数据的最高敏感度(见
     core.injection_guard.taint_level);taint_threshold = 触发二次确认的阈值。
     两者默认 0 = 关闭,既有调用方行为逐字不变。仅当「污点达标 且 动作为外发/副作用」时,
     在 Stage 3 强制升级为 ask(TAINT_CONFIRM)——对齐 Muse「碰过敏感数据 → 动态提门槛」。
 
-    【A3·原始请求即批准】pre_approved=True 表示该动作已被用户原始请求明确包含
+    pre_approved=True 表示该动作已被用户原始请求明确包含
     (由调用方确定性判定:用户发起 + 请求文本点名该动作 + 非 pay/destructive),
     Stage 4 的常规确认免除,不重复问一遍已经说过的事。仅作用于 Stage 4;
     deny / destructive / 污点门槛在更早阶段,不受影响。pay 一律仍需确认。
@@ -133,7 +133,7 @@ def evaluate(skill, args: dict, rules: Optional[PermissionRules] = None,
     sid = skill.id
     intent = canonicalize(sid, args)
 
-    # 【安全整改】trusted 需宿主显式授权(FOXCLAW_TRUSTED_MODE=1),否则降级 strict——
+    # trusted 需宿主显式授权(FOXCLAW_TRUSTED_MODE=1),否则降级 strict——
     # 防止任意调用方传 mode="trusted" 就跳过 Stage 4 确认。
     if mode == "trusted" and not trusted_mode_enabled():
         mode = "strict"

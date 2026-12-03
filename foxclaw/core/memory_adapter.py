@@ -47,7 +47,7 @@ class HMRAdapter:
 
     def __init__(self, storage_path: str = "./hmr_data", llm_api_key: str | None = None,
                  embedding_model: str | None = None):
-        """【P1·share-bge-m3】新增 embedding_model 参数。
+        """新增 embedding_model 参数。
         上层(Foxclaw)通常在 HKC 已装配后再调本构造,bge-m3 已入 HKC 缓存;
         传具体模型名(如 HKC_EMBEDDING_MODEL)使 HMR 与 HKC 共享同一 SentenceTransformer 实例。
         不传则走 vendor/hmr/storage/vector_store.py 的 env 解析链(HKC_EMBEDDING_MODEL>bge-m3)。"""

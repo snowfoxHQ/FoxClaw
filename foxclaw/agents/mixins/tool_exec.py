@@ -223,14 +223,14 @@ def _invoke_desktop_act(agent, args: dict, _raise) -> str:
                 f"执行落点:blocked。已生成待确认项交给用户,我不会自行执行;"
                 f"用户确认前不要说它已经完成。)")
     if res.get("denied") or not res.get("ok"):
-        # 【G4·三通道】语义通道探测失败是**能力证据**(ui:locate 找不到元素/ui:click
+        # 语义通道探测失败是**能力证据**(ui:locate 找不到元素/ui:click
         # 定位失败),落进 TaskContext 供 Visual 降级裁决;授权拒绝不是探测,不落账。
         if not res.get("denied") and action in ("ui:locate", "ui:click"):
             _record_probe_evidence(action, res)
         return (f"(工具 desktop_act 被权限策略拒绝或失败:"
                 f"{res.get('reason') or res.get('error') or '未知原因'},"
                 f"执行落点:{res.get('execution_backend') or 'blocked'},未执行)")
-    # 【G4·三通道】探测成功同样是证据(ui:locate/ui:tree 类)
+    # 探测成功同样是证据(ui:locate/ui:tree 类)
     if action in ("ui:locate", "ui:tree"):
         _record_probe_evidence(action, res)
     if action in _DESKTOP_READ_ACTIONS:
@@ -245,7 +245,7 @@ def _record_probe_evidence(action: str, res: dict) -> None:
     """把语义通道(UIA)探测结果落进当前任务的 TaskContext(fail-safe)。
 
     只认**能力探测结果**(元素找到/找不到),授权拒绝不是探测、绝不落账——
-    "没授权"不能当降级理由(基准 §L2:通道切换不产生授权豁免)。
+    "没授权"不能当降级理由。
     """
     from ...core import channel_policy as _chan
     tc = _active_tc.get()
@@ -425,7 +425,7 @@ def _step_ok(result: str) -> bool:
     工具失败/超时/需确认/未执行的回注文本全部以 "(" 开头(见 _guard_tool/_timeout_text/
     _invoke_tool 的兜底),据此判定;复用它们等于把一次失败当成已完成,绝不能干。
 
-    【G3】_settle 的记账判定已改为**结构化失败结论**(failure_policy 的 kind +
+    _settle 的记账判定已改为**结构化失败结论**(failure_policy 的 kind +
     verify 的三态),不再依赖本函数的文本约定;本函数保留给 checkpoint 回放匹配与
     测试,逐步退场。
     """
@@ -464,7 +464,7 @@ def _record_step(agent, call: dict, result: str,
                  result_status: str = "NON_EMPTY") -> None:
     """把一个已完成的工具步骤写进 recovery 日志(fail-safe:异常一律吞掉)。
 
-    result_status(复核者裁定 2026-11-16):NON_EMPTY=正常命中;EMPTY=只读工具
+    result_status():NON_EMPTY=正常命中;EMPTY=只读工具
     成功执行但结果为空——执行状态与业务结果分离,空召回是有效信息,必须与
     工具失败在证据层面区分开。
     落盘前对 args/result 过 `redact_secrets`:recovery 日志会被回放读回,长期留在
@@ -518,7 +518,7 @@ def _apply_failure_policy(agent, call: dict, result: str) -> tuple[str, str]:
 def _settle(agent, call: dict, result: str, report: dict | None = None) -> str:
     """一个工具步的收尾:核验 → 记账证据 → 只把「真的可用」的步写进 checkpoint。
 
-    EMPTY 分支(复核者裁定 2026-11-16):只读工具返回 EMPTY_RESULT_MARKER =
+    EMPTY 分支:只读工具返回 EMPTY_RESULT_MARKER =
     执行成功但结果为空——不走失败策略(重试/注记都会把它当失败处理),核验按
     VERIFIED 通过,步骤带 result_status="EMPTY" 照常落盘(空召回是有效信息);
     非只读工具出现该标记按失败处理(防御:标记只应由只读工具产生)。
@@ -550,11 +550,11 @@ def _settle(agent, call: dict, result: str, report: dict | None = None) -> str:
             "result_status": "EMPTY" if is_empty else "NON_EMPTY",
             "reason": v.reason, "evidence": [e.to_dict() for e in v.evidence],
         })
-        # 【G3·Finish Gate】核验通过的文件写/删 → 产物引用落 TaskContext
+        # 核验通过的文件写/删 → 产物引用落 TaskContext
         # (只认 VERIFIED,不认模型声明;Gate 终局据此做结构检查)
         if v.status == _verify.VERIFIED:
             _record_artifact(agent, args)
-        # 【G3】记账判定改为结构化失败结论:failure_policy 的 kind(OK=无失败)+
+        # 记账判定改为结构化失败结论:failure_policy 的 kind(OK=无失败)+
         # verify 三态(FAILED 不记),不再依赖「文本以 ( 开头」的字符串约定
         # (_step_ok 保留给 checkpoint 回放匹配)。
         if v.status != _verify.FAILED and (kind == _fpol.OK or is_empty):
@@ -653,7 +653,7 @@ class ToolExecMixin:
         返回 ToolReply(text, state, tool_trace);None 表示「不具备工具路径」
         (provider 不支持 / 无 schema / 空回答 / stop),上层回退关键词增强链。
 
-        每轮 call_tools 持独立 CallStatus 并注册到本任务收集器(P0-03.1):
+        每轮 call_tools 持独立 CallStatus 并注册到本任务收集器:
         调用异常 = DEGRADED → 显式失败话术,**不回退关键词、不冒充成功**;
         能力不支持 = UNSUPPORTED → 才允许回退。工具轮非流式,最终文本由上层 chunk 输出。
         """

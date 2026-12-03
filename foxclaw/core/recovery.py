@@ -90,7 +90,7 @@ class TaskRecord:
 
 @dataclass
 class RecoveryPlan:
-    """【P2-4】恢复计划:把中断任务分类,调用方(API 层/前端)据此决定动作。"""
+    """恢复计划:把中断任务分类,调用方(API 层/前端)据此决定动作。"""
     retryable: list = field(default_factory=list)
     notify_user: list = field(default_factory=list)
     needs_manual: list = field(default_factory=list)
@@ -274,7 +274,7 @@ class RestartRecovery:
                 records[tid].finished = ev.get("finished", 0)
 
     def plan_recovery(self, interrupted: list | None = None) -> RecoveryPlan:
-        """【P2-4】给中断任务分类,返回恢复计划(不改 scan_interrupted 的返回,兼容)。
+        """给中断任务分类,返回恢复计划(不改 scan_interrupted 的返回,兼容)。
 
         分类规则:
           · retryable=True → retryable(调用方标记过可安全重试)
@@ -334,7 +334,7 @@ class RestartRecovery:
 
     def compact_log(self, keep_recent_days: float = 7):
         """压实日志:丢弃已完成且超过 N 天的记录,防文件无限膨胀。
-        【P2-4】保留判据用 max(started, finished):旧逻辑只看 started,
+        保留判据用 max(started, finished):旧逻辑只看 started,
         会丢"开始得早但刚完成"的记录(其 finish 审计线索一并丢失)。
         步骤级 checkpoint(step 事件)属于被保留的任务 → 一并搬运,否则压实即丢断点。"""
         records = self._replay()

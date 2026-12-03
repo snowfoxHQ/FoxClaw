@@ -1,15 +1,15 @@
 """MCP server 配置持久化。文件 <data_dir>/mcp_servers.json。
 
-【P-Muse·第4步·安全边界】守门人模式(FOXCLAW_GUARDIAN=1)下,主进程只把
+守门人模式(FOXCLAW_GUARDIAN=1)下,主进程只把
 非敏感元数据(id/name/url/transport)写进这里,headers 凭证只在守门人进程。
 回退路径(FOXCLAW_GUARDIAN=0,进程内直连)没有守门人保护,headers 的保管由
-本模块承担(凭证隔离基准 §3.2/§4:落盘文件不持有可还原凭证):
+本模块承担(:落盘文件不持有可还原凭证):
 
 - OS 凭据库可用:headers 存 keyring(`core.secrets`,键名 `mcp:<id>`),JSON 里
   只留 `headers_kr: True` 标记;`load()` 时从 keyring 还原,运行时无感知。
 - 凭据库不可用:**不持久化 headers**(fail-closed),打印告警。当前进程内
   连接仍可用(内存里有),但重启后需重新配置凭证;headless 环境可注入
-  FOXCLAW_CRED_VAULT_KEY 启用加密文件 Vault(§8.2 收尾,`core.secrets`
+  FOXCLAW_CRED_VAULT_KEY 启用加密文件 Vault(,`core.secrets`
   保管链会自动接管)。
 
 旧格式兼容:已存在的明文 headers(无 `headers_kr` 标记)照常读取;下次 save

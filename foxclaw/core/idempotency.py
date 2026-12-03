@@ -44,7 +44,7 @@ def make_key(domain: str, *parts: str, version: str = "v1") -> str:
 class IdempotencyGuard:
     """幂等守卫。check_and_mark 是核心:原子地"查重 + 标记"。
 
-    【P2-3】持久化从"全量快照"改为"追加日志 + 定期 compact":
+    持久化从"全量快照"改为"追加日志 + 定期 compact":
       · 每次操作(mark/check_and_mark/update_result/容量淘汰)只追加一行 JSONL(O(1) 写);
       · 每 compact_every 次操作(或启动加载后)compact 成快照并清空日志;
       · 启动时读快照 + 回放追加日志(兼容旧的纯快照格式:无日志可回放,自然兼容);
@@ -143,7 +143,7 @@ class IdempotencyGuard:
             self._persist_op("delete", k)
 
     def _persist_op(self, event: str, key: str, **fields):
-        """【P2-3】追加一条日志(O(1) 写,不写全量)。锁内调用(append 很快,
+        """追加一条日志(O(1) 写,不写全量)。锁内调用(append 很快,
         且在锁内可避免并发写同一文件交错)。失败计数 + 发事件,不影响主流程。"""
         if not self._log_path:
             return
@@ -157,7 +157,7 @@ class IdempotencyGuard:
             self._emit_persist_failed()
 
     def _emit_persist_failed(self):
-        """【P2-3】持久化失败发事件(有 spine 时),失败本身绝不再抛。"""
+        """持久化失败发事件(有 spine 时),失败本身绝不再抛。"""
         if self._spine is None:
             return
         try:
@@ -169,7 +169,7 @@ class IdempotencyGuard:
             pass
 
     def _try_compact(self):
-        """【P2-3】触发 compact,**全量写盘在主锁外**:
+        """触发 compact,**全量写盘在主锁外**:
         主锁内只做两件快事——日志轮转(rename,新 append 自动开新文件)和内存快照拷贝;
         慢的全量 JSON 写盘在锁外做,不阻塞并发 mark/check。
         独立 _compact_lock 非阻塞抢占:抢不到说明另一线程正在 compact,直接跳过。

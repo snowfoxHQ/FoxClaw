@@ -1,5 +1,5 @@
 """
-foxclaw.planning —— 统一规划原语(P1-2)。
+foxclaw.planning —— 统一规划原语。
 
 三处路由(主管→子Agent / AHS→skill / search→数据源)共用的机制单一真源:
 否定词检测、标点拆分、marker 常量、触发词打分。

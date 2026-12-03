@@ -11,7 +11,7 @@ EmbeddingService —— 进程内共享的文本向量能力(P0 性能修复)。
        内存 5×→1×,加载 5×→1×。
      · 缺库/加载失败 → 返回 None,调用方(SemanticDrift)自动降级 n-gram 哈希嵌入。
 
-【P2·单 embedding 入口·share-bge-m3】
+
   ★ 改用 HKC 进程缓存(hkc_search.embedding_backends.get_st_model)取模型 instance,
     与 HKC 检索 / HMR VectorStore / Harness SemanticDrift 全部走同一份 instance,
     全 Foxclaw 真正只 load bge-m3 **1 次**。之前这里自己 `SentenceTransformer(name)`,
@@ -31,7 +31,7 @@ def get_text_embedder(model_name: str | None = None):
     走 HKC 进程缓存(hkc_search.embedding_backends.get_st_model),同名只加载一次,
     与 HKC / HMR 共用同一 instance(share-bge-m3)。缺库/失败返回 None。线程安全。
 
-    model_name 解析链(【P2·单 embedding 入口】)——
+    model_name 解析链——
       显式传参 > EMBEDDING_MODEL(系统唯一本地入口) > HKC_EMBEDDING_MODEL > FOXCLAW_EMBEDDING_MODEL
       > all-MiniLM-L6-v2(兜底)。与 HKC init / HMR VectorStore / harness.py 完全一致,
       保证 get_st_model 缓存 key 命中同一份 instance。"""

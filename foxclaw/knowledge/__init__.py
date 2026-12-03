@@ -128,7 +128,7 @@ def _selected_llm():
 
 
 def _detect_llm(api_key=None):
-    """【P2·单 LLM 入口】模型无关地决定 HKC 抽取用的 provider/key/base_url/model。
+    """模型无关地决定 HKC 抽取用的 provider/key/base_url/model。
 
     优先级(由高到低),整体目标是「和主对话用同一个模型」:
       1. ``HKC_LLM_*`` —— 显式让 HKC 独立配(主对话走云、抽取走本地)
@@ -356,7 +356,7 @@ def _make_ability_handler(client, ab):
 
 
 def register_abilities_as_skills(registry, hkc) -> list:
-    """【HKC 第2档 Step4·能力→SkillRegistry(最深融合)】把 HKC 中 **coverage 达标**的 ACE 能力
+    """把 HKC 中 **coverage 达标**的 ACE 能力
     注册成 SkillRegistry 里的 skill——**证据 gate**:覆盖不足的**不注册**(能力不予授予)。
 
     注册的 skill 为 `side_effect=read`(知识综合、无外部副作用)→ 经 SkillAdapter/PolicyGate
