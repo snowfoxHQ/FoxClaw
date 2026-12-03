@@ -47,6 +47,10 @@ _DESKTOP_ACTION_META ={
 "ui:tree":("read",False ,False ),
 # 批量 UIA 操作:整批参数作为一次动作授权/确认(批内不产生豁免)。
 "ui:batch":("write",False ,False ),
+# 批量计划两阶段:prepare 只锁定不执行;execute 的副作用由锁定集内的动作决定,
+# 在 desktop_act 内以 broker 校验后逐条走 act,不经本表授权(此处仅让 guard 放行)。
+"plan:prepare":("read",False ,False ),
+"plan:execute":("read",False ,False ),
 }
 
 # 域级 intent(domain=desktop, action=category)供 desktop.shell / desktop.file 等域级 deny；
@@ -108,7 +112,7 @@ def _tc_probes ()->list :
 
 async def desktop_act (policy_gate ,act ,action ,args ,rules =None ,confirmed =False ,
 confirms =None ,confirm_nonce :str ="",session :str ="",
-executor =None )->dict :
+executor =None ,plans =None )->dict :
     """桌面动作授权边界。
 
     confirms(ConfirmationBroker)注入时,「已确认」不再信任调用方自报的布尔值:
@@ -123,6 +127,47 @@ executor =None )->dict :
     confirms=None 时由调用方直接提供确认结果。
     """
     args =args or {}
+    if action in ("plan:prepare", "plan:execute"):
+        if plans is None:
+            return {"ok": False, "denied": True,
+                    "error": "批量计划未提供锁定服务(fail-closed)"}
+        plan_action = str(args.get("plan_action") or args.get("action") or "")
+        ops = args.get("ops") or []
+        if not isinstance(ops, list):
+            return {"ok": False, "error": "ops 必须是数组"}
+        if action == "plan:prepare":
+            if plan_action not in _DESKTOP_ACTION_META:
+                return {"ok": False, "error": f"未知的计划动作: {plan_action}"}
+            r = plans.issue(session, plan_action, ops)
+            if not r.get("ok"):
+                return {"ok": False, "denied": True, "error": r.get("error")}
+            r["level"] = "confirm"
+            r["reason"] = f"批量 {plan_action} 共 {r['op_count']} 项,需确认后执行"
+            r["execution_backend"] = "blocked"
+            return r
+        plan_id = str(args.get("plan_id") or "")
+        ok, why = plans.consume(session, plan_id, plan_action, ops)
+        if not ok:
+            return {"ok": False, "denied": True, "level": "blocked",
+                    "plan_reject": why, "execution_backend": "blocked"}
+        # 锁定校验通过:逐条仍经 policy_gate 授权(默认 deny 的 shell/删除不因计划而放行),
+        # 再执行;任一失败如实回报,不回滚。
+        one_spec = desktop_action_spec(plan_action)
+        results = []
+        for op in ops:
+            op_args = op if isinstance(op, dict) else {}
+            v = policy_gate.check_action(one_spec, op_args, rules=rules, confirmed=True)
+            if v.level == "deny":
+                results.append({"ok": False, "denied": True,
+                                "reason": v.reason, "decision_id": v.decision_id})
+                continue
+            one = await act(plan_action, op_args)
+            r = dict(one) if isinstance(one, dict) else {"ok": True, "data": one}
+            r["decision_id"] = v.decision_id
+            results.append(r)
+        return {"ok": all(bool(r.get("ok")) for r in results),
+                "plan_id": plan_id, "results": results,
+                "execution_backend": "local"}
     spec =desktop_action_spec (action )
     nonce_reject =""
     if confirms is not None and confirmed :

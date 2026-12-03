@@ -285,6 +285,8 @@ class Foxclaw :
         # broker 自身线程安全)。
         from .core .confirm_nonce import ConfirmationBroker
         self .confirm_broker =ConfirmationBroker ()
+        from .core .batch_plan import BatchPlanBroker
+        self .batch_plan_broker =BatchPlanBroker ()
         from .skills .executor import GovernanceExecutor
         self .execution_executor =GovernanceExecutor ()
         self .capabilities .register ("execution_executor",self .execution_executor )
@@ -441,7 +443,8 @@ class Foxclaw :
         self .desktop_act =partial (_desktop_act ,self .policy_gate ,self .desktop_service .act ,
         rules =PermissionRules (deny =_dact_deny ,ask =_dact_ask ),
         confirms =self .confirm_broker ,
-        executor =self .execution_executor )
+        executor =self .execution_executor ,
+        plans =self .batch_plan_broker )
         self .capabilities .register ("desktop_act",self .desktop_act )
 
         # HKC 知识核心(vendor/hkc,同进程 DirectClient)。**惰性装配**:首次访问 self.hkc
