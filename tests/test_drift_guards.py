@@ -131,7 +131,7 @@ def test_no_enterprise_namespace_imports():
                 if root.lower() in _FORBIDDEN_IMPORT_ROOTS:
                     offenders.append(f"{py.relative_to(_PROJECT_ROOT)}: {root}")
     assert not offenders, (
-        "发现企业侧命名空间 import(架构宪章 §2/红线三): "
+        "发现企业侧命名空间 import: "
         + ", ".join(offenders))
 
 

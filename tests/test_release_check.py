@@ -162,7 +162,7 @@ def test_readme_pointing_to_missing_file_is_error(tmp_path):
 @pytest.mark.parametrize("entry", [
     "foxclaw/.env",
     "foxclaw/.env.local",
-    "foxclaw-0.1.0/docs/internal/secret.md",
+    "foxclaw-0.1.0/private/secret.md",
     "foxclaw/foxclaw_data/sessions.db",
     "foxclaw/old.zip",
     "foxclaw/__pycache__/x.pyc",

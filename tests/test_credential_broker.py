@@ -438,7 +438,7 @@ class TestSkillAdapterBrokerPath:
             self._patch_rt(monkeypatch, client=object())
             res = adapter._invoke_web_via_broker(self._skill(), {}, "d-1")
             assert res is not None and res.success is False
-            assert "缺少任务身份" in res.message, "Grant 必须绑定任务身份(基准 §5.1)"
+            assert "缺少任务身份" in res.message, "Grant 必须绑定任务身份"
         finally:
             reset_loop_session(token)  # contextvar 必须复位,防跨用例污染
 
@@ -537,7 +537,7 @@ class TestGrantStore:
         out = b2.execute(gid, _op())
         assert b2._grants[gid].status == "EXPIRED"
         assert out["decision"] == "DENY", \
-            "重启不得把已过 TTL 的 Grant 复活为可用(基准 §5.2)"
+            "重启不得把已过 TTL 的 Grant 复活为可用"
 
     def test_revoked_grant_survives_restart(self, test_dir):
         path = Path(test_dir) / "credential_grants.json"
