@@ -4,6 +4,14 @@ Changes from the first public release 0.1.0 to the current version, newest first
 
 Chinese version: [CHANGELOG_CN.md](CHANGELOG_CN.md).
 
+## 0.2.0 — 2026-12-03
+
+**Context efficiency, batch safety and file protection**
+
+- **On-demand tool loading**: tool schemas are now split into core and on-demand tiers. Only core tools are sent up front; screen-perception tools are loaded when the task needs them. Tool schema size is counted against the context budget, so long conversations with many tool rounds are less likely to overflow the provider context window. Set `FOXCLAW_TOOL_TIER=core` to enable tiered loading.
+- **Two-stage batch authorization**: sensitive batch operations now use a locked plan. A batch is prepared and shown to you for approval first; at execution time every item is checked against the locked set. Any changed, added, removed or reordered item rejects the whole batch — no partial execution. Policy denials still apply to each item, so batch approval never bypasses default-deny actions.
+- **File change protection**: file reads return a fingerprint; writes and deletes can carry that fingerprint so a file modified externally after you read it is refused instead of silently overwritten. Nothing is auto-restored. This protects against losing external edits during multi-step desktop tasks.
+
 ## 0.1.9 — 2026-11-28
 
 **More reliable computer task execution**

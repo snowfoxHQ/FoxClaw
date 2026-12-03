@@ -73,6 +73,7 @@ Semantic search for memory and the knowledge base uses this. When left blank, th
 | `FOXCLAW_PORT` | HTTP listen port | `8000` |
 | `FOXCLAW_CONTEXT_MAX_TOKENS` | Context limit per LLM call; exceeds trigger staged compression; 0 disables compression | `6000` |
 | `FOXCLAW_TOOL_TIMEOUT` | Hard timeout per tool call (seconds); timed-out steps are skipped | `45` |
+| `FOXCLAW_TOOL_TIER` | Tool schema tiering: `core` sends only core tools up front and loads perception tools on demand; `all` sends everything | `all` |
 | `FOXCLAW_UPDATE_CHECK` | Set to 1 to check for a new version once at startup (24h cache); off by default | `0` |
 
 ### Knowledge base tuning (usually unchanged)

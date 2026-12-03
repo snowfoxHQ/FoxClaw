@@ -73,6 +73,7 @@
 | `FOXCLAW_PORT` | HTTP 监听端口 | `8000` |
 | `FOXCLAW_CONTEXT_MAX_TOKENS` | 单次 LLM 调用的上下文上限，超过则分级压缩；置 0 关闭压缩 | `6000` |
 | `FOXCLAW_TOOL_TIMEOUT` | 单个工具调用硬超时（秒），超时跳过该步 | `45` |
+| `FOXCLAW_TOOL_TIER` | 工具 schema 分级：`core` 首屏只给核心工具，感知工具按需加载；`all` 全部下发 | `all` |
 | `FOXCLAW_UPDATE_CHECK` | 设为 1 后启动时查一次新版本（24h 缓存），默认关 | `0` |
 
 ### 知识库调优（通常不用改）
