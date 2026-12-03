@@ -81,7 +81,7 @@ class ServeClient:
     def executor_mode(self) -> str | None:
         """租户执行模式(health 能力明细): 'client'=client_delegated / 'server' / None=未知。
 
-        tenant-scoped health 只返回本租户条目;旧版 Serve 或未探测时无该字段 → None。
+        tenant-scoped health 只返回本租户条目;未探测时无该字段 → None。
         """
         with self._health_lock:
             tenants = dict(self._health.get("tenants") or {})

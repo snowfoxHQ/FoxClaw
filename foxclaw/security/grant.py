@@ -1,4 +1,4 @@
-"""CredentialGrant —— 任务级授权记录()。
+"""CredentialGrant —— 任务级授权记录。
 
 绑定 {task, principal, credential_ref, 操作范围, 资源范围, 有效期, 状态};
 只含授权元数据,绝无凭证材料,持久化(FileGrantStore)即持久化本结构的 public()。

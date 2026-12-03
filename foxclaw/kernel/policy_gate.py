@@ -13,7 +13,7 @@ PolicyGate 把它们统一到**一套 Verdict 词汇(allow/warn/deny/confirm)+ �
 动作评估器 evaluate 由 Foxclaw **注入**。
 
 评估器未注入时**必须 fail-closed**:返回 deny 并发 policy.decision.deny
-事件 + 治理审计。此前的「降级放行」是 fail-open——评估器装配一旦出问题,
+事件 + 治理审计。评估器装配失败时采用 fail-closed：
 整条动作权限管线会静默失效。Composition Root(Foxclaw.__init__)恒注入
 permission.evaluate / sentinel.evaluate,正常路径不受影响。"""
 
@@ -72,13 +72,13 @@ class PolicyGate:
                      confirmed: bool = False, mode: str = "strict",
                      taint_level: int = 0, taint_threshold: int = 0,
                      pre_approved: bool = False) -> Verdict:
-        """经统一门做动作权限准入。底层仍是 permission.evaluate(同一 PermissionDecision);
-        归一化为 Verdict,并对**非 allow**发统一 policy.decision.* 审计事件(动作路径原本无统一事件)。
+        """经统一门做动作权限准入。底层使用 permission.evaluate（PermissionDecision），
+        归一化为 Verdict，并对非 allow 发 policy.decision.* 审计事件。
 
         每次裁决都带 decision_id(allow 也带——调用方 SkillAdapter 拿它做执行审计的
         correlation_id,把「谁批准的」与「执行结果」join 起来)。
 
-        taint_level/threshold 原样交给评估器。此前门面没接这两个参数,导致
+        taint_level/threshold 原样交给评估器。这两个参数需要透传给评估器，否则
         permission.evaluate 的 Stage 3.5(碰过敏感数据 → 外发/副作用须确认)只有工具路径能触发,
         技能路径永不触发。注入的评估器(permission.evaluate / sentinel.evaluate)签名都带这两个
         kwarg;默认 0 = 关闭,既有调用方行为不变。"""

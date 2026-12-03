@@ -312,7 +312,7 @@ class SupervisorAgent(CognitiveAgent):
                               subagents, context, memories) -> dict:
         """多 Agent **链式**顺序执行:每个子任务派给各自的 Agent,后一步能看到前序步骤的结果。
 
-        (原先每步都只拿到同一份原始 context,等于 N 个互不相干的任务排队跑——
+        （每步传递更新后的 context，避免
          「查本月餐饮花了多少,再据此定预算」的第 2 步根本拿不到第 1 步的数字。)"""
         pm: Any = getattr(self, "_process_manager", None)
         bus = getattr(self, "_system_bus", None)

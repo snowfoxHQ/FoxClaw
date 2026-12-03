@@ -53,7 +53,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 
     # 显式传参,不用 **dict 展开:uvicorn.run() 的每个参数都是单独的重载位置,
     # 用 dict[str, object] 展开会让每个参数各报一条 arg-type,而且 uvicorn 每加一个
-    # 字面量成员就多一条(实测 4 条 → 5 条,直接把 mypy 棘轮顶红)。
+    # 字面量成员需同步更新。
     uvicorn.run(
         APP_TARGET,
         host=args.host,

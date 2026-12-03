@@ -1,7 +1,7 @@
 """
 Foxclaw Core — 上下文压缩 (Compaction)
 
-⚠ (2026-07-17 V3·B1 审核标注)
+
    本压缩器**无任何生产调用路径**(仅 tests/test_governance.py::test_compaction 覆盖——
    说明它曾被认真实现+验证,只是没接进执行)。根因:Foxclaw 领域 agent 每次
    run_task/stream_reply 的 messages 都是**单轮新建**、不累积长对话历史;channel 层的
@@ -86,7 +86,7 @@ def group_tool_calls(messages: list) -> list:
     边界若切在一轮中间就会切出「有 tool 结果、但其 assistant.tool_calls
     已被摘要掉」的碎片。base._reply_with_tools 每轮追加 1 个 assistant
     (带 N 个 tool_calls)+ N 个 tool 结果,故一轮内多工具时必现。
-    实测:一轮 2 个工具 + keep_recent=3 → 孤立 call_2 → 送回 provider 必 400。
+    孤立的工具调用会被过滤，避免送回 provider 时报错。
 
     本函数按「声明-结果」结构分组,调用方改为**按组**保留,保证配对完整。
     """

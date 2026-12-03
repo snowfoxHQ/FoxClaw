@@ -4,8 +4,8 @@
 系统的裁决点分散在四层,各说各话:
   · Harness(推理漂移:语义/工具/范围)—— emit harness_pass/warn/block
   · Permission(动作权限:deny>ask>allow 四阶段)—— 经 PolicyGate emit policy.decision.*
-  · Orchestrator(跨 Agent 委派裁决)—— 原本**无任何事件**
-  · SkillAdapter(执行终态:成功/失败/断路器/封杀)—— 原本**无任何事件**
+  · Orchestrator(跨 Agent 委派裁决)
+  · SkillAdapter(执行终态:成功/失败/断路器/封杀)
 
 本模块提供一条**统一治理审计流**,不改变任何裁决行为,只做记录:
 

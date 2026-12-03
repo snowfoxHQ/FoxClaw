@@ -72,7 +72,7 @@ def _save_key(name: str, key: str, base_url: str = "") -> dict:
     raise HTTPException(
         503,
         "安全保管路径不可用(keyring 与加密文件 Vault 均无法接管),拒绝把 "
-        "API key 以可还原形式写入配置文件(凭证隔离基准 §3.2)。headless "
+        "API key 以可还原形式写入配置文件。headless "
         "环境:注入 FOXCLAW_CRED_VAULT_KEY(部署侧保管)或使 OS 凭据库可用"
         "后重试。",
     )
@@ -110,7 +110,7 @@ def _broker_delete_ref(name: str) -> None:
 def _loopback_base(base_url: str) -> bool:
     """用户在管理面显式配置的 base_url 是否指向本机。
 
-    产品拍板(2026-11-28):base_url 由用户在管理界面显式填写 —— 配置了 loopback
+    base_url 由用户在管理界面显式填写 —— 配置了 loopback
     地址即视为用户明确决定允许本地端点(本地 ollama/LM Studio 类),连通性测试
     的 execute op 自动声明 allow_local。非回环地址不受影响,SSRF 防线照常拦截。
     """
@@ -263,7 +263,7 @@ class _SelectReq(BaseModel):
 async def select_model(req: _SelectReq):
     """记录用户选择 *并立即生效*。
 
-    病根:此前只写 ``.current_model`` 就算成功 —— 若该自定义模型其实构造不出 client
+    问题：只写 ``.current_model`` 就算成功 —— 若该自定义模型其实构造不出 client
     (key 空 / BASE URL 非法 / 记录已被删),前端显示"已切换",聊天却继续走旧 provider,
     用户看到的是"填了填不上"。现在选中前先自检,失败直接 400 带原因。
     """

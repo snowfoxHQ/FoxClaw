@@ -1,12 +1,12 @@
-"""CredentialBroker —— 凭证保管、使用授权与受控访问()。
+"""CredentialBroker —— 凭证保管、使用授权与受控访问。
 
-职责边界():PolicyGate 决定是否允许操作;Broker 决定如何安全使用凭证。
+职责边界：PolicyGate 决定是否允许操作;Broker 决定如何安全使用凭证。
 Broker 不得自行解释 Agent 意图、不得自行授予操作权限 —— 授权证明
 (authorization_proof)必须来自受信任的授权组件。G1 由治理宿主侧 HMAC 签名;
 G2 接入 PolicyGate/哨兵前,宿主侧 mint 属 ( 不得标
 EFFECTIVE)。
 
-默认拒绝():证明缺失/伪造/过期/字段不匹配、ref 不存在、操作或资源
+默认拒绝：证明缺失/伪造/过期/字段不匹配、ref 不存在、操作或资源
 超出 scope、Grant 过期/已撤销、任务或主体不匹配、Broker 内部异常 —— 一律 DENY。
 
 execute() 永不返回原始凭证:凭证只在 Broker 进程内注入受控操作;响应体若回显
@@ -94,7 +94,7 @@ class CredentialBroker:
         self._clock = clock
         self._default_ttl = default_ttl
         self._transport = transport  # 测试注入 httpx.MockTransport;生产为 None
-        self._grant_store = grant_store  # G2-4:重启后旧 Grant 不复活()
+        self._grant_store = grant_store  # 重启后旧 Grant 不复活
         self._grants: dict[str, CredentialGrant] = {}
         if self._grant_store is not None:
             self._load_grants()
@@ -107,7 +107,7 @@ class CredentialBroker:
         except CredentialDenied as e:
             self._audit_event(request, "", "DENIED", str(e))
             return {"decision": "DENY", "reason": str(e)}
-        except Exception as e:  # Broker 状态异常 → 默认拒绝()
+        except Exception as e:  # Broker 状态异常 → 默认拒绝
             self._audit_event(request, "", "DENIED", f"broker_error: {e}")
             return {"decision": "DENY", "reason": "broker 状态异常,默认拒绝"}
         self._audit_event(request, grant.grant_id, "GRANTED", "")
@@ -140,7 +140,7 @@ class CredentialBroker:
     def _verify_proof(self, request: CredentialRequest) -> dict:
         proof = (request.authorization_proof or "").strip()
         if not proof or "." not in proof:
-            raise CredentialDenied("授权证明缺失或格式非法(基准 §4.3)")
+            raise CredentialDenied("授权证明缺失或格式非法")
         body, _, sig = proof.rpartition(".")
         expected = hmac.new(self._proof_key, body.encode("utf-8"), hashlib.sha256).hexdigest()
         if not hmac.compare_digest(sig, expected):

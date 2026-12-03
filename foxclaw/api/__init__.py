@@ -38,7 +38,7 @@ from typing import Optional
 
 from foxclaw import Foxclaw, __version__
 
-# 中间件实现已移至 middleware.py;此处保留符号作 re-export(测试/外部经 foxclaw.api 访问),
+# 中间件实现见 middleware.py;保留符号作 re-export(测试/外部经 foxclaw.api 访问),
 # 冗余别名 `X as X` 让 ruff 识别为显式 re-export(F401 硬门)。install_middleware 在下方调用。
 from .middleware import (
     install_middleware,
@@ -201,21 +201,21 @@ app = FastAPI(
 if _foxclaw_mcp_app is not None:
     app.mount("/api/mcp", _foxclaw_mcp_app)   # 受 _api_key_guard 保护(startswith /api)
 
-# ── CORS 收紧:实现已移至 app.py ───────────────────────────
+# ── CORS 收紧:实现见 app.py ───────────────────────────
 _configure_cors(app)
 
 
-# ── 中间件注册(鉴权/网关限流/追踪/指标):实现已移至 middleware.py,这里按原顺序集中挂载 ──
+# ── 中间件注册(鉴权/网关限流/追踪/指标):实现见 middleware.py,这里按原顺序集中挂载 ──
 install_middleware(app)
 
-# ── WebSocket 路由:实现已移至 routes/ws.py ────────────────
+# ── WebSocket 路由:实现见 routes/ws.py ────────────────
 from .routes import ws as _ws
 _ws.register(app)
 
-# ── 系统/监控/追踪路由:实现已移至 routes/system.py(import 即注册) ────────────────
+# ── 系统/监控/追踪路由:实现见 routes/system.py(import 即注册) ────────────────
 from .routes import system  # noqa: F401
 
-# ── AHS 执行链路由:实现已移至 routes/ahs.py(import 即注册) ────────────────
+# ── AHS 执行链路由:实现见 routes/ahs.py(import 即注册) ────────────────
 from .routes import ahs  # noqa: F401
 
 # ── 记忆/会话/偏好:routes/memory.py(import 即注册) ────────────────
@@ -261,11 +261,11 @@ from .routes.knowledge import knowledge_ability as knowledge_ability, _HKCInsuff
 from ..core import settings
 
 
-# ── HKC 星球数据面:实现已移至 app.py ─────────────────────
+# ── HKC 星球数据面:实现见 app.py ─────────────────────
 _mount_hkc(app)
 
 
-# ── 前端静态文件:实现已移至 app.py ─────────────────────────
+# ── 前端静态文件:实现见 app.py ─────────────────────────
 _mount_frontend(app)
 
 

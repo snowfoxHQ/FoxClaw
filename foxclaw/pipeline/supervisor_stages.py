@@ -22,7 +22,7 @@ from ..g1.python_numeric import compute as _g1_compute
 from .cognitive_pipeline import PipelineContext, stage_recall  # noqa: F401  (recall 复用默认 stage)
 from .stage_meta import named_stage
 
-# G1 白名单(2026-11-17 最终裁定):固定 9 项 + T3-007 条件纳入;
+# 固定白名单与条件纳入项：
 # T3-003/009 已恢复——入口检查早于 finance 派发生效,可覆盖。
 _G1_WHITELIST = frozenset({f"T3-{i:03d}" for i in range(1, 11)})
 

@@ -3,7 +3,7 @@ Foxclaw — 工具注册表(ToolRegistry / P2 function-calling)
 
 病根(见  ):系统里散落多套"用关键词猜用户意图"的
 启发式(_model_augment / _skill_augment …),各管一摊、彼此不知情,加一处碰坏一处。
-根因是 LLM 从没机会"自己决定用哪个工具"。
+设计目的是让 LLM 自主决定"自己决定用哪个工具"。
 
 本模块给出**单一意图决策源**的地基:把能力声明成 function-calling 工具(JSON Schema),
 交给模型自己选。ToolRegistry 只持有**工具声明(schema)**;工具的**执行**由 Agent 侧
@@ -103,7 +103,7 @@ class ToolRegistry:
     def param_schema(self, name: str) -> dict:
         """取某工具的 parameters JSON Schema(供执行侧校验)。
 
-        病根:此前 schema 只用于发给模型当 `tools=` 参数,**执行侧从不校验**,
+        schema 同时用于模型调用与执行侧校验：
         于是声明的 `required` 形同虚设;更严重的是 base._dispatch_tool 构造
         permission spec 时传 `params={}`(恒空)→ permission 管线 Stage 1 的
         必填校验**永不触发**,只靠下游手工 `if not q` 兜住。新增工具时无保护。

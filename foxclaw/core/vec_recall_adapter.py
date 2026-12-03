@@ -6,7 +6,7 @@ recall_by_tag / delete_memory / get_workspace / save_workspace /
 save_runtime_state / restore_runtime_state / recent / stats）。
 `VecRecall` 的 API 形状与之不同，直接替换会让调用方炸在一个与被调用能力无关的地方。
 
-几处**按源码**而非按文档写的映射（v2.1 实测）：
+映射关系：
   Foxclaw                     VecRecall 2.1
   ─────────────────────────   ───────────────────────────────────────────
   ingest(...)                 add(content, memory_type=, visibility=, owner=, ...)

@@ -43,8 +43,8 @@ def _get_bridge() -> _Bridge:
 
 
 async def _ssrf_request_hook(request, allowed_hosts=()):
-    """httpx 请求钩子:对每个即将发出的请求(初始 + 重定向 follow-up)校验 host。
-    堵 redirect-SSRF + DNS 重绑定 + 配置漂移(恶意 server 把你导去内网/云元数据)。"""
+    """httpx 请求钩子:对每个即将发出的请求(初始 + 重定向)校验目标主机，
+    确保请求不会离开允许的端点。"""
     from .review import _is_internal_host
     host = (request.url.host or "").lower()
     if host in allowed_hosts and request.url.scheme in ("http", "https"):

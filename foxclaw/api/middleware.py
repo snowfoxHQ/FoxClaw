@@ -1,6 +1,6 @@
 """API 中间件层:鉴权 / 统一网关限流 / 链路追踪 / 指标埋点。
 
-从 foxclaw/api.py 原样搬移(纯搬移,零行为变更)。原先用 `@app.middleware("http")`
+使用 `@app.middleware("http")`
 装饰器在 api 模块内直接注册;现集中到 `install_middleware(app)`,按**原注册顺序**
 把 4 个 http 中间件挂到 app(注册顺序即执行顺序,保持不变)。
 """
@@ -12,10 +12,8 @@ from ..core import settings
 
 
 def _constant_time_eq(a: str, b: str) -> bool:
-    """常量时间字符串比较,防计时攻击。
+    """常量时间字符串比较，避免通过时间差异推断密钥内容。
 
-    攻击者可通过普通 == 的逐字符短路耗时差异逐位猜出 API Key(猜对前缀越长、
-    响应越慢),从而把请求从 ip:* 身份伪造成 k:* 身份绕过 IP 限流。
     compare_digest 接受 bytes 或 ASCII str;API Key 可能含非 ASCII,故统一先
     encode("utf-8")。None 由调用方用 or "" 兜底。
     """
@@ -110,13 +108,11 @@ def _host_header_allowed(host_header: str) -> bool:
 def _is_guarded_path(path: str) -> bool:
     """需要鉴权/限流/追踪的数据面路径:/api/*、/knowledge/*、/config/*。
 
-    抽成辅助函数:此前 _api_key_guard / _gateway_mw / _trace_mw 各自重复
-    `startswith("/api") or startswith("/knowledge")`,未来加新前缀(如 /ws 之外的
-    新数据面)只改一处,也避免三处漂移出不一致的防护口径。
+    统一判断数据面路径，鉴权、限流与追踪共用同一套口径，新增前缀只需改一处。
     /knowledge/* 是 HKC 数据面(graph/ingest/reset),必须与 /api 同一防护口径。
     /config/* 是 HKC 运行时 LLM 配置(连接设置),属可变状态,与数据面同口径保护。
     /stats 是 HKC 统计(真实 data_dir + 全库 KU 总数),虽挂在应用根路径上,内容同属
-    数据面 —— 此前遗漏,设了 FOXCLAW_API_KEY 仍可匿名读取。
+    数据面受 FOXCLAW_API_KEY 保护。
     """
     return (path.startswith("/api") or path.startswith("/knowledge")
             or path.startswith("/config")
@@ -276,7 +272,7 @@ async def _metrics_mw(request, call_next):
 
 
 def install_middleware(app):
-    """按原注册顺序挂载 4 个 http 中间件(等价于原先的 @app.middleware 装饰)。
+    """挂载 HTTP 中间件。
 
     顺序即执行顺序(Starlette 中间件后加先执行),必须与搬移前完全一致:
     _api_key_guard → _gateway_mw → _trace_mw → _metrics_mw。

@@ -128,7 +128,7 @@ class Orchestrator:
             correlation_id=req.id)
 
     def negotiate(self, req: CrossAgentRequest, max_rounds: int = 3) -> CrossAgentRequest:
-        """跑协商协议。原先裁决是**终局**:财务说预算不足→rejected→到此为止,用户只拿到
+        """跑协商协议。裁决不是终局：财务预算不足时进入协商，用户可拿到
         一句"被拒绝"。现在:发起方可拿着拒绝理由降标准重来(改高铁/换酒店/减一天)。
 
         职责边界(守 P3):**编排层只跑协议、不懂领域** ——

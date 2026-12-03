@@ -25,7 +25,7 @@ def _with_prior(subtask: str, prior: list) -> str:
 def _fmt_mem(m: dict, max_chars: int | None = None) -> str:
     """把一条召回记忆格式化为带结构信息的文本(标题/相关度/共享标记)。
 
-    替代此前各领域 Agent 只取 content 的注入——那会丢弃 title/score/shared 等
+    注入完整条目，保留 title/score/shared 等
     结构信息,让 LLM 无法区分"高相关共享决策"与"低相关私有闲聊"。字段可能缺失
     (不同召回路径返回的 dict 字段不一),全部安全降级:title 空 / score 非数字 /
     无 shared 时退化为纯 content,行为与改前一致。max_chars=None 不截断。
@@ -79,7 +79,7 @@ def _norm_subtask(text: str) -> str:
 def _policy_denied(sub_result) -> bool:
     """子 Agent 结果是否为权限拒绝。
 
-    skill 权限 deny 经认知管线以上层 status="blocked" 上浮(此前只变成普通文本,
+    skill 权限 deny 经认知管线以上层 status="blocked" 上浮（明确标记，
     主管识别不到——走私口子);harness 侧拒绝走 error="harness_blocked",另行判定。
     """
     if not isinstance(sub_result, dict):

@@ -1,22 +1,13 @@
-"""浏览器导航与请求的 URL 准入策略。
+"""Browser navigation and request URL admission policy.
 
-背景:ActionExecutor 原本「只做翻译不做判断」,`navigate` 直接把模型给的字符串
-喂给 driver → 可被用来打 `file://`(读本机文件)、`javascript:`(在页面上下文执行)、
-`http://169.254.169.254`(云元数据)或内网地址(SSRF 探测)。
+Two validation layers:
+- ``validate_navigate_url`` — explicit navigation targets (action layer).
+- ``validate_request_url`` — all network requests from the page: redirects,
+  iframes and subresources (img/script/fetch).
 
-两层,缺一不可:
-- `validate_navigate_url` —— 模型显式要求的导航目标(动作层)。
-- `validate_request_url`  —— 页面上**任何**网络请求:3xx 跳转后的新地址、iframe、
-  子资源(img/script/fetch)。只校验导航目标时,一个公网页面跳一次转、或塞一个
-  `<img src="http://169.254.169.254/latest/meta-data/">` 就绕过去了。
-
-默认 deny-by-default,允许内网时用 FOXCLAW_BROWSER_ALLOW_PRIVATE=1 显式放开。
-
-【残余风险 · DNS TOCTOU】本层校验时解析一次域名,浏览器之后会**自己再解析一次**。
-DNS rebinding 可以让第一次返回公网、第二次返回 127.0.0.1。彻底消除得在启动参数里
-把域名钉成 IP(Chromium `--host-resolver-rules`)或下沉到 CDP 层 —— Playwright 的
-route 回调拿不到「浏览器将要连接哪个 IP」。本层把风险从「整个会话不校验」收窄到
-「每次请求校验一次」,不声称消除。
+Both layers enforce the same rules: only http(s) is allowed by default, and
+private, loopback and cloud-metadata addresses are blocked. Set
+FOXCLAW_BROWSER_ALLOW_PRIVATE=1 to explicitly permit private addresses.
 """
 
 from __future__ import annotations

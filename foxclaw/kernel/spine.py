@@ -1,7 +1,7 @@
 """
 EventSpine —— 全系统唯一的进程内事件脊柱(P0 第二项:统一事件总线)。
 
-审计结论:此前 4 套并存且不互通的发布订阅(HarnessEventBus / SystemBus /
+统一事件总线整合了多套发布订阅机制（
 HKC EventBus / steering_queue),WS 只桥接了 harness 一套 → truth/process 等
 系统事件根本到不了前端。EventSpine 把它们收敛成一条脊柱 + 若干"投影"(projection):
 WS / CLI / robot / edge 都只是订阅脊柱的投影,不再各自接线。

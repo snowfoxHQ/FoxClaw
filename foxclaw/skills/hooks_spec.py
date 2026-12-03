@@ -1,7 +1,7 @@
 """
 Foxclaw — 标准生命周期钩子点 (Lifecycle Hooks Specification)
 
-借鉴 OpenClaw 的标准钩子命名体系,把原本零散的钩子点规整成清晰的生命周期。
+钩子按标准生命周期命名组织。
 钩子分两类:
   · 会话级:贯穿一次 Agent 任务(session_start → agent_start → ... → agent_end → session_end)
   · 工具级:每次 skill 调用(before_tool_call → after_tool_call / on_error / on_loop)

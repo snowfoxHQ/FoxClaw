@@ -1,26 +1,17 @@
-"""审计 JSONL 的哈希链:让「改一笔、删一笔」这类事后篡改可被检测。
+"""Hash-chained audit JSONL: detects post-hoc modification of audit records.
 
-为什么需要
-──────────
-`{data_dir}/audit/*.jsonl` 是纯 append 的明文文件:谁能写这个文件,谁就能改历史
-(把 `allowed=false` 改成 `true`、删掉某次 deny)。审计的价值建立在「事后还能信」上,
-所以每行补两个字段:
+Each line carries two fields:
 
-    prev_hash = 上一条的 hash(首条为 GENESIS)
-    hash      = sha256(canonical(除 hash 外的整行))
+    prev_hash = hash of the previous line (GENESIS for the first line)
+    hash      = sha256(canonical(line without hash))
 
-`verify()` 逐行重算,任何一行被改(hash 不匹配)或被删(后继 prev_hash 断)都会暴露。
+``verify()`` recomputes each line; a modified line fails its hash check and a
+removed line breaks the successor's prev_hash.
 
-适用边界(别高估它)
-──────────────────
-· 防**零散篡改**,不防「整文件重算链」——攻击者若能连改 N 行并重算全部 hash,链自洽。
-  真要防这个,得把 tail hash 锚到外部(另一台机器 / 时间戳服务);本机单进程场景
-  收益不抵复杂度。
-· 删**最后一条**检测不到:没有后继记录指向它。删中间、改任意行都能发现。
-· 老文件(该行无 hash 字段)按 legacy 段跳过校验,不会因为历史数据报错;
-  一旦出现过 hash,后面的行就必须接上。
-· 链是**单进程假设**(与两个 sink 的锁一致)。多进程各自 append 会让 prev_hash 冲突,
-  表现为 verify 报链断——部署上应避免同目录多进程写审计。
+Notes:
+  · Old files whose lines have no hash field are skipped as legacy records.
+  · The chain assumes a single writer process; multiple processes appending to
+    the same directory would conflict on prev_hash.
 """
 from __future__ import annotations
 

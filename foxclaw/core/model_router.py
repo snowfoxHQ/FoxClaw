@@ -90,7 +90,7 @@ class _ThinkStripper:
 
         可见正文与 `feed` 逐字一致(think 块一律不进正文);推理文本是刚闭合的
         think 块内容,由上层作为独立 SSE `thinking` 事件送前端折叠展示——**正文仍净化**,
-        思考不再被丢弃(此前整段淘汰,用户只看到结论)。
+        思考过程保留，用户可看到推理。
         """
         if not chunk:
             return "", ""
@@ -1023,7 +1023,7 @@ class ModelRouter:
         self._rec_llm(self.provider, True, (_t.perf_counter() - _t0) * 1000.0)
         if getattr(self, "meter", None) is not None:
             try:
-                # 计量优先用 API 返回的真实 usage(2026-11-16 修正:此前固定
+                # 计量优先用 API 返回的真实 usage（
                 # usage=None → 工具轮调用全部落 estimated 记录,虚增估算占比;
                 # estimated 标记必须反映真实来源,不得把有 usage 的调用记成估算)。
                 self.meter.measure_call(system=system, messages=messages,

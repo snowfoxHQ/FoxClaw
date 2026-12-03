@@ -129,7 +129,7 @@ class DesktopService:
             return await self._run(file_delete_sync, path)
         if sub == "read":
             return await self._run(file_read_sync, path)
-        # 此前未知子动作(file:move 等)静默落到 read,这里明确拒绝
+        # 未知子动作明确拒绝
         return {"ok": False, "error": f"未知文件操作: file:{sub}"}
 
     async def _act_ui(self, sub, a):

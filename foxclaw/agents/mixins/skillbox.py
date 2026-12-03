@@ -1,6 +1,6 @@
 """SkillBoxMixin —— 技能工具箱:任何 Agent 都能挂载并调用 skill。
 
-原先 `attach_skills / list_skills / use_skill` 只长在 AssistantAgent 身上(助手专属工具箱)。
+技能工具箱对所有 Agent 可用。
 助手降级为指令技能后,工具箱不能再绑在某个 Agent 上 —— 否则主管/财务/办公全都用不了技能,
 而"技能"恰恰是那两个下放的 Agent 的新家。故上移到 mixin,由基类统一混入。
 """

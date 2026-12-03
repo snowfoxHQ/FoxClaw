@@ -223,7 +223,7 @@ class SkillAdapter:
         `confirms` 时,`confirmed=True` **必须**配一个有效 nonce 才放行;缺/错/过期
         → 退回 needs_confirmation 并签发新码(见 core.confirm_nonce)。
 
-        `taint_level`/`taint_threshold`:会话污点与触发阈值(默认 0 = 关闭)。此前技能路径
+        `taint_level`/`taint_threshold`:会话污点与触发阈值(默认 0 = 关闭)。技能路径
         不带污点,permission.evaluate 的 Stage 3.5 形同虚设 → 「知识库/记忆被取回后经技能
         外发」少一道闸。调用方(agents/mixins/skillbox.py)按 `_taint_get(agent)` 传入。
 

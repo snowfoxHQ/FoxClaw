@@ -11,7 +11,7 @@ Agent 拓扑 5 → 3(2026-11-07):
     (frontmatter 标 builtin: true,随包注入命中的 Agent);
   · admin 的行程内核与领域方法(plan_itinerary / handle_cross_request / concede)并入
     OfficeAgent —— 领域逻辑仍归"离内核最近"的 Agent,不放进编排层。
-  · 助手原先独占的 skill 工具箱上移到 `mixins/skillbox.py`,三个 Agent 都能用技能。
+  · 助手原有的 skill 工具箱上移到 `mixins/skillbox.py`,三个 Agent 都能用技能。
 
 本文件只做 re-export,保持 `from foxclaw.agents.agents import X` 的历史兼容
 (tests/*、foxclaw/__init__.py、pipeline/supervisor_stages.py 仍按此路径取符号)。

@@ -1,4 +1,4 @@
-"""Broker 独立进程():stdio JSON-lines,与 kernel.sentinel 同范式。
+"""Broker 独立进程：stdio JSON-lines,与 kernel.sentinel 同范式。
 
 认证改进(G0 发现 sentinel 的 IPC 无对端认证):父进程生成会话令牌经环境变量
 FOXCLAW_BROKER_SESSION_TOKEN 传入,后续每个请求必须携带同一令牌
@@ -60,7 +60,7 @@ def _authorized(msg: dict, session: dict[str, str]) -> bool:
     return bool(got) and hmac.compare_digest(got, session["session"])
 
 
-# 聊天凭证代理():Broker 进程内回环 HTTP 代理,惰性启动。
+# 聊天凭证代理：Broker 进程内回环 HTTP 代理,惰性启动。
 _CHAT_PROXY: dict = {}
 
 

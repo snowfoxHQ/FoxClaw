@@ -110,7 +110,7 @@ class CredentialBrokerClient:
             result = resp.get("result")
             return result if isinstance(result, dict) else {}
 
-    # ── 治理宿主侧接口() ──────────────────────────────────────
+    # ── 治理宿主侧接口 ──────────────────────────────────────
 
     def mint_proof(self, *, task_id: str, principal_id: str, credential_ref: str,
                    operation: str, resource: str, execution_backend: str,

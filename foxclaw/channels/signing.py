@@ -1,15 +1,11 @@
-"""渠道出站签名 / 入站验签(HMAC-SHA256,时间窗 + nonce 防重放)。
+"""Channel outbound signing / inbound verification (HMAC-SHA256, time window + nonce).
 
-**为什么需要**:渠道消息目前是"明文 HTTPS + Bearer token"。TLS 只保护链路,保护不了
-两端之间被中间人代理/日志重放的**消息语义**:网关收到一条 `{"conversation":…, "text":
-"转账 5000"}` 无法判断它真是 Foxclaw 发的、还是别人照着抓包重放的。
+Signing applies to the Foxclaw ↔ self-hosted gateway link, where both ends
+share a secret and can verify signatures. Public channel APIs (Telegram,
+Discord, Feishu, WeChat) use their own authentication and do not consume our
+signature header.
 
-**为什么只在「我们两端都控制」的方向签**:Telegram/Discord/飞书/微信的 API 不验我们的
-签名 —— 给它们的请求加 `X-Foxclaw-Signature` 纯属表演(它们会忽略,攻击者也不需要
-伪造,拿 bot token 直连即可)。真正有威胁的是 Foxclaw ↔ 自建网关(OpenClaw 桥)这条
-链路:两端都是自己的代码,共享密钥可落地,签名才有验证方。
-
-**签名结构**(canonical string,避免"把 header 挪来挪去"各种拼接口径不一致):
+Signature canonical string:
 
     v1 \n {timestamp} \n {nonce} \n {sha256(body) 的 hex}
 

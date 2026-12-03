@@ -4,7 +4,7 @@
 把散落在各处(MCP、/chat/stream)的单点限流收敛成一层**统一网关**:
   · per-client 令牌桶——突发限流(每分钟额度,允许瞬时打满桶)
   · 固定窗口配额——持续限流(每小时总额度)
-  · 空闲客户端淘汰——防攻击者轮换 key/IP 把 per-client 字典撑爆内存(与 metrics「unmatched」同款教训)
+  · 空闲客户端淘汰——避免 per-client 字典无限增长
 
 client 身份 = X-API-Key(有则)否则来源 IP。线程安全(单锁,check 内无 await/无阻塞 I/O)。
 默认宽松:本地单用户近乎无感;对外暴露时经环境变量收紧。

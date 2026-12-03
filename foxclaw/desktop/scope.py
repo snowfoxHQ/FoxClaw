@@ -1,19 +1,19 @@
-"""桌面 shell / 文件操作的范围限制(执行层兜底,所有入口共用)。
+"""Scope limits for desktop shell / file operations (shared by all entry points).
 
-授权(check_action + 一次性确认码)回答「这个动作能不能做」;本模块回答「能在哪儿做」。
-放在执行层而不是授权层:API、Agent 工具循环、将来的 Serve 回传执行,最后都落到
-DesktopService.act,在这里卡一次就不会有漏网的入口。
+Authorization answers "may this action run"; this module answers "where may
+it run". Checks are applied in the execution layer so every entry point — API,
+agent tool loop, or governed execution — passes through the same boundary.
 
-规则:
-  · 工作根目录 FOXCLAW_DESKTOP_ROOTS(os.pathsep 分隔,Windows 是 `;`):文件读/写/删与
-    shell 的 cwd 必须落在其中。未设置时默认 = 用户主目录 + 系统临时目录。
-  · 敏感路径永远拒绝(读也拒):密钥/凭据目录与文件、系统目录。可用
-    FOXCLAW_DESKTOP_PROTECT 追加。
-  · 路径先 resolve(展开 ~、..、符号链接)再判断,`a/../../.ssh` 绕不过去。
-  · shell:危险命令黑名单 + 命令里出现敏感路径即拒绝 + 超时上限 + 输出截断。
-
-边界(诚实):命令黑名单只能挡住常见的破坏性写法,挡不住刻意变形的命令——
-shell:run 因此仍然默认 deny,这里是放开之后的第二道闸,不是让它变安全的理由。
+Rules:
+  · Working roots FOXCLAW_DESKTOP_ROOTS (os.pathsep-separated, `;` on Windows):
+    file read/write/delete and shell cwd must stay within them. Defaults to the
+    user home directory plus the system temp directory.
+  · Sensitive paths (credentials, keys, system directories) are always denied,
+    including reads. FOXCLAW_DESKTOP_PROTECT appends to this list.
+  · Paths are resolved (~, .., symlinks) before checking.
+  · Shell: destructive command denylist, sensitive-path checks, timeout and
+    output truncation. ``shell:run`` is denied by default and must be enabled
+    explicitly.
 """
 from __future__ import annotations
 

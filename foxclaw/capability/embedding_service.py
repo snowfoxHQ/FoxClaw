@@ -1,14 +1,9 @@
 """
-EmbeddingService —— 进程内共享的文本向量能力(P0 性能修复)。
+EmbeddingService —— 进程内共享的文本向量能力。
 
-问题:此前每个 Harness 各建一个 SemanticDrift → 各自 `SentenceTransformer(model)`。
-     5 个 Agent = 5 份同名模型驻留内存 + 5 次加载(启动慢的主因,run_all 实测 44s→7s
-     还是靠离线缓存,加载次数没减)。
-
-方案:按模型名进程内缓存,同名模型只加载一次,全系统共享同一个只读实例。
+按模型名缓存，同名模型只加载一次，全系统共享同一个只读实例：
      · sentence-transformers 的 encode 是无梯度前向,多线程对同一只读模型并发 encode
-       是安全的(标准的"一个模型服务多请求"模式),故共享比每 Agent 各持一份更优:
-       内存 5×→1×,加载 5×→1×。
+       是安全的（标准的"一个模型服务多请求"模式），因此共享实例比每 Agent 各持一份更省内存。
      · 缺库/加载失败 → 返回 None,调用方(SemanticDrift)自动降级 n-gram 哈希嵌入。
 
 

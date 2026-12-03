@@ -57,7 +57,7 @@ class LlmMixin:
                 merged = [{"role": "user", "content": str(inj)}] + merged
             messages = merged
         sc = _act_stream.get()
-        # act 路径 LLM 自主工具循环(2026-11-16 接线修复):此前只有 stream_reply
+        # act 路径 LLM 自主工具循环：现有 stream_reply
         # 路径挂了 _reply_with_tools,run_task→CognitivePipeline act→_call_llm 走
         # 裸 complete,派发子 Agent(finance/office)拿不到任何工具(T6 真实冒烟
         # 实证:agent 明确报告"会话里没有 recall_memory")。现与 stream_reply 同一

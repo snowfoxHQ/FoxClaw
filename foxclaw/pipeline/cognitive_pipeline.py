@@ -177,7 +177,7 @@ def _record_plan_node(ctx: PipelineContext) -> None:
 def stage_plan(ctx: PipelineContext) -> None:
     """结构规划:用 **P1-2 统一规划引擎** 分析任务结构(是否多步/并行),记录到 ctx.plan。
 
-    **诚实边界(2026-07-08 审计校正)**:本 stage 纯 **informational**——写入 `ctx.plan` 供
+    本 stage 为 **informational**——写入 `ctx.plan` 供
     观测/审计,但**没有任何 `_execute` 读取 ctx.plan**,故当前不改变执行(act 整段交 LLM)。
     (2026-11-07 起额外落一条 `plan` 推理节点并经 SSE `{"plan":…}` 事件送前端:计划**可见**,
      但仍不驱动执行——「按 plan 逐步执行」是行为改变,仍需 opt-in + confirm 挂起,不在此做。)
@@ -371,7 +371,7 @@ async def _act_via_skill(ctx: "PipelineContext"):
     from ..skills.permission import set_eval_context, clear_eval_context
     args = _build_args(skill, ctx.task, {})
     confirmed = _confirmed_for(ctx.context, sid)
-    # 此前 dispatch 不带 taint,Stage 3.5(会话碰过敏感数据 →
+    # 污点信息随 dispatch 传递，Stage 3.5（会话碰过敏感数据 →
     # 外发/副作用须确认)在 skill dispatch 路径形同虚设。与 skillbox/tool_exec 同口径:
     # untrusted 来源至少抬到 TAINT_PERSONAL。懒导入避免 agents⇄pipeline 模块环。
     from ..core import injection_guard as _ig
@@ -385,7 +385,7 @@ async def _act_via_skill(ctx: "PipelineContext"):
     _critical = _is_critical(getattr(skill, "side_effect", "write"),
                              bool(getattr(skill, "destructive", False)))
     # critical(send/pay/destructive)的 confirmed=True 必须配有效 nonce,
-    # 否则 adapter 会退回 needs_confirmation——此前这里没有传 nonce 的通道,确认后重跑
+    # 传递 nonce，避免确认后重跑退回 needs_confirmation
     # 永远出不去(功能死锁)。nonce 由 pending_action 带给用户,确认时经 context 回传。
     _nonce = str((ctx.context or {}).get("_confirm_nonce") or "")
     token = set_loop_session(getattr(ctx, "session_id", None))
@@ -420,7 +420,7 @@ async def _act_via_skill(ctx: "PipelineContext"):
              "critical": _critical,
              "attended": _att,
              "parked": bool(res.status == "needs_confirmation" and not _att),
-             # A6:权限拒绝显式标记——此前 deny 只变普通文本上浮,主管识别不到
+             # 权限拒绝显式标记，便于主管识别
              "policy_denied": res.status == "blocked",
              "deny_message": res.message if res.status == "blocked" else "",
              "confirm_nonce": getattr(res, "confirm_nonce", "") or "",

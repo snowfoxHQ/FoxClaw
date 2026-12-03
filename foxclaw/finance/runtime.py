@@ -31,7 +31,7 @@ def _period_of(txn, default: str = "") -> str:
 def _coerce(cls, d):
     """按 dataclass 字段过滤后构造;缺必填字段/类型不符 → None。
 
-    只取认识的字段,是为了让**旧版本写下的文件**照样读得进来(多出的派生字段被忽略),
+    只读取已知字段，忽略多出的派生字段以保持向后兼容：
     而不是一升级就整份数据作废。
     """
     if not isinstance(d, dict):

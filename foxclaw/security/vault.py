@@ -1,4 +1,4 @@
-"""CredentialVault —— 长期凭证加密存储()。
+"""CredentialVault —— 长期凭证加密存储。
 
 retrieve() 只允许 CredentialBroker 进程调用;Agent、普通 Tool、Worker 不得
 直接读本模块拿凭证( 安全要求 1/2)。

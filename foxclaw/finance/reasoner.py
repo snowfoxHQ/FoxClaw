@@ -1,7 +1,7 @@
 """
 FinanceGatekeeperReasoner —— 财务预算守门人的认知化(v2 ③ Step1)。
 
-把原本"policy.evaluate_transaction + veto/freeze→reject / else→confirm / none→approve"
+根据 policy.evaluate_transaction 的结果决定裁决：
 的规则裁决,形式化为 观察→假设→证据→裁决,**裁决逐字不变**、并显式产出证据链。
 Step1 用规则实现(source=rules);Step3 会给**模糊情形**叠加 LLM 裁决(双层保留:
 规则对硬约束永远权威,LLM 只增强模糊、且 fail-safe)。

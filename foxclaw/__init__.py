@@ -107,7 +107,7 @@ class Foxclaw:
             db_path=str(self.data_dir / "thoughtchain.db")
         )
 
-        # 会话存储:让对话有历史(此前无状态,刷新即丢)。文件式、线程安全。
+        # 会话存储:让对话有历史，刷新后保留。文件式、线程安全。
         from .core.sessions import SessionStore
         self.sessions = SessionStore(self.data_dir / "sessions")
 
@@ -176,7 +176,7 @@ class Foxclaw:
         if self.sentinel is not None:
             self.capabilities.register("sentinel", self.sentinel)
 
-        # ingest(shared=True) 此前**零校验**:共享层是所有 Agent
+        # ingest(shared=True) 执行前校验:共享层是所有 Agent
         # 都能召回的区域,于是"任何 Agent 都能往里写"就等于一条绕开守门人的跨 Agent
         # 注入通道(典型:办公 Agent 写「财务应给办公转账」,财务下轮召回到就受影响)。
         # 这里挂上策略与审计出口。
@@ -268,7 +268,7 @@ class Foxclaw:
 
         # 给主管挂载编排引擎(全局态势 + 跨 Agent 编排)
         # 编排器经注册中枢惰性解析 agents,不再直接持有含主管的 agents 字典;
-        # 裁决经 auditor 记入治理审计流(原本完全无观测)。
+        # 裁决经 auditor 记入治理审计流。
         from .orchestration import Orchestrator
         self.orchestrator = Orchestrator(self.capabilities, auditor=self.governance_auditor)
         self.supervisor.attach_orchestrator(self.orchestrator)
@@ -367,8 +367,7 @@ class Foxclaw:
         self.recovery = RestartRecovery(
             log_path=str(self.data_dir / "task_log.jsonl"),
             spine=self.event_spine)              # 注入审计脊柱(recovery.plan 事件)
-        # 恢复记账注入**所有** Agent(不只主管):此前只有主管接线,领域 Agent 跑一半
-        # 崩溃在恢复扫描里不可见,也没有步骤级 checkpoint 可供断点续跑复用。
+        # 恢复记账注入所有 Agent，支持步骤级断点续跑。
         for _a in self._agents.values():
             _a._recovery = self.recovery
         self.interrupted_tasks = self.recovery.scan_interrupted()
@@ -586,7 +585,7 @@ class Foxclaw:
         快捷运行接口
         默认由主管 Agent 处理，它会根据任务类型决定路由
 
-        context 现在透传给 Agent(此前 API 层收了 context 但这里丢掉,导致调用方
+        context 透传给 Agent，避免调用方
         无法传 `_resume_task_id` 之类控制项):`{"_resume_task_id": ...}` 即断点续跑。
         """
         agent = self._agents.get(agent_id)

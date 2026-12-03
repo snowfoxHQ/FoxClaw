@@ -26,7 +26,7 @@ class ImportPayload(BaseModel):
 def _resolve_csv_path(raw: str) -> str:
     """把请求里的 csv_path 收敛到允许目录内(默认 FOXCLAW_DATA_DIR)。
 
-    此前 csv_path 原样进 import_csv → open(),等于给 HTTP 面开放「读本机任意文件」,
+    csv_path 经过校验，防止 HTTP 面读取本机任意文件：
     且内容会落入知识库/账本再从 /api 读回。库调用(CLI/测试/示例)不走这里:
     那是本地可信代码,本身就有文件权限,加限制只破坏用法不增加安全。
     """

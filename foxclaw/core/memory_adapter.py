@@ -496,7 +496,7 @@ class MockHMR:
     def ingest(self, content, type="concept", agent_id=None, shared=False,
                consent=False, **kwargs):
         # 与 HMRAdapter._ingest_inner 同一语义：只有用户已同意（consent=True）的写入才删高敏感行；
-        # 非 consent 路径交给下方敏感闸门转成待确认项。此前这里对所有写入先删再判空，
+        # 非 consent 路径交给下方敏感闸门转成待确认项。
         # 整句都是高敏感内容时直接返回 rejected，pending 流程永远走不到
         # （test_sensitive_write 的 4 个用例因此失败）。
         if consent:

@@ -24,7 +24,7 @@ def _tool_timeout() -> float:
     """单工具硬超时(秒),FOXCLAW_TOOL_TIMEOUT 可调;默认 45s。
 
     值写错不拖垮工具执行(退默认),但会 WARN 一次指出是哪个变量错了 ——
-    此前是 try/except 静默退默认,用户的设置有错也永远不知道。
+    配置错误会明确报告，不静默退默认。
     """
     v = float(settings.get_safe("FOXCLAW_TOOL_TIMEOUT"))
     return v if v > 0 else 45.0
@@ -135,7 +135,7 @@ def _guard_tool(agent, name: str, args: dict):
 def _guard_desktop_act(agent, args: dict, cap: dict):
     """desktop_act 按**具体动作**裁决,而不是按工具级能力(工具级固定是 write)。
 
-    此前工具级 write → 一律 ask → 提前返回,连 file:read / clipboard:read 都执行不到,
+    读操作不再被写操作的确认流程阻断：
     写动作也没有任何把确认交给用户的通道(Agent 只能读不能写,读也读不了)。
     现在:
       · 动作级 deny → 这里直接拒绝;

@@ -1,4 +1,4 @@
-"""凭证使用审计()。
+"""凭证使用审计。
 
 追加写 JSONL,事件间以 sha256 哈希链相连
 (hash = sha256(prev_hash + 规范化事件)),普通 Agent/Worker 改写历史会被

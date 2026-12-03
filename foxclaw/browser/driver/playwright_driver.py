@@ -107,7 +107,7 @@ class PlaywrightDriver(BaseDriver):
         """取当前页面；未打开或已拆卸时立刻报错，而不是等 None 属性访问炸。
 
         `_page` 的静态类型是 `Page | None`（初始化与拆卸都会置 None）。下面几个
-        方法原先直接 `self._page.xxx`：正常流程里 close() 之后没人再调，所以一直
+        方法通过 `self._page.xxx`：正常流程里 close() 之后没人再调，所以一直
         没出事；一旦有人在拆卸后调用，得到的是 `'NoneType' object has no attribute
         'goto'`，看不出「会话已关闭」这层意思。集中在这里判一次，报错即意图。
         """

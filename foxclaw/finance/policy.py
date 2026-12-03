@@ -227,7 +227,7 @@ class FinancePolicyEngine:
 
         分工:**runtime 算派生信号,本引擎只裁决**(沿用既有纹理)。
         duplicates/forecasts 的检测逻辑早就存在(detect_duplicate_charges / overspend_forecast),
-        但此前只进分析报告、**从不产生裁决** —— 即"检测到了却不吭声"。现已接成规则。
+        检测结果接入裁决规则。
         """
         verdicts = []
         anomalies = anomalies or []

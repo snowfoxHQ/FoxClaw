@@ -31,7 +31,7 @@ def _pid_alive(pid: int) -> bool:
     · POSIX:os.kill(pid, 0) —— 发 0 号信号,内核只做权限/存在性检查,不真正投递。
     · Windows:**决不能**用 os.kill(pid, 0)。CPython 在 Windows 上把非 CTRL 信号
       翻译成 TerminateProcess(handle, sig),因此 os.kill(pid, 0) 会真的以退出码 0
-      终止该 pid(已实测:会误杀 pid 被 OS 复用后的无辜进程,且 os.kill 正常返回、
+      终止该 pid 时需确认进程身份，避免误杀被 OS 复用 pid 的其他进程：
       不抛异常,连"探测失败"都察觉不到)。改用 OpenProcess 只申请查询权限、绝不
       终止,再用 GetExitCodeProcess 看是否仍 STILL_ACTIVE(259)。
 
