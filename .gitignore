@@ -11,6 +11,7 @@ docs/reports/
 docs/FIX_EXECUTION_REPORT.md
 docs/REFACTOR_PLAN.md
 docs/SYSTEM_REVIEW_*.md
+docs/PUBLIC_DOC_POLICY.md
 tools/sync_public.ps1
 tools/sync_obsidian.ps1
 MOBILE_EVAL.tmp.md
