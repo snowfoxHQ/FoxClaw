@@ -8,7 +8,7 @@
   4. 记账本汇总(按天/按分类/按币种)与汇率折算正确。
 """
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -174,11 +174,11 @@ def test_主管把花费报备路由给财务():
 
 def test_记账回执与账本(tmp_path):
     rt = _rt(tmp_path)
-    rec = rt.record_text("今天买了一件衣服花了105块")
+    rec = rt.record_text("今天买了一件衣服花了105块", now=NOW)
     assert len(rec["recorded"]) == 1
     assert "已记账 1 笔" in rec["ack"] and "105.00" in rec["ack"]
 
-    led = rt.ledger("2026-11")
+    led = rt.ledger(NOW.strftime("%Y-%m"))
     assert led["count"] == 1 and led["expense"] == 105.0
     assert led["by_category"][0]["category"] == "clothing"
     assert led["planned"]["count"] == 0
@@ -229,12 +229,13 @@ def test_按天与分类汇总(tmp_path):
 
 def test_记账后账本可持久化(tmp_path):
     rt = _rt(tmp_path)
-    rt.record_text("今天买了一件衣服花了105块")
-    rt.record_text("上个月5号买了双鞋300")
+    rt.record_text("今天买了一件衣服花了105块", now=NOW)
+    rt.record_text("上个月5号买了双鞋300", now=NOW)
     again = _rt(tmp_path)
     assert len(again.transactions) == 2
-    assert again.ledger("2026-10")["expense"] == 300.0
-    assert again.ledger("2026-11")["expense"] == 105.0
+    prev = (NOW.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+    assert again.ledger(prev)["expense"] == 300.0
+    assert again.ledger(NOW.strftime("%Y-%m"))["expense"] == 105.0
 
 
 def test_未配置汇率按1比1并提示(tmp_path):

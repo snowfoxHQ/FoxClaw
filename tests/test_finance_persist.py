@@ -166,7 +166,8 @@ def test_分析使用持久化后的数据(tmp_path):
     rt = _rt(tmp_path)
     rt.set_budget("food", 100)
     rt.add_transaction(Transaction(amount=-150, category="food",
-                                   entity="餐厅", account="debit"))
+                                   entity="餐厅", account="debit",
+                                   timestamp="2026-11-15T12:00:00"))
 
     report = _rt(tmp_path).analyze(period="2026-11")
     assert report["transaction_count"] == 1
