@@ -14,6 +14,7 @@ docs/SYSTEM_REVIEW_*.md
 docs/PUBLIC_DOC_POLICY.md
 tools/sync_public.ps1
 tools/sync_obsidian.ps1
+tools/strip_internal_comments.py
 MOBILE_EVAL.tmp.md
 .claude/
 

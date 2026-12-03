@@ -8,7 +8,7 @@
 
 remote="$1"
 
-pattern='^(docs/(internal|superpowers|reports)/|docs/(FIX_EXECUTION_REPORT\.md|REFACTOR_PLAN\.md|SYSTEM_REVIEW_[^/]+\.md|PUBLIC_DOC_POLICY\.md)$|tools/(sync_public|sync_obsidian)\.ps1$|MOBILE_EVAL\.tmp\.md$|\.vscode/settings\.json$|\.tmp_srv\.(out|err)$|\.claude/|\.workbuddy/|(^|/)\.env[^/]*$)'
+pattern='^(docs/(internal|superpowers|reports)/|docs/(FIX_EXECUTION_REPORT\.md|REFACTOR_PLAN\.md|SYSTEM_REVIEW_[^/]+\.md|PUBLIC_DOC_POLICY\.md)$|tools/(sync_public|sync_obsidian|strip_internal_comments)\.ps1?$|MOBILE_EVAL\.tmp\.md$|\.vscode/settings\.json$|\.tmp_srv\.(out|err)$|\.claude/|\.workbuddy/|(^|/)\.env[^/]*$)'
 
 status=0
 
