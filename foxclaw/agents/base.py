@@ -286,7 +286,8 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
                 out.append({"role": role, "content": content})
         return out
 
-    def _compact_context(self, messages: list, stage: str = "") -> list:
+    def _compact_context(self, messages: list, stage: str = "",
+                         reserved_tokens: int = 0) -> list:
         """LLM 调用前的上下文预算闸:超阈值则摘要/截断,任何失败都原样返回。
 
         历史:`core/compaction.py` 的 Compactor 早已实现(含 tool_calls 原子组切分、
@@ -305,7 +306,8 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
             return messages
         try:
             from ..core.compaction import Compactor
-            compactor = Compactor(router=getattr(self, "router", None), max_tokens=limit)
+            budget = max(256, limit - max(0, reserved_tokens))
+            compactor = Compactor(router=getattr(self, "router", None), max_tokens=budget)
             compacted, res = compactor.maybe_compact(messages)
             if res is not None:
                 try:

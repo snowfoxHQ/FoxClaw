@@ -18,8 +18,12 @@ import os
 from typing import Any
 
 
-def _tool(name: str, description: str, properties: dict, required: list) -> dict:
-    """构造一个 OpenAI-format function tool 声明。"""
+def _tool(name: str, description: str, properties: dict, required: list,
+          tier: str = "core") -> dict:
+    """构造一个 OpenAI-format function tool 声明。
+
+    tier 仅用于分级下发的元数据,不进入发给模型的 schema(body 内不含)。
+    """
     return {
         "type": "function",
         "function": {
@@ -31,7 +35,13 @@ def _tool(name: str, description: str, properties: dict, required: list) -> dict
                 "required": required,
             },
         },
+        "_tier": tier,
     }
+
+
+def public_schema(schema: dict) -> dict:
+    """去掉分级元数据,返回可发给 provider 的 schema。"""
+    return {k: v for k, v in schema.items() if not k.startswith("_")}
 
 
 RECALL_MEMORY = _tool(
@@ -47,25 +57,25 @@ SCREEN_CAPTURE = _tool(
     "screen_capture",
     "截取当前屏幕(全屏),返回 base64 PNG 图像与像素尺寸。当需要看清用户当前屏幕上"
     "显示的内容时调用。",
-    {}, [])
+    {}, [], tier="on_demand")
 
 WINDOW_LIST = _tool(
     "window_list",
     "列举当前所有可见窗口(句柄/标题/窗口类名)。当需要定位或了解用户当前打开了哪些"
     "窗口时调用。",
-    {}, [])
+    {}, [], tier="on_demand")
 
 UI_TREE = _tool(
     "ui_tree",
     "枚举前台窗口的可交互元素树(UI Automation),返回控件名/类型/坐标。当需要精确"
     "定位要点击或输入的位置时调用(比坐标点击更可靠)。",
-    {}, [])
+    {}, [], tier="on_demand")
 
 OCR = _tool(
     "ocr",
     "对当前屏幕做 OCR 文字识别,返回整屏文本与逐词坐标框。当需要读取屏幕上显示的"
     "文字内容时调用。",
-    {}, [])
+    {}, [], tier="on_demand")
 
 DESKTOP_ACT = _tool(
     "desktop_act",
@@ -92,10 +102,39 @@ class ToolRegistry:
     def names(self) -> list[str]:
         return list(self._tools.keys())
 
-    def schemas(self) -> list[dict]:
-        """返回放行的工具 schema 列表(经 env FOXCLAW_TOOL_DENY 过滤)。"""
+    def schemas(self, *, names: list[str] | None = None,
+                tier: str | None = None) -> list[dict]:
+        """返回放行的工具 schema(经 FOXCLAW_TOOL_DENY 过滤)。
+
+        names 非空 = 只要这些工具(按需拉取);tier 非空 = 只取该档。
+        两者都留空 = 全部(向后兼容)。元数据 key 以 _ 开头,不发给 provider。
+        """
         deny = _denied()
-        return [s for n, s in self._tools.items() if n not in deny]
+        out = []
+        for n, s in self._tools.items():
+            if n in deny:
+                continue
+            if names is not None and n not in names:
+                continue
+            if tier is not None and s.get("_tier") != tier:
+                continue
+            out.append(public_schema(s))
+        return out
+
+    def tier_of(self, name: str) -> str:
+        s = self._tools.get(name)
+        return (s.get("_tier") if s else None) or "core"
+
+    def on_demand_names(self) -> list[str]:
+        return [n for n, s in self._tools.items()
+                if s.get("_tier") == "on_demand" and n not in _denied()]
+
+    def schema_tokens(self, schemas: list[dict] | None = None) -> int:
+        """工具 schema 的 token 估算,供 compaction 预算使用。"""
+        from .compaction import estimate_tokens
+        import json
+        items = schemas if schemas is not None else self.schemas()
+        return sum(estimate_tokens(json.dumps(s, ensure_ascii=False)) for s in items)
 
     def has(self, name: str) -> bool:
         return name in self._tools

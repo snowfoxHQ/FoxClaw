@@ -9,6 +9,7 @@
 - 每个工具调用跑在守护线程里,带单工具硬超时;只读且声明 parallel_safe 的工具同轮并发。
 - 会话污点在 worker 线程里只收集、回主线程合并(contextvar 按线程隔离,直接 set 会丢)。
 """
+import os
 import threading
 import time
 
@@ -18,6 +19,22 @@ from ...core.injection_guard import redact_obj, redact_secrets
 from typing import Any
 
 MAX_PARALLEL = 4
+
+_DISCOVER_TOOLS_SCHEMA = {
+    "type": "function",
+    "function": {
+        "name": "discover_tools",
+        "description": "按需加载感知工具(screen_capture/window_list/ui_tree/ocr)。"
+                       "当任务需要查看屏幕、窗口、界面元素或 OCR 时,先调用本工具加载,"
+                       "下一轮即可使用对应工具。不需要时不调用。",
+        "parameters": {
+            "type": "object",
+            "properties": {"names": {"type": "array", "items": {"type": "string"},
+                                     "description": "要加载的工具名数组"}},
+            "required": ["names"],
+        },
+    },
+}
 
 
 def _tool_timeout() -> float:
@@ -293,6 +310,23 @@ def _invoke_tool(agent, name: str, args: dict, taint_sink: list | None = None) -
             _taint_raise(agent, level)
 
     try:
+        if name == "discover_tools":
+            from ...core.tools import default_registry
+            reg = default_registry()
+            want = (args or {}).get("names") or []
+            if not isinstance(want, list):
+                return "(discover_tools 参数 names 必须是数组,未加载任何工具)"
+            available = set(reg.on_demand_names())
+            picked = [n for n in want if isinstance(n, str) and n in available]
+            if not picked:
+                return (f"(discover_tools 未加载工具:没有可用的按需工具。"
+                        f"可用清单: {', '.join(sorted(available))})")
+            seen = getattr(agent, "_discovered_tools", None)
+            if seen is None:
+                seen = set()
+                agent._discovered_tools = seen
+            seen.update(picked)
+            return (f"已加载工具: {', '.join(picked)}。下一轮可直接调用。")
         if name == "recall_memory":
             q = str((args or {}).get("query", "")).strip()
             try:
@@ -663,16 +697,25 @@ class ToolExecMixin:
         )
         if not self.router.supports_tools():
             return None
-        schemas = _tools.default_registry().schemas()
-        if not schemas:
-            return None
+        reg = _tools.default_registry()
+        tier = os.environ.get("FOXCLAW_TOOL_TIER", "all").strip().lower()
+        if tier not in ("all", "core"):
+            tier = "all"
+        self._discovered_tools = set()
         col = current_collector()
+
+        def _active_schemas() -> list[dict]:
+            out = reg.schemas(tier="core") if tier == "core" else reg.schemas()
+            if tier == "core":
+                out = out + [_DISCOVER_TOOLS_SCHEMA] + reg.schemas(
+                    names=sorted(self._discovered_tools))
+            return out
 
         def _round(conv_, **kw):
             st = CallStatus()
             if col is not None:
                 col.add(st)
-            res = self.router.call_tools(self.system_prompt, conv_, schemas,
+            res = self.router.call_tools(self.system_prompt, conv_, _active_schemas(),
                                          agent_id=self.AGENT_ID, status=st, **kw)
             return st, res
 
@@ -691,7 +734,12 @@ class ToolExecMixin:
         for rnd in range(max_rounds):
             _compact = getattr(self, "_compact_context", None)
             if _compact is not None:
-                conv = _compact(conv, "tool_loop")
+                try:
+                    conv = _compact(conv, "tool_loop",
+                                    reserved_tokens=reg.schema_tokens(_active_schemas()))
+                except TypeError:
+                    # 兼容未升级签名的 _compact_context(测试替身/旧子类)
+                    conv = _compact(conv, "tool_loop")
             if stop_event is not None and stop_event.is_set():
                 return None
             st, res = _round(conv)

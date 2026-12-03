@@ -122,6 +122,8 @@ SPECS: tuple[Opt, ...] = (
     Opt("FOXCLAW_SHADOW_ROUNDS", "int", 20, "服务", "影子推演轮数", lo=1),
     Opt("FOXCLAW_TOOL_TIMEOUT", "float", 45.0, "工具",
         "单个工具调用硬超时(秒);可小于 1(测试用),调用点会兜 >0"),
+    Opt("FOXCLAW_TOOL_TIER", "str", "all", "工具",
+        "工具 schema 分级:all 首屏下发全部 / core 首屏只给核心工具,感知工具按需加载"),
     Opt("FOXCLAW_TRACE_SLOW_MS", "float", 1000.0, "追踪", "超过多少毫秒算慢请求", lo=0),
     Opt("FOXCLAW_TRACE_SAMPLE", "float", 0.0, "追踪",
         "非慢请求的采样率 0~1;超出范围由调用点 clamp,不在这里报错"),
