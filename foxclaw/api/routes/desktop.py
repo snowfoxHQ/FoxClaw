@@ -12,6 +12,8 @@ class DesktopActPayload(BaseModel):
     # 写动作确认:首次调用返回 confirm_nonce,确认后带 confirmed=true + 该 nonce 重发
     # (同动作、同参数、有效期内、只能用一次)。只带 confirmed=true 不带 nonce 一律按未确认处理。
     confirm_nonce: str = ""
+    # 会话标识:确认码绑定到会话,防止一个会话的确认被另一会话复用。
+    session: str = ""
 
 
 @app.get("/api/desktop/status")
@@ -62,7 +64,8 @@ async def desktop_act(p: DesktopActPayload):
  shell:run / file:delete 默认 deny(FOXCLAW_DESKTOP_ACT_DENY 可覆盖)。
  """
     return await _api.os_instance().desktop_act(p.action, p.args, confirmed=p.confirmed,
-                                                confirm_nonce=p.confirm_nonce)
+                                                confirm_nonce=p.confirm_nonce,
+                                                session=p.session)
 
 
 def _perceive_resp(r) -> dict:

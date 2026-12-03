@@ -42,6 +42,9 @@ _DESKTOP_ACTION_META ={
 "ui:expand":("write",False ,False ),
 "ui:collapse":("write",False ,False ),
 "ui:click":("write",False ,False ),
+# UI Automation 只读探测:定位元素/读取元素树,不改变系统状态。
+"ui:locate":("read",False ,False ),
+"ui:tree":("read",False ,False ),
 # 批量 UIA 操作:整批参数作为一次动作授权/确认(批内不产生豁免)。
 "ui:batch":("write",False ,False ),
 }

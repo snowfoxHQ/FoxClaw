@@ -138,18 +138,21 @@ def test_route_uses_browser_act(monkeypatch):
     seen = {}
 
     class FakeOS:
-        async def browser_act(self, type_, args, confirmed=False, confirm_nonce=""):
+        async def browser_act(self, type_, args, confirmed=False, confirm_nonce="", session=""):
             seen["type"] = type_
             seen["args"] = args
             seen["confirmed"] = confirmed
             seen["confirm_nonce"] = confirm_nonce
+            seen["session"] = session
             return {"ok": True}
 
     monkeypatch.setattr(br._api, "os_instance", lambda: FakeOS())
-    p = br.BrowserActPayload(type="scroll", confirmed=True, confirm_nonce="n-1")
+    p = br.BrowserActPayload(type="scroll", confirmed=True, confirm_nonce="n-1", session="s-9")
     r = asyncio.run(br.browser_act(p))
     assert r == {"ok": True}
     assert seen["type"] == "scroll" and seen["confirmed"] is True
     assert seen["confirm_nonce"] == "n-1"
-    assert "confirmed" not in seen["args"]  # confirmed/nonce 剥离,不透传 act
+    assert seen["session"] == "s-9"
+    assert "confirmed" not in seen["args"]  # 确认字段剥离,不透传 act
     assert "confirm_nonce" not in seen["args"]
+    assert "session" not in seen["args"]

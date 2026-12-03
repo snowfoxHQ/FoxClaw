@@ -19,6 +19,8 @@ class BrowserActPayload(BaseModel):
     # 写动作确认:首次调用返回 confirm_nonce,确认后带 confirmed=true + 该 nonce 重发
     # (同动作、同参数、有效期内、只能用一次)。只带 confirmed=true 不带 nonce 一律按未确认处理。
     confirm_nonce: str = ""
+    # 会话标识:确认码绑定到会话,防止一个会话的确认被另一会话复用。
+    session: str = ""
 
 
 @app.get("/api/browser/status")
@@ -52,5 +54,7 @@ async def browser_act(p: BrowserActPayload):
     payload = p.model_dump()
     confirmed = payload.pop("confirmed", False)
     confirm_nonce = payload.pop("confirm_nonce", "")
+    session = payload.pop("session", "")
     return await _api.os_instance().browser_act(p.type, payload, confirmed=confirmed,
-                                                confirm_nonce=confirm_nonce)
+                                                confirm_nonce=confirm_nonce,
+                                                session=session)
