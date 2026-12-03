@@ -1,5 +1,5 @@
 """
-共享层写入策略 (SharedWritePolicy) —— 
+共享层写入策略 (SharedWritePolicy) ——
 
 问题
 ────

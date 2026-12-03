@@ -31,7 +31,7 @@ def _ensure_hkc_importable() -> bool:
             sys.path.insert(0, p)
         return True
     try:
-        import hkc_api  # noqa: 01
+        import hkc_api  # noqa: F401
     except ImportError:
         return False
     return True

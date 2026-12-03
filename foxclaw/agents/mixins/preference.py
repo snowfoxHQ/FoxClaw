@@ -17,7 +17,7 @@ class PreferenceMixin:
 
     def _maybe_store_preference(self, task):
         """检测明确的用户偏好/纠正表达 → 存为 preference 类型(shared,跨会话跨 Agent 持久)。
- 保守:只在含明确偏好信号词时存,宁漏不误。偏好是"用户主动声明的持久意愿",不受 
+ 保守:只在含明确偏好信号词时存,宁漏不误。偏好是"用户主动声明的持久意愿",不受
  「记忆是快照非事实」约束(那管的是会过时的金额/状态)。任何异常不影响主流程。"""
         if os.environ.get("FOXCLAW_PREF_CAPTURE", "") == "0":
             return

@@ -19,7 +19,7 @@ from datetime import datetime
 
 from ..core.dispatch import dispatch_failed
 from ..g1.python_numeric import compute as _g1_compute
-from .cognitive_pipeline import PipelineContext, stage_recall  # noqa: 01 (recall 复用默认 stage)
+from .cognitive_pipeline import PipelineContext, stage_recall  # noqa: F401 (recall 复用默认 stage)
 from .stage_meta import named_stage
 
 # 固定白名单与条件纳入项：

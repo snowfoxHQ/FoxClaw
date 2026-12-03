@@ -1,6 +1,6 @@
 """共享辅助函数与多步链式常量（步骤 3 从 agents.py 拆出，纯搬移）。"""
 
-from ...core.dispatch import dispatch_failed as _dispatch_failed  # noqa: 01 (re-export)
+from ...core.dispatch import dispatch_failed as _dispatch_failed  # noqa: F401 (re-export)
 
 PRIOR_MAX_STEPS = 3
 PRIOR_MAX_CHARS = 300

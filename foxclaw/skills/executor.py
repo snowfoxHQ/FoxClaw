@@ -9,7 +9,7 @@ import os
 from typing import Literal
 
 from .serve_client import ServeClient
-from .serve_types import RouteDecision, ServeCategory, ServeResult  # noqa: 01 (re-export)
+from .serve_types import RouteDecision, ServeCategory, ServeResult  # noqa: F401 (re-export)
 
 __all__ = ["GovernanceExecutor", "RouteDecision", "ServeClient", "ServeCategory", "ServeResult"]
 

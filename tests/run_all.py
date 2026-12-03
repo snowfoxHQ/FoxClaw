@@ -265,7 +265,7 @@ def main():
     print("=" * 64)
     results = []
     try:
-        import pytest  # noqa: 01
+        import pytest  # noqa: F401
         have_pytest = True
     except Exception:
         have_pytest = False
