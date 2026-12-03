@@ -81,6 +81,10 @@ def fresh_store(monkeypatch):
     """每个用例一份干净的 custom_models.json + .current_model。"""
     d = Path(tempfile.mkdtemp(prefix="llm_admin_store_"))
     monkeypatch.setenv("FOXCLAW_DATA_DIR", str(d))
+    # CI 的 headless Linux 没有 OS keyring;注入测试专用主密钥走加密文件 Vault,
+    # 不降低 fail-closed 语义(缺保管路径仍拒绝保存),只让测试环境具备保管路径。
+    monkeypatch.setenv("FOXCLAW_CRED_VAULT_KEY", "0" * 64)
+    monkeypatch.setenv("FOXCLAW_CRED_VAULT_FILE", str(d / "cred_vault.bin"))
     monkeypatch.setattr(llm_admin, "CUSTOM_MODELS_PATH", d / "custom_models.json")
     monkeypatch.setattr(llm_admin, "CURRENT_MODEL_PATH", d / ".current_model")
     yield d
