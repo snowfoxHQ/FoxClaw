@@ -111,7 +111,7 @@ def test_unified_projection_via_foxclawos():
         os_.finance.harness.bus.emit("harness_warn", {"agent": "finance"})
         os_.system_bus.publish("execution.completed", {"task": "demo"})
         assert "harness_warn" in seen, "harness 事件应到统一投影"
-        assert "execution.completed" in seen, "系统事件应到统一投影(修复:此前到不了)"
+        assert "execution.completed" in seen, "系统事件应到统一投影"
         assert os_.system_bus.spine is os_.event_spine
         asyncio.run(os_.aclose())
     finally:

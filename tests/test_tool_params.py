@@ -60,7 +60,7 @@ def main():
     check(r.validate_args("recall_memory", {"query": "x", "top_k": 8}) == [],
           "合法 top_k 无错误")
 
-    print("\n【5】permission Stage 1 真正生效(此前 params={} 恒不触发)")
+    print("\n【5】permission Stage 1 真正生效")
     for tool, args, want in [("recall_memory", {}, "ask"),
                              ("recall_memory", {"query": "x"}, "allow")]:
         sch_t = r.param_schema(tool)

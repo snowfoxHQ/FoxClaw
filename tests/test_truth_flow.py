@@ -60,7 +60,7 @@ def main():
         shared_any = os_.hmr.recall(query="分析我的月度开支 处理", agent_id=None, top_k=10)
         print(f"    [diag] recall(None) 共 {len(shared_any)} 条")
         shared_hits = [m for m in shared if m.get("shared")]
-        assert shared_hits, "直连任务应产生 shared=True 真值记录(修复:此前仅分发路径有)"
+        assert shared_hits, "直连任务应产生 shared=True 真值记录"
         print(f"  ✓ office 召回到 {len(shared_hits)} 条共享真值记录(来自 finance 的直连任务)")
         print(f"    样例: {shared_hits[0].get('content','')[:50]!r}")
 

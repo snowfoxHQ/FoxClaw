@@ -82,7 +82,7 @@ def _register_spine_projection(os_instance: Foxclaw):
     → WS 广播。取代旧的"逐 Agent 逐事件手工转发"(那时只有 harness 4 类事件能到前端,
     truth/process/memory 等系统事件被漏掉)。现在 harness 事件与系统事件同经脊柱,
     一个投影全量观测。payload 经 _ws_safe_payload 净化(JSON 安全 + 有界),避免脏/大
-    对象丢连接或泛洪。event/data 形状与旧版一致(前端不受影响,未知事件被忽略)。"""
+    对象丢连接或泛洪。event/data 形状保持稳定（前端不受影响，未知事件被忽略）。"""
     # 高频事件:给重放/审计用(仍在脊柱 history + robot sink),不广播到 WS 以免泛洪。
     #   · agent.cognition.*：逐 stage 认知事件
     #   · knowledge.created/updated：HKC 批量摄入一本书→数百条,量大;merged/conflict/

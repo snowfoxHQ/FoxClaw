@@ -122,7 +122,7 @@ def main():
           "恰一个最终 result,agent=supervisor")
     check(results[0]["result"].get("dispatched_to") == "finance", "流式与非流式路由结论一致")
     check(len(deltas) > 0,
-          "delta 非空:子 Agent 的 act token 随 _act_stream contextvar 传播流出(文稿坑5实测反转)")
+          "delta 非空:子 Agent 的 act token 随 _act_stream contextvar 传播流出")
     check("".join(deltas) == str(results[0]["result"].get("sub_result")),
           "流式 token 拼接 == 子 Agent 最终结果(透传忠实)")
 
