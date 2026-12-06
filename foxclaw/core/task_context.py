@@ -196,11 +196,6 @@ class TaskContext:
                 except Exception:
                     pass
 
-
-def on_task_terminal(cb) -> None:
-    """注册任务终态回调(task_id, terminal_status)。幂等由注册方保证。"""
-    _terminal_hooks.append(cb)
-
     def set_focus(self, focus: str):
         self._data["current_focus"] = _clip(focus, _FACT)
         self._touch()
@@ -259,3 +254,8 @@ def on_task_terminal(cb) -> None:
                 self._touch()
                 return True
         return False
+
+
+def on_task_terminal(cb) -> None:
+    """注册任务终态回调(task_id, terminal_status)。幂等由注册方保证。"""
+    _terminal_hooks.append(cb)

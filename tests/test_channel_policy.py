@@ -126,7 +126,7 @@ class _FakeGate:
     def __init__(self, level="allow"):
         self.level = level
 
-    def check_action(self, spec, args, rules=None, confirmed=False):
+    def check_action(self, spec, args, rules=None, confirmed=False, **kwargs):
         return _FakeVerdict(self.level)
 
 
@@ -210,7 +210,7 @@ def test_probe_recording_in_invoke_desktop_act(monkeypatch):
     tc = TaskContext.create("s-probe", "任务", [], channel_plan={"preferred": "semantic"})
     tok = _active_tc.set(tc)
     try:
-        async def probe_fail_cap(action, args, confirmed=False):
+        async def probe_fail_cap(action, args, confirmed=False, **kwargs):
             return {"ok": False, "error": "未找到匹配元素"}  # 探测失败(非授权拒绝)
 
         agent = types.SimpleNamespace(_caps={"desktop_act": probe_fail_cap})
@@ -221,7 +221,7 @@ def test_probe_recording_in_invoke_desktop_act(monkeypatch):
         assert probes[0]["ok"] is False and "未找到匹配元素" in probes[0]["detail"]
 
         # 授权拒绝不是探测:denied 结果不落账
-        async def denied_cap(action, args, confirmed=False):
+        async def denied_cap(action, args, confirmed=False, **kwargs):
             return {"ok": False, "denied": True, "level": "deny", "reason": "策略"}
 
         agent2 = types.SimpleNamespace(_caps={"desktop_act": denied_cap})

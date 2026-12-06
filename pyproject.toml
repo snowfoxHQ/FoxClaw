@@ -299,6 +299,21 @@ python_files = [
     "test_version_sync.py",
     "test_web_search_empty_result.py",
     "test_web_trigger.py",
+    "test_action_taint_propagation.py",
+    "test_batch_plan_lock.py",
+    "test_broker_decision_id_ipc.py",
+    "test_browser_result_wrapping.py",
+    "test_channel_policy.py",
+    "test_desktop_result_wrapping.py",
+    "test_dual_mode.py",
+    "test_file_change_detection.py",
+    "test_finish_gate.py",
+    "test_google_broker.py",
+    "test_llm_admin_broker_failclosed.py",
+    "test_secret_file.py",
+    "test_skill_credential_redaction.py",
+    "test_task_context.py",
+    "test_tool_tier.py",
 ]
 addopts = "-q"
 
