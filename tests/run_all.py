@@ -258,6 +258,8 @@ TESTS = [
      "工具 schema 分级加载(R1)"),
     ("test_mcp_header_isolation.py",
      "MCP headers 不进主进程(C2)"),
+    ("test_hkc_extractor_credential.py",
+     "HKC 抽取器不接收明文 Key(C3)"),
 ]
 
 

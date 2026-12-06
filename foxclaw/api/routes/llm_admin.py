@@ -210,14 +210,48 @@ def _save_custom(models: list):
     )
 
 
+def _hkc_broker_endpoint() -> tuple[str, str] | None:
+    """Broker 启用时,给 HKC 抽取器换成回环代理的 (会话令牌, 代理地址)。
+
+    Broker 未启用 → None,调用方保持原路径(Broker 不是所有功能的强制依赖)。
+    Broker 已启用但收编失败 → 抛异常,调用方 fail-closed:绝不把 _detect_llm()
+    读出的明文 key 交给抽取器。
+    """
+    from ...security import broker_runtime
+    if not broker_runtime.broker_enabled():
+        return None
+    try:
+        current = json.loads(CURRENT_MODEL_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    source = str(current.get("source") or "")
+    try:
+        if source == "custom":
+            endpoint = broker_runtime.chat_proxy_for(
+                str(current.get("name") or "").strip())
+        elif source == "preset":
+            endpoint = broker_runtime.ensure_preset_upstream(
+                str(current.get("provider") or "").strip())
+        else:
+            return None
+        return str(endpoint["api_key"]), str(endpoint["base_url"])
+    except Exception as e:
+        raise RuntimeError(f"HKC 抽取器凭证收编失败(fail-closed): {e}") from e
+
+
 def _sync_hkc_llm() -> None:
     """把「界面当前选中的模型」推给知识抽取(HKC KDE extractor)。
 
     病根:``init_hkc`` 只在启动时 ``_detect_llm()`` 一次,extractor 拿的是那一刻的快照。
     用户在界面切了模型(或换掉失效的 key)→ 主对话走 mtime lazy reload 立刻生效,
     知识抽取却还用旧的失效 key,于是摄入永远 401 → 0 条 KU → 复习板块永远 0 卡。
-    extractor 自带 ``reconfigure``(HKC 自己的界面也用它),这里复用同一条路径。
+    C3: Broker 启用时只把回环代理会话令牌交给 extractor,真 key 不出 Broker。
     """
+    try:
+        endpoint = _hkc_broker_endpoint()
+    except Exception as e:
+        print(f"[llm_admin] 同步知识抽取(HKC)配置失败: {e}")
+        return
     try:
         os_inst = _api.current_os()
         hkc = os_inst.hkc if os_inst is not None else None
@@ -225,6 +259,8 @@ def _sync_hkc_llm() -> None:
             return
         from foxclaw.knowledge import _detect_llm
         provider, key, base, model = _detect_llm()
+        if endpoint is not None:
+            key, base = endpoint
         hkc.container.kde.extractor.reconfigure(
             provider=provider,
             api_key=key or None,
