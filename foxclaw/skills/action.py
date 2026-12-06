@@ -28,6 +28,45 @@ def browser_action_spec (type_ :str )->SimpleNamespace :
     trust_level =None ,params ={},arg_passthrough =True )
 
 
+# 系统生成的可信元数据:执行状态/校验结论/错误码不作外部包装。
+_BROWSER_TRUSTED_KEYS =frozenset ({
+    "ok","denied","level","reason","error","available","decision_id",
+    "execution_backend","execution_warning","confirm_nonce",
+    "confirm_expires_at","nonce_reject","verified","taint","source",
+    "wrapped","status","count",
+})
+
+
+def _has_external_text (value )->bool :
+    """数值/布尔不承载指令;字符串及其嵌套结构才需要隔离。"""
+    if isinstance (value ,str ):
+        return bool (value )
+    if isinstance (value ,dict ):
+        return any (_has_external_text (v )for v in value .values ())
+    if isinstance (value ,(list ,tuple )):
+        return any (_has_external_text (v )for v in value )
+    return False
+
+
+def _wrap_browser_result (result )->dict :
+    """页面语义/提取内容属外部数据;系统状态与校验结论保持可信。
+    包装放在能力层,API 与 Agent 两条调用路径输出一致。"""
+    import json
+    from ..core import injection_guard as _ig
+    if not isinstance (result ,dict ):
+        return _ig .wrap_untrusted (
+            json .dumps (result ,ensure_ascii =False ,default =str ),source ="browser")
+    out ={}
+    for key ,value in result .items ():
+        if key in _BROWSER_TRUSTED_KEYS or not _has_external_text (value ):
+            out [key ]=value
+            continue
+        out [key ]=_ig .wrap_untrusted (
+            json .dumps (value ,ensure_ascii =False ,default =str ),source ="browser")
+    out ["taint"]=_ig .taint_level ("browser")
+    return out
+
+
 async def browser_act (policy_gate ,act ,type_ ,args ,rules =None ,confirmed =False ,
 confirms =None ,confirm_nonce :str ="",session :str ="",
 executor =None )->dict :
@@ -78,4 +117,4 @@ executor =None )->dict :
         result ["execution_backend"]="local"
         if route is not None and route .degraded :
             result ["execution_warning"]=route .message
-    return result
+    return _wrap_browser_result (result )
