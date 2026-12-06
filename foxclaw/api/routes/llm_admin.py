@@ -129,7 +129,9 @@ def _broker_test_custom(match: dict, model: str):
 
     :管理面路径 —— 授权证明由本管理路由(受信宿主代码)签发,
     尚未接 PolicyGate;Agent 触发路径接入后此口径升级。
-    返回 None = broker 未启用(或 ref 未同步,走旧 SDK 路径);dict = 直接作响应。
+    返回 None **仅当 Broker 未启用**(旧 SDK 路径由调用方接管)。
+    Broker 已启用后,任何授权失败——包括 ref 未同步——都必须返回 fail-closed dict,
+    绝不能返回 None 让调用方回退到主进程明文密钥。
     """
     if not broker_runtime.broker_enabled():
         return None
@@ -150,13 +152,19 @@ def _broker_test_custom(match: dict, model: str):
                                   execution_backend="local", ttl=60.0)
     except Exception as e:
         return {"ok": False, "error": f"Broker 签发授权失败: {e}", "latency_ms": 0}
-    d = client.authorize({"task_id": "llm-admin-test", "principal_id": "admin",
-                          "credential_ref": ref, "operation": "http", "resource": resource,
-                          "execution_backend": "local", "authorization_proof": proof})
+    try:
+        d = client.authorize({"task_id": "llm-admin-test", "principal_id": "admin",
+                              "credential_ref": ref, "operation": "http", "resource": resource,
+                              "execution_backend": "local", "authorization_proof": proof})
+    except Exception as e:
+        return {"ok": False, "error": f"Broker 授权不可用(fail-closed): {e}", "latency_ms": 0}
     if d.get("decision") != "GRANTED":
         reason = str(d.get("reason") or "")
         if "凭证引用不存在" in reason:
-            return None  # broker vault 无此 key(启用 broker 前保存的旧记录)→ 旧路径接管
+            return {"ok": False, "latency_ms": 0,
+                    "error": ("Broker 中缺少该模型的凭证引用(fail-closed);"
+                              "请在模型配置中重新保存密钥以同步到安全存储,"
+                              "不会回退到主进程明文路径")}
         return {"ok": False, "error": f"Broker 拒绝: {reason}", "latency_ms": 0}
     out = client.execute(d["grant"]["grant_id"], {
         "kind": "http", "task_id": "llm-admin-test", "principal_id": "admin",

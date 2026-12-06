@@ -660,7 +660,8 @@ class TestLlmAdminBrokerPath :
         out =llm_admin ._broker_test_custom (self .MATCH ,"gpt-test")
         assert out ["ok"]is False and "fail-closed"in out ["error"]
 
-    def test_ref_missing_falls_back_to_legacy (self ,monkeypatch ):
+    def test_ref_missing_fails_closed (self ,monkeypatch ):
+        """C5:Broker 已启用时 ref 缺失只能失败,不得回退主进程明文路径。"""
         class FakeClient :
             def mint_proof (self ,**kw ):
                 return "p"
@@ -669,7 +670,9 @@ class TestLlmAdminBrokerPath :
                 return {"decision":"DENY","reason":"凭证引用不存在: 'llm:m1'"}
 
         llm_admin =self ._patch_rt (monkeypatch ,client =FakeClient ())
-        assert llm_admin ._broker_test_custom (self .MATCH ,"gpt-test")is None
+        out =llm_admin ._broker_test_custom (self .MATCH ,"gpt-test")
+        assert isinstance (out ,dict )and out ["ok"]is False
+        assert "fail-closed"in out ["error"]
 
     def test_other_deny_returns_error (self ,monkeypatch ):
         class FakeClient :
