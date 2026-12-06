@@ -128,9 +128,9 @@ executor =None ,plans =None )->dict :
     """
     args =args or {}
     if action in ("plan:prepare", "plan:execute"):
-        if plans is None:
+        if plans is None or confirms is None:
             return {"ok": False, "denied": True,
-                    "error": "批量计划未提供锁定服务(fail-closed)"}
+                    "error": "批量计划需要锁定服务与确认服务(fail-closed)"}
         plan_action = str(args.get("plan_action") or args.get("action") or "")
         ops = args.get("ops") or []
         if not isinstance(ops, list):
@@ -141,24 +141,48 @@ executor =None ,plans =None )->dict :
             r = plans.issue(session, plan_action, ops)
             if not r.get("ok"):
                 return {"ok": False, "denied": True, "error": r.get("error")}
-            r["level"] = "confirm"
-            r["reason"] = f"批量 {plan_action} 共 {r['op_count']} 项,需确认后执行"
-            r["execution_backend"] = "blocked"
+            # plan_id 只锁定"这批操作是什么",不证明用户批准;批准凭证另签一次性 nonce。
+            # nonce 绑定 plan_id + 动作 + 整批 ops,改任一参数即指纹失配。
+            pending_args = {"plan_action": plan_action, "plan_id": r["plan_id"], "ops": ops}
+            ch = confirms.issue(session, "plan:execute", pending_args)
+            r.update({
+                "level": "confirm",
+                "reason": f"批量 {plan_action} 共 {r['op_count']} 项,需确认后执行",
+                "execution_backend": "blocked",
+                "denied": True,
+                "confirm_nonce": ch["nonce"],
+                "confirm_expires_at": ch["expires_at"],
+                # 工具层据此登记待确认项:用户回传的是 execute,不是 prepare。
+                "pending_action": "plan:execute",
+                "pending_args": pending_args,
+            })
             return r
         plan_id = str(args.get("plan_id") or "")
+        execute_args = {"plan_action": plan_action, "plan_id": plan_id, "ops": ops}
+        # 用户确认凭证优先:自报 confirmed 不足以放行,必须持有效 nonce;
+        # nonce 与计划锁是独立两道门禁,通过 nonce 不能替代 plan 锁定校验。
+        if not confirmed:
+            return {"ok": False, "denied": True, "level": "confirm",
+                    "reason": "批量执行需用户确认(confirmed=true + confirm_nonce)",
+                    "execution_backend": "blocked"}
+        ok_n, why_n = confirms.consume(
+            session, confirm_nonce, action="plan:execute", args=execute_args)
+        if not ok_n:
+            return {"ok": False, "denied": True, "level": "blocked",
+                    "nonce_reject": why_n, "execution_backend": "blocked"}
         ok, why = plans.consume(session, plan_id, plan_action, ops)
         if not ok:
             return {"ok": False, "denied": True, "level": "blocked",
                     "plan_reject": why, "execution_backend": "blocked"}
-        # 锁定校验通过:逐条仍经 policy_gate 授权(默认 deny 的 shell/删除不因计划而放行),
-        # 再执行;任一失败如实回报,不回滚。
+        # 逐条仍经 policy_gate 独立裁决:整批确认不概括放行 ask/deny,
+        # 默认拒绝的 shell/删除不因计划而执行;任一失败如实回报,不回滚。
         one_spec = desktop_action_spec(plan_action)
         results = []
         for op in ops:
             op_args = op if isinstance(op, dict) else {}
-            v = policy_gate.check_action(one_spec, op_args, rules=rules, confirmed=True)
-            if v.level == "deny":
-                results.append({"ok": False, "denied": True,
+            v = policy_gate.check_action(one_spec, op_args, rules=rules, confirmed=False)
+            if v.level in ("deny", "confirm", "ask"):
+                results.append({"ok": False, "denied": True, "level": v.level,
                                 "reason": v.reason, "decision_id": v.decision_id})
                 continue
             one = await act(plan_action, op_args)

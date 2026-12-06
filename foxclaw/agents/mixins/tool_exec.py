@@ -234,7 +234,12 @@ def _invoke_desktop_act(agent, args: dict, _raise) -> str:
     if not isinstance(res, dict):
         return f"(工具 desktop_act 返回异常结果:{type(res).__name__})"
     if res.get("denied") and res.get("level") == "confirm" and res.get("confirm_nonce"):
-        _register_desktop_pending(action, inner, res)
+        # 批量 plan:prepare 的待确认动作是 execute(带 plan_id/ops),不是 prepare 本身;
+        # 否则用户确认后会重发 prepare,永远到不了执行阶段。
+        _register_desktop_pending(
+            res.get("pending_action") or action,
+            res.get("pending_args") or inner,
+            res)
         # 确认码只交给用户(随任务返回体),不放进模型上下文
         return (f"(桌面操作「{action}」需要用户确认后才会执行:{res.get('reason') or '写操作'}。"
                 f"执行落点:blocked。已生成待确认项交给用户,我不会自行执行;"
