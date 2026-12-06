@@ -22,6 +22,10 @@ if TYPE_CHECKING :
 SkillKind =Literal ["local","mcp","web_api"]
 SideEffect =Literal ["read","write","send","pay"]
 
+# 目录/持久化给模型与前端看的凭证占位。真实值只存在 SkillSpec 实例与
+# 安全存储里,绝不随 to_dict(redact=True) 出现在模型可见输出或落盘文件中。
+REDACTED_CREDENTIAL = "<redacted>"
+
 
 _loop_session :contextvars .ContextVar =contextvars .ContextVar (
 "foxclaw_skill_loop_session",default =None )
@@ -84,10 +88,18 @@ class SkillSpec :
             return "high"
         return "mid"
 
-    def to_dict (self )->dict :
+    def to_dict (self ,*,redact :bool =True )->dict :
+        """序列化技能描述。默认脱敏:http_headers/secret_ref 是执行期凭证,
+        不属于模型可见输出(catalog/prompt/API)与落盘内容。执行路径直接读
+        SkillSpec 实例字段,不经本方法,故 redact 不影响真实凭证解析。
+        redact=False 仅供受控的持久化/迁移内部使用,不接外部输出。
+        """
         d ={k :v for k ,v in asdict (self ).items ()if k !="handler"}
         d ["has_handler"]=self .handler is not None
         d ["trust"]=self .trust_level ()
+        if redact :
+            d ["http_headers"]={}
+            d ["secret_ref"]=(REDACTED_CREDENTIAL if d .get ("secret_ref")else "")
         return d
 
 
