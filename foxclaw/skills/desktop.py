@@ -112,7 +112,7 @@ def _tc_probes ()->list :
 
 async def desktop_act (policy_gate ,act ,action ,args ,rules =None ,confirmed =False ,
 confirms =None ,confirm_nonce :str ="",session :str ="",
-executor =None ,plans =None )->dict :
+executor =None ,plans =None ,taint_level :int =0 ,taint_threshold :int =0 )->dict :
     """桌面动作授权边界。
 
     confirms(ConfirmationBroker)注入时,「已确认」不再信任调用方自报的布尔值:
@@ -199,7 +199,8 @@ executor =None ,plans =None )->dict :
         if not ok :
             confirmed =False
             nonce_reject =why
-    verdict =policy_gate .check_action (spec ,args ,rules =rules ,confirmed =confirmed )
+    verdict =policy_gate .check_action (spec ,args ,rules =rules ,confirmed =confirmed ,
+    taint_level =taint_level ,taint_threshold =taint_threshold )
     if verdict .level =="deny":
         out ={"ok":False ,"denied":True ,"reason":verdict .reason ,
         "level":verdict .level ,"decision_id":verdict .decision_id ,

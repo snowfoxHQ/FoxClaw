@@ -27,7 +27,7 @@ class _Fake(ToolExecMixin):
 def _make(monkeypatch, behavior) -> _Fake:
     fake = _Fake()
 
-    def _invoke(agent, name, args, taint_sink=None):
+    def _invoke(agent, name, args, taint_sink=None, inherited_taint=0):
         agent.calls.append(name)
         return behavior(name, args, taint_sink)
 

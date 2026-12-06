@@ -162,17 +162,27 @@ def _guard_desktop_act(agent, args: dict, cap: dict):
     """
     from ...skills import permission as _perm
     from ...skills.desktop import desktop_action_spec
+    from ...core import injection_guard as _ig
     action = str(args.get("action", "")).strip()
     spec = desktop_action_spec(action)
     inner = args.get("args") or {}
+    # 污点来自会话 contextvar(观察边界抬升),不取模型传来的 args:
+    # 模型无法通过自报 taint=False 清除既有污点。
+    _taint = _taint_get(agent)
+    if _untrusted_get(agent):
+        _taint = max(_taint, _ig.TAINT_PERSONAL)
     _gate = getattr(agent, "_caps", None)
     _gate = _gate.get("policy_gate") if _gate is not None else None
     if _gate is not None:
-        decision = _gate.check_action(spec, inner, confirmed=False).raw
+        decision = _gate.check_action(spec, inner, confirmed=False,
+                                      taint_level=_taint,
+                                      taint_threshold=_ig.TAINT_PERSONAL).raw
         if decision is None:
             return "(工具 desktop_act 被权限策略拒绝:无动作评估器(fail-closed),未执行)", cap
     else:
-        decision = _perm.evaluate(spec, inner, confirmed=False)
+        decision = _perm.evaluate(spec, inner, confirmed=False,
+                                  taint_level=_taint,
+                                  taint_threshold=_ig.TAINT_PERSONAL)
     if decision.decision == "deny":
         return f"(工具 desktop_act 被权限策略拒绝:{decision.reason},未执行)", cap
     if decision.decision == "ask":
@@ -261,7 +271,7 @@ def _invoke_observe_tool(agent, name: str, _raise) -> str:
     return getattr(res, "wrapped", "")
 
 
-def _invoke_desktop_act(agent, args: dict, _raise) -> str:
+def _invoke_desktop_act(agent, args: dict, _raise, inherited_taint: int = 0) -> str:
     """操作工具:经桌面授权边界执行(写动作须 confirmed,否则能力层 fail-closed)。"""
     from ...core import injection_guard as _ig
     cap = _caps_of(agent).get("desktop_act")
@@ -274,7 +284,14 @@ def _invoke_desktop_act(agent, args: dict, _raise) -> str:
     try:
         import asyncio
         import json
-        res = asyncio.run(cap(action=action, args=inner, confirmed=False))
+        # 能力层二次裁决也带上同一污点。worker 线程不继承 contextvar,
+        # 必须用主线程算好的 inherited_taint,否则污点在此处丢失。
+        _taint = max(_taint_get(agent), inherited_taint)
+        if _untrusted_get(agent):
+            _taint = max(_taint, _ig.TAINT_PERSONAL)
+        res = asyncio.run(cap(action=action, args=inner, confirmed=False,
+                              taint_level=_taint,
+                              taint_threshold=_ig.TAINT_PERSONAL))
     except Exception as e:
         return f"(工具 desktop_act 执行异常:{type(e).__name__})"
     if not isinstance(res, dict):
@@ -352,7 +369,8 @@ def _register_desktop_pending(action: str, args: dict, res: dict) -> None:
     })
 
 
-def _invoke_tool(agent, name: str, args: dict, taint_sink: list | None = None) -> str:
+def _invoke_tool(agent, name: str, args: dict, taint_sink: list | None = None,
+                 inherited_taint: int = 0) -> str:
     """执行工具本体,返回回注模型的文本。
 
     taint_sink 非空 = 当前在 worker 线程:会话污点在 contextvar 里按线程隔离,
@@ -402,7 +420,7 @@ def _invoke_tool(agent, name: str, args: dict, taint_sink: list | None = None) -
         if name in _OBSERVE_SOURCE:
             return _invoke_observe_tool(agent, name, _raise)
         if name == "desktop_act":
-            return _invoke_desktop_act(agent, args, _raise)
+            return _invoke_desktop_act(agent, args, _raise, inherited_taint)
     except Exception as e:
         return f"(工具 {name} 执行异常:{type(e).__name__})"
     return f"(未知工具 {name},未执行)"
@@ -421,10 +439,20 @@ def _merge_taint(agent, sink: list) -> None:
             pass
 
 
+def _context_taint(agent) -> int:
+    """主线程读会话污点(含不可信来源抬升),交给 worker 线程继承。"""
+    from ...core import injection_guard as _ig
+    level = _taint_get(agent)
+    if _untrusted_get(agent):
+        level = max(level, _ig.TAINT_PERSONAL)
+    return level
+
+
 def _exec_guarded(agent, name: str, args: dict) -> str:
     """已过闸门的单个工具:带超时执行 + 主线程合并污点。"""
     sink: list = []
-    sp = _Spawn(lambda: _invoke_tool(agent, name, args, sink))
+    inherited = _context_taint(agent)
+    sp = _Spawn(lambda: _invoke_tool(agent, name, args, sink, inherited))
     try:
         ok, out = sp.wait(_tool_timeout())
     except Exception as e:
@@ -472,9 +500,10 @@ def _run_tools_batch(agent, calls: list, states: list | None = None) -> list:
             _note(i, "failed" if str(r).startswith("(") else "succeeded")
         return out
     spawns = []
+    inherited = _context_taint(agent)
     for n, a, _early, _cap in plans:
         sink: list = []
-        spawns.append((n, _Spawn(lambda n=n, a=a, s=sink: _invoke_tool(agent, n, a, s)), sink))
+        spawns.append((n, _Spawn(lambda n=n, a=a, s=sink: _invoke_tool(agent, n, a, s, inherited)), sink))
     started = time.monotonic()
     timeout = _tool_timeout()
     out = []
