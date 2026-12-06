@@ -83,6 +83,7 @@ def _handle_authorize(msg: dict, broker: CredentialBroker) -> dict:
         resource=str(msg.get("resource") or ""),
         execution_backend=str(msg.get("execution_backend") or ""),
         authorization_proof=str(msg.get("authorization_proof") or ""),
+        decision_id=str(msg.get("decision_id") or ""),
     )
     decision = broker.authorize(req)
     if decision.get("decision") == "GRANTED":

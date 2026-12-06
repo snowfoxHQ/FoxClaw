@@ -146,6 +146,7 @@ class CredentialBrokerClient:
             "resource": req.resource,
             "execution_backend": req.execution_backend,
             "authorization_proof": req.authorization_proof,
+            "decision_id": req.decision_id,
         })
 
     def execute(self, grant_id: str, operation: dict) -> dict:
