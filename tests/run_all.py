@@ -262,6 +262,8 @@ TESTS = [
      "HKC 抽取器不接收明文 Key(C3)"),
     ("test_hkc_startup_credential.py",
      "HKC 启动装配不接收明文 Key(C3-Startup)"),
+    ("test_perceive_api_trust_boundary.py",
+     "感知 API 只输出 wrapped 不暴露 raw(I4-01)"),
 ]
 
 

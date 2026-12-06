@@ -69,11 +69,19 @@ async def desktop_act(p: DesktopActPayload):
 
 
 def _perceive_resp(r) -> dict:
+    """I4-01:wrapped 是唯一感知内容出口,raw 不进 API 响应。
+
+    只显式透出系统生成的可信元数据;raw 里的页面文字/控件名/截图/窗口标题等
+    外部内容一律不返回,内部 observe() 仍用 raw 生成 wrapped。
+    """
     if not r.allowed:
         return {"ok": False, "denied": True, "reason": r.reason,
                 "decision_id": r.decision_id}
-    raw = r.raw if isinstance(r.raw, dict) else {"ok": True, "data": r.raw}
-    resp = dict(raw)
-    resp.update({"wrapped": r.wrapped, "source": r.source, "taint": r.taint,
-                 "decision_id": r.decision_id})
+    raw = r.raw if isinstance(r.raw, dict) else {}
+    resp = {"ok": raw.get("ok", True), "wrapped": r.wrapped,
+            "source": r.source, "taint": r.taint,
+            "decision_id": r.decision_id}
+    for key in ("available", "error"):
+        if key in raw:
+            resp[key] = raw[key]
     return resp

@@ -38,10 +38,15 @@ async def browser_perceive():
     if not r.allowed:
         return {"ok": False, "denied": True, "reason": r.reason,
                 "decision_id": r.decision_id}
-    raw = r.raw if isinstance(r.raw, dict) else {"ok": True, "semantic_state": r.raw}
-    resp = dict(raw)
-    resp.update({"wrapped": r.wrapped, "source": r.source, "taint": r.taint,
-                 "decision_id": r.decision_id})
+    # I4-01:wrapped 是唯一感知内容出口,raw 不进 API 响应。
+    # 只显式透出系统生成的可信元数据;页面语义/提取内容等外部数据一律不返回。
+    raw = r.raw if isinstance(r.raw, dict) else {}
+    resp = {"ok": raw.get("ok", True), "wrapped": r.wrapped,
+            "source": r.source, "taint": r.taint,
+            "decision_id": r.decision_id}
+    for key in ("available", "error"):
+        if key in raw:
+            resp[key] = raw[key]
     return resp
 
 
