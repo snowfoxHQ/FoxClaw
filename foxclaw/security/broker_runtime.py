@@ -123,10 +123,8 @@ def chat_proxy_for(name: str) -> dict:
 # ── preset providers 凭证收编(/T01 收尾) ──────────────────────────
 
 # 可走回环代理的 preset 家族及其上游认证形态。OpenAI 兼容家族用 Bearer;
-# anthropic SDK 用 x-api-key 头(协议扩展收编)。google 维持 env 注入:
-# 其旧 SDK(google.generativeai)是 discovery 文档式客户端,key 走 query 参数
-# 且 discovery 拉取直连真实 google 域,与"凭证只在回环代理内"的模型不兼容
-# ——代理协议已就位 x-goog-api-key 注入(切 header 直连 SDK 后即可收编);
+# anthropic SDK 用 x-api-key 头;google 经官方 OpenAI 兼容端点
+# (/v1beta/openai)收编,同样用 Bearer,真 key 只在 Broker 进程注入。
 # local 无真实凭证,无需收编。
 _PRESET_AUTH_STYLE = {
     "openai":   "bearer",
@@ -135,6 +133,7 @@ _PRESET_AUTH_STYLE = {
     "minimax":  "bearer",
     "generic":  "bearer",
     "anthropic": "x-api-key",
+    "google":   "bearer",
 }
 _mirrored_presets: set[str] = set()
 
@@ -158,6 +157,9 @@ def _preset_env(provider: str) -> tuple[str, str]:
     if provider == "qwen":
         return (os.environ.get("DASHSCOPE_API_KEY", ""),
                 "https://dashscope.aliyuncs.com/compatible-mode/v1")
+    if provider == "google":
+        return (os.environ.get("GOOGLE_API_KEY", ""),
+                "https://generativelanguage.googleapis.com/v1beta/openai")
     if provider == "minimax":
         return (os.environ.get("MINIMAX_API_KEY", ""),
                 os.environ.get("MINIMAX_BASE_URL", "https://api.minimaxi.com/v1"))

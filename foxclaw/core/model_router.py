@@ -187,6 +187,7 @@ _PRESET_KEY_ENVS = {
     "minimax":  ("MINIMAX_API_KEY",),
     "generic":  ("LLM_API_KEY", "GENERIC_LLM_API_KEY"),
     "anthropic": ("ANTHROPIC_API_KEY",),
+    "google":   ("GOOGLE_API_KEY",),
 }
 
 
@@ -381,6 +382,28 @@ class ModelRouter:
                         OpenAI(api_key=key, base_url=base, timeout=30.0, max_retries=2),
                         "")
             elif p == "google":
+                from ..security import broker_runtime
+                if broker_runtime.broker_enabled():
+                    # google 走官方 OpenAI 兼容端点(/v1beta/openai)复用现有收编路径:
+                    # key 经 IPC 入 Broker Vault,SDK 只持会话令牌,擦除 env 后
+                    # 由回环代理注入真 key;收编失败 fail-closed,不回退明文。
+                    if not (os.environ.get("GOOGLE_API_KEY") or _preset_mirrored(p)):
+                        return None, "未配置 GOOGLE_API_KEY"
+                    try:
+                        endpoint = broker_runtime.ensure_preset_upstream(p)
+                    except Exception as e:
+                        return None, f"preset 凭证收编失败(fail-closed): {e}"
+                    for _env in _PRESET_KEY_ENVS[p]:
+                        os.environ.pop(_env, None)
+                    try:
+                        from openai import OpenAI
+                        client = OpenAI(api_key=endpoint["api_key"],
+                                        base_url=endpoint["base_url"],
+                                        timeout=30.0, max_retries=2)
+                        client._foxclaw_broker_proxy = True
+                        return client, ""
+                    except Exception as e:
+                        return None, f"构造 client 失败: {e}"
                 import google.generativeai as genai
                 key = os.environ.get("GOOGLE_API_KEY")
                 if key:
@@ -607,7 +630,7 @@ class ModelRouter:
             usage = ({"input_tokens": getattr(u, "input_tokens", None),
                       "output_tokens": getattr(u, "output_tokens", None)} if u else None)
             return resp.content[0].text, usage
-        elif provider in self._OPENAI_FAMILY:
+        elif provider in self._OPENAI_FAMILY or getattr(client, "_foxclaw_broker_proxy", False):
             msgs = [{"role": "system", "content": system}] + messages
             resp = client.chat.completions.create(model=model, max_tokens=max_tokens, messages=msgs)
             u = getattr(resp, "usage", None)
@@ -900,7 +923,7 @@ class ModelRouter:
                     if t:
                         parts.append(t)
                         yield t
-        elif provider in self._OPENAI_FAMILY:
+        elif provider in self._OPENAI_FAMILY or getattr(client, "_foxclaw_broker_proxy", False):
             msgs = [{"role": "system", "content": system}] + mm
             st = client.chat.completions.create(
                 model=model, max_tokens=max_tokens, messages=msgs, stream=True)
