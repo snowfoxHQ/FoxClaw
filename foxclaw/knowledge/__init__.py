@@ -127,6 +127,39 @@ def _selected_llm():
     return None
 
 
+def _read_current_selection(data_dir):
+    """读 ``.current_model`` 原始 JSON(供凭证收编判断 source/name/provider)。"""
+    try:
+        return json.loads((Path(data_dir) / ".current_model").read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def _broker_llm_endpoint(data_dir):
+    """Broker 启用时,给 HKC 抽取器换成回环代理的 (会话令牌, 代理地址)。
+
+    与重配置路径共用同一份收编规则:custom → ``chat_proxy_for(name)``,
+    preset → ``ensure_preset_upstream(provider)``;其余 source 保持旧路径
+    (Broker 不是所有功能的强制依赖)。Broker 已启用但收编失败 → 抛异常,
+    调用方必须 fail-closed,绝不把 ``_detect_llm()`` 读出的明文 key 交给抽取器。
+    """
+    from ..security import broker_runtime
+    if not broker_runtime.broker_enabled():
+        return None
+    current = _read_current_selection(data_dir)
+    if not current:
+        return None
+    source = str(current.get("source") or "")
+    if source == "custom":
+        endpoint = broker_runtime.chat_proxy_for(str(current.get("name") or "").strip())
+    elif source == "preset":
+        endpoint = broker_runtime.ensure_preset_upstream(
+            str(current.get("provider") or "").strip())
+    else:
+        return None
+    return str(endpoint["api_key"]), str(endpoint["base_url"])
+
+
 def _detect_llm(api_key=None):
     """模型无关地决定 HKC 抽取用的 provider/key/base_url/model。
 
@@ -179,6 +212,24 @@ def _detect_llm(api_key=None):
             key = (os.environ.get(env_name) or "").strip()
 
     return _to_hkc_provider(provider), key, base, model
+
+
+def _hkc_llm_credentials(data_dir, api_key=None):
+    """启动期抽取器凭证:复用 ``_broker_llm_endpoint``,不复制重配置路径的实现。
+
+    Broker 未启用 → 保持 ``_detect_llm()`` 旧路径;已启用 → 只把会话令牌和代理地址
+    交给容器,真 key 不出 Broker。收编失败 → key 置 None(fail-closed:宁可抽取降级,
+    也不回退进程内明文 key)。
+    """
+    provider, key, base, model = _detect_llm(api_key)
+    try:
+        endpoint = _broker_llm_endpoint(data_dir)
+    except Exception as e:
+        print(f"[Foxclaw] ⚠ HKC 启动期抽取器凭证收编失败(fail-closed,不传明文 Key): {e}")
+        return provider, None, base, model
+    if endpoint is not None:
+        key, base = endpoint
+    return provider, key, base, model
 
 
 class HKCService:
@@ -261,7 +312,7 @@ def init_hkc(data_dir, api_key=None):
         print(f"[Foxclaw] · HKC 依赖缺失(可选,pip install 'foxclaw[knowledge]'): {e}")
         return None
     try:
-        provider, llm_key, llm_base_url, llm_model = _detect_llm(api_key)
+        provider, llm_key, llm_base_url, llm_model = _hkc_llm_credentials(data_dir, api_key)
         _emb_model = (os.environ.get("EMBEDDING_MODEL")
                       or os.environ.get("HKC_EMBEDDING_MODEL")) or None
         container = HKCContainer(

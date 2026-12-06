@@ -213,28 +213,12 @@ def _save_custom(models: list):
 def _hkc_broker_endpoint() -> tuple[str, str] | None:
     """Broker 启用时,给 HKC 抽取器换成回环代理的 (会话令牌, 代理地址)。
 
-    Broker 未启用 → None,调用方保持原路径(Broker 不是所有功能的强制依赖)。
-    Broker 已启用但收编失败 → 抛异常,调用方 fail-closed:绝不把 _detect_llm()
-    读出的明文 key 交给抽取器。
+    收编规则统一由 ``foxclaw.knowledge._broker_llm_endpoint`` 提供,启动装配与界面
+    重配置共用同一份实现;这里只保留调用侧路径与 fail-closed 错误包装。
     """
-    from ...security import broker_runtime
-    if not broker_runtime.broker_enabled():
-        return None
+    from foxclaw.knowledge import _broker_llm_endpoint
     try:
-        current = json.loads(CURRENT_MODEL_PATH.read_text(encoding="utf-8"))
-    except Exception:
-        return None
-    source = str(current.get("source") or "")
-    try:
-        if source == "custom":
-            endpoint = broker_runtime.chat_proxy_for(
-                str(current.get("name") or "").strip())
-        elif source == "preset":
-            endpoint = broker_runtime.ensure_preset_upstream(
-                str(current.get("provider") or "").strip())
-        else:
-            return None
-        return str(endpoint["api_key"]), str(endpoint["base_url"])
+        return _broker_llm_endpoint(CURRENT_MODEL_PATH.parent)
     except Exception as e:
         raise RuntimeError(f"HKC 抽取器凭证收编失败(fail-closed): {e}") from e
 

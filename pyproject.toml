@@ -316,6 +316,7 @@ python_files = [
     "test_tool_tier.py",
     "test_mcp_header_isolation.py",
     "test_hkc_extractor_credential.py",
+    "test_hkc_startup_credential.py",
 ]
 addopts = "-q"
 
