@@ -192,6 +192,52 @@ _OBSERVE_SOURCE = {
 
 _DESKTOP_READ_ACTIONS = {"clipboard:read", "file:read"}
 
+# 桌面动作 → 不可信数据来源名(与 core.injection_guard 的来源分级对齐)。
+_UNTRUSTED_SOURCE_FOR = {
+    "ui": "uia", "file": "file", "clipboard": "clipboard",
+    "window": "windows", "shell": "shell",
+}
+# 系统生成的可信元数据:执行状态/错误码/决策关联 ID 不作外部包装。
+_TRUSTED_RESULT_KEYS = frozenset({
+    "ok", "denied", "blocked", "available", "level", "reason", "error",
+    "decision_id", "execution_backend", "execution_warning", "action",
+    "count", "source", "wrapped", "taint", "confirm_nonce",
+    "confirm_expires_at", "nonce_reject", "plan_reject",
+})
+
+
+def _untrusted_source_for(action: str) -> str:
+    prefix = (action or "").split(":", 1)[0]
+    return _UNTRUSTED_SOURCE_FOR.get(prefix, prefix)
+
+
+def _has_external_text(value) -> bool:
+    """数值/布尔不能承载指令;字符串及其嵌套结构才需要隔离。"""
+    if isinstance(value, str):
+        return bool(value)
+    if isinstance(value, dict):
+        return any(_has_external_text(v) for v in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(_has_external_text(v) for v in value)
+    return False
+
+
+def _wrap_external_fields(res: dict, source: str) -> tuple[dict, bool]:
+    """只包装外部字符串字段,保留可信元数据与原有 JSON 键结构。"""
+    import json
+    from ...core import injection_guard as _ig
+    if not isinstance(res, dict):
+        return res, False
+    out, changed = {}, False
+    for key, value in res.items():
+        if key in _TRUSTED_RESULT_KEYS or not _has_external_text(value):
+            out[key] = value
+            continue
+        out[key] = _ig.wrap_untrusted(
+            json.dumps(value, ensure_ascii=False, default=str), source=source)
+        changed = True
+    return out, changed
+
 
 def _caps_of(agent):
     caps = getattr(agent, "_caps", None)
@@ -255,12 +301,18 @@ def _invoke_desktop_act(agent, args: dict, _raise) -> str:
     # 探测成功同样是证据(ui:locate/ui:tree 类)
     if action in ("ui:locate", "ui:tree"):
         _record_probe_evidence(action, res)
+    source = _untrusted_source_for(action)
     if action in _DESKTOP_READ_ACTIONS:
-        source = action.split(":", 1)[0]
+        # 读动作整体是外部数据(既有语义):返回值本身全部包装。
         _raise(_ig.taint_level(source))
         return _ig.wrap_untrusted(json.dumps(res, ensure_ascii=False, default=str),
                                   source=source)
-    return json.dumps(res, ensure_ascii=False, default=str)
+    # 非读动作:控件名/页面值等外部字符串按来源包装,系统状态与错误码保持可信。
+    # 保留原 dict 键与 JSON 结构,Agent 既有解析方式不变。
+    wrapped, has_external = _wrap_external_fields(res, source)
+    if has_external:
+        _raise(_ig.taint_level(source))
+    return json.dumps(wrapped, ensure_ascii=False, default=str)
 
 
 def _record_probe_evidence(action: str, res: dict) -> None:
