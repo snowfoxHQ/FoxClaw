@@ -56,37 +56,62 @@ class SkillStore:
                 sp.enabled = bool(ov["enabled"])
 
     @staticmethod
-    def _store_credentials(sp: SkillSpec) -> None:
-        """凭证转存安全存储。store() 返回 False(无 keyring/vault)时静默放弃:
-        绝不退回明文落盘;真实值仍留在当前进程的 SkillSpec 实例中供执行解析。"""
+    def _store_credentials(sp: SkillSpec) -> tuple[bool, list[str]]:
+        """凭证转存安全存储,返回 (是否全部成功, 实际写入的引用名)。
+
+        只认 store() 的真实返回值,不因"调用过"就判定成功;失败时绝不退回明文落盘,
+        真实值仍留在当前进程的 SkillSpec 实例中供执行解析。引用名只是存储键,
+        不含任何密钥或可还原的凭证值。
+        """
+        ok, refs = True, []
         try:
             if sp.http_headers:
-                _secrets.store(f"skill:{sp.id}:http_headers",
-                               json.dumps(sp.http_headers, ensure_ascii=False))
+                name = f"skill:{sp.id}:http_headers"
+                stored = bool(_secrets.store(
+                    name, json.dumps(sp.http_headers, ensure_ascii=False)))
+                ok = ok and stored
+                if stored:
+                    refs.append(name)
             if sp.secret_ref:
-                _secrets.store(f"skill:{sp.id}:secret_ref", sp.secret_ref)
+                name = f"skill:{sp.id}:secret_ref"
+                stored = bool(_secrets.store(name, sp.secret_ref))
+                ok = ok and stored
+                if stored:
+                    refs.append(name)
         except Exception:
-            pass
+            ok = False
+        return ok, refs
 
-    def save(self, registry: SkillRegistry):
-        """把用户技能 + 被改过 enabled 的内置技能原子写回。写盘失败不抛(内存注册仍生效)。
+    def save(self, registry: SkillRegistry) -> dict:
+        """把用户技能 + 被改过 enabled 的内置技能原子写回,并返回真实持久化结果。
 
         user_skills.json 只写脱敏副本:真实 http_headers/secret_ref 转存安全存储,
         文件里不得出现任何可还原凭证。执行路径只读 SkillSpec 实例,不受影响。
+
+        返回三态:config_saved(配置写盘),credentials_persisted(凭证全部入安全存储),
+        credential_refs(实际写入的存储键,不含值)。无凭证时凭证视为已持久化。
         """
         with self._lock:
             user_skills, overrides = [], {}
+            credentials_ok, refs = True, []
             for sp in registry.all_including_disabled():
                 if sp.source == "user":
-                    self._store_credentials(sp)
+                    ok, sp_refs = self._store_credentials(sp)
+                    credentials_ok = credentials_ok and ok
+                    refs.extend(sp_refs)
                     user_skills.append(sp.to_dict(redact=True))
                 elif sp.enabled is False:
                     overrides[sp.id] = {"enabled": False}
             payload = {"skills": user_skills, "overrides": overrides}
+            config_saved = False
             try:
                 self._path.parent.mkdir(parents=True, exist_ok=True)
                 tmp = self._path.with_suffix(".tmp")
                 tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
                 tmp.replace(self._path)
+                config_saved = True
             except Exception:
                 pass
+        return {"config_saved": config_saved,
+                "credentials_persisted": credentials_ok,
+                "credential_refs": refs}

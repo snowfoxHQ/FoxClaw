@@ -117,3 +117,110 @@ def test_store_load_restores_credentials_from_secure_store(monkeypatch, tmp_path
     sp = reg.get("web:demo")
     assert sp.http_headers["Authorization"] == SECRET
     assert sp.secret_ref == REF
+
+
+# ── P0-02-01A: 凭证持久化结果可感知 ──
+
+def test_save_reports_full_persistence(monkeypatch, tmp_path):
+    monkeypatch.setattr(_secrets, "store", lambda name, key: True)
+    reg = SkillRegistry()
+    reg.register(_spec())
+    saved = SkillStore(tmp_path).save(reg)
+    assert saved["config_saved"] is True
+    assert saved["credentials_persisted"] is True
+    assert saved["credential_refs"] == [
+        "skill:web:demo:http_headers", "skill:web:demo:secret_ref"]
+
+
+def test_save_reports_partial_persistence_when_store_fails(monkeypatch, tmp_path):
+    monkeypatch.setattr(_secrets, "store", lambda name, key: False)
+    reg = SkillRegistry()
+    reg.register(_spec())
+    saved = SkillStore(tmp_path).save(reg)
+    assert saved["config_saved"] is True
+    assert saved["credentials_persisted"] is False
+    assert saved["credential_refs"] == []
+    assert (tmp_path / "user_skills.json").exists()
+
+
+def test_save_reports_config_failure(monkeypatch, tmp_path):
+    monkeypatch.setattr(_secrets, "store", lambda name, key: True)
+
+    def _fail_write(self, *_args, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("pathlib.Path.write_text", _fail_write)
+    reg = SkillRegistry()
+    reg.register(_spec())
+    saved = SkillStore(tmp_path).save(reg)
+    assert saved["config_saved"] is False
+    assert saved["credentials_persisted"] is True
+    assert saved["credential_refs"]
+
+
+def test_save_without_credentials_reports_persisted(monkeypatch, tmp_path):
+    monkeypatch.setattr(_secrets, "store", lambda name, key: False)
+    reg = SkillRegistry()
+    reg.register(SkillSpec(id="web:plain", name="plain", description="d",
+                           kind="web_api", source="user"))
+    saved = SkillStore(tmp_path).save(reg)
+    assert saved["credentials_persisted"] is True and saved["credential_refs"] == []
+
+
+def test_credential_refs_never_contain_secret_values(monkeypatch, tmp_path):
+    monkeypatch.setattr(_secrets, "store", lambda name, key: True)
+    reg = SkillRegistry()
+    reg.register(_spec())
+    saved = SkillStore(tmp_path).save(reg)
+    blob = json.dumps(saved, ensure_ascii=False)
+    assert SECRET not in blob and REF not in blob
+
+
+def test_persistence_message_distinguishes_three_states():
+    from foxclaw.api.routes.ahs import _persistence_message
+
+    assert "保存失败" in _persistence_message(
+        {"config_saved": False, "credentials_persisted": False})
+    assert "重启后需要重新提供" in _persistence_message(
+        {"config_saved": True, "credentials_persisted": False})
+    assert "均已安全保存" in _persistence_message(
+        {"config_saved": True, "credentials_persisted": True})
+
+
+def test_ahs_install_reports_partial_persistence(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    import foxclaw.api as _api
+    from foxclaw.api.routes.ahs import SkillInstallPayload, ahs_install_skill
+
+    saved = {"config_saved": True, "credentials_persisted": False, "credential_refs": []}
+    monkeypatch.setattr(_api, "os_instance", lambda: SimpleNamespace(
+        skill_registry=SkillRegistry(),
+        skill_store=SimpleNamespace(save=lambda reg: saved)))
+    payload = SkillInstallPayload(id="web:demo2", name="demo", kind="web_api",
+                                  endpoint="https://example.test",
+                                  http_headers={"Authorization": SECRET},
+                                  acknowledged=True)
+    out = asyncio.run(ahs_install_skill(payload))
+    assert out["ok"] is True and out["persistence"] == saved
+    assert "重启后需要重新提供" in out["message"]
+    assert SECRET not in json.dumps(out, ensure_ascii=False)
+
+
+def test_ahs_patch_reports_config_failure(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    import foxclaw.api as _api
+    from foxclaw.api.routes.ahs import SkillPatchPayload, ahs_patch_skill
+
+    saved = {"config_saved": False, "credentials_persisted": True,
+             "credential_refs": ["skill:web:demo:secret_ref"]}
+    reg = SkillRegistry()
+    reg.register(_spec())
+    monkeypatch.setattr(_api, "os_instance", lambda: SimpleNamespace(
+        skill_registry=reg, skill_store=SimpleNamespace(save=lambda r: saved)))
+    out = asyncio.run(ahs_patch_skill("web:demo", SkillPatchPayload(enabled=False)))
+    assert out["ok"] is False and out["persistence"] == saved
+    assert "保存失败" in out["message"]

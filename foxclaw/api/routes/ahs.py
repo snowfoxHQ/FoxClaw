@@ -112,6 +112,16 @@ def _validate_install (p :"SkillInstallPayload"):
         raise HTTPException (400 ,"mcp 需同时提供 mcp_server 与 mcp_tool")
 
 
+def _persistence_message (saved :dict )->str :
+    """三态反馈:不因凭证未持久化而谎报完整成功,也不泄露凭证值。"""
+    if not saved .get ("config_saved"):
+        return "技能配置保存失败,凭证未写入安全存储"
+    if not saved .get ("credentials_persisted"):
+        return ("技能配置已保存,但凭证未能写入安全存储;"
+        "凭证仅在当前进程可用,重启后需要重新提供")
+    return "技能配置与凭证均已安全保存"
+
+
 @app .post ("/api/ahs/skills")
 async def ahs_install_skill (p :SkillInstallPayload ):
     """安装/注册一个 web_api|mcp 技能(过安装审核门 + 持久化)。同 id 覆盖更新。"""
@@ -139,8 +149,10 @@ async def ahs_install_skill (p :SkillInstallPayload ):
     if verdict ["verdict"]=="warn"and not p .acknowledged :
         raise HTTPException (409 ,detail ={"needs_ack":True ,"warnings":verdict ["warnings"]})
     reg .register (spec )
-    _api .os_instance ().skill_store .save (reg )
-    return {"ok":True ,"skill":spec .to_dict (),"created":not existed ,"warnings":verdict ["warnings"]}
+    saved =_api .os_instance ().skill_store .save (reg )
+    return {"ok":saved ["config_saved"] ,"skill":spec .to_dict (),
+    "created":not existed ,"warnings":verdict ["warnings"],
+    "persistence":saved ,"message":_persistence_message (saved )}
 
 
 @app .patch ("/api/ahs/skills/{skill_id}")
@@ -151,8 +163,9 @@ async def ahs_patch_skill (skill_id :str ,p :SkillPatchPayload ):
     if sp is None :
         raise HTTPException (404 ,"技能不存在")
     sp .enabled =bool (p .enabled )
-    _api .os_instance ().skill_store .save (reg )
-    return {"ok":True ,"skill":sp .to_dict ()}
+    saved =_api .os_instance ().skill_store .save (reg )
+    return {"ok":saved ["config_saved"] ,"skill":sp .to_dict (),
+    "persistence":saved ,"message":_persistence_message (saved )}
 
 
 @app .delete ("/api/ahs/skills/{skill_id}")
