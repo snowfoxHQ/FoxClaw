@@ -158,48 +158,43 @@ class TestMcpStoreHeaderStash:
     def _json(self, data_dir):
         return json.loads((Path(data_dir) / "mcp_servers.json").read_text(encoding="utf-8"))
 
-    def test_headers_stash_into_keyring_and_load_restores(self, fake_kr, test_dir):
+    def test_headers_never_stashed_and_load_never_restores(self, fake_kr, test_dir):
+        """C2: headers 既不写 keyring,也不在 load 时解密回主进程。"""
         store = self._store(test_dir)
         store.save([dict(self.SERVER)])
 
         entry = self._json(test_dir)["servers"][0]
-        assert "headers" not in entry, "keyring 接管后 JSON 不得再含 headers"
-        assert entry["headers_kr"] is True
-        assert fake_kr.store[(secrets.SERVICE, "mcp:srv1")] == \
-            json.dumps({"Authorization": "Bearer tok"})
-
-        back = store.load()
-        assert back[0]["headers"] == {"Authorization": "Bearer tok"}
-        assert "headers_kr" not in back[0]
+        assert "headers" not in entry and "headers_kr" not in entry
+        assert not any(k[1] == "mcp:srv1" for k in fake_kr.store)
+        assert "headers" not in store.load()[0]
 
     def test_no_keyring_default_drops_headers(self, no_kr, test_dir):
         store = self._store(test_dir)
         store.save([dict(self.SERVER)])
 
         entry = self._json(test_dir)["servers"][0]
-        assert "headers" not in entry, "无安全保管路径时不得明文落盘"
-        assert entry["headers_kr"] is False
+        assert "headers" not in entry and "headers_kr" not in entry
         assert store.load()[0].get("headers") is None
 
-    def test_headers_stash_into_file_vault(self, file_vault, test_dir):
-        """:headless 注入主密钥 → headers 进加密文件 Vault,JSON 无明文。"""
+    def test_headers_not_stashed_even_with_file_vault(self, file_vault, test_dir):
+        """C2: 有加密 Vault 也不往里塞 MCP headers(守门人侧才持有)。"""
         store = self._store(test_dir)
         store.save([dict(self.SERVER)])
 
         entry = self._json(test_dir)["servers"][0]
-        assert "headers" not in entry, "文件 Vault 接管后 JSON 不得再含 headers"
-        assert entry["headers_kr"] is True
-        assert store.load()[0]["headers"] == {"Authorization": "Bearer tok"}
+        assert "headers" not in entry and "headers_kr" not in entry
+        assert "headers" not in store.load()[0]
 
     def test_removal_cleans_stale_keyring_entries(self, fake_kr, test_dir):
+        """历史 headers_kr 条目在下次 save 时清理,不留孤儿凭证。"""
         store = self._store(test_dir)
-        srv2 = dict(self.SERVER, id="srv2")
-        store.save([dict(self.SERVER), srv2])
-        assert (secrets.SERVICE, "mcp:srv2") in fake_kr.store
-
+        (Path(test_dir) / "mcp_servers.json").write_text(json.dumps({"servers": [
+            {"id": "srv2", "url": "http://x/sse", "headers_kr": True}]}), encoding="utf-8")
+        fake_kr.store[(secrets.SERVICE, "mcp:srv2")] = json.dumps(
+            {"Authorization": "Bearer old"})
         store.save([dict(self.SERVER)])
         assert (secrets.SERVICE, "mcp:srv2") not in fake_kr.store, \
-            "server 移除后 keyring 条目成为孤儿凭证,必须清掉"
+            "历史 keyring 条目成为孤儿凭证,必须清掉"
 
     def test_guardian_style_servers_without_headers_untouched(self, fake_kr, test_dir):
         """守门人模式落盘的元数据(无 headers)不应产生任何 keyring 条目。"""

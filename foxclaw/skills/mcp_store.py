@@ -1,20 +1,17 @@
 """MCP server 配置持久化。文件 <data_dir>/mcp_servers.json。
 
-守门人模式(FOXCLAW_GUARDIAN=1)下,主进程只把
-非敏感元数据(id/name/url/transport)写进这里,headers 凭证只在守门人进程。
-回退路径(FOXCLAW_GUARDIAN=0,进程内直连)没有守门人保护,headers 的保管由
-本模块承担(:落盘文件不持有可还原凭证):
+C2 凭证边界:主进程不解密、不持有 MCP headers。
 
-- OS 凭据库可用:headers 存 keyring(`core.secrets`,键名 `mcp:<id>`),JSON 里
-  只留 `headers_kr: True` 标记;`load()` 时从 keyring 还原,运行时无感知。
-- 凭据库不可用:**不持久化 headers**(fail-closed),打印告警。当前进程内
-  连接仍可用(内存里有),但重启后需重新配置凭证;headless 环境可注入
-  FOXCLAW_CRED_VAULT_KEY 启用加密文件 Vault（`core.secrets`
-  保管链会自动接管）。
+- 守门人模式(FOXCLAW_GUARDIAN=1):headers 只在 mcp_add_server_guardian
+  那一次调用里经手并推给守门人,日常主进程只存/传非敏感元数据;
+  发现与调用均走守门人代执行(mcp_list_tools / mcp_call)。
+- 无守门人(FOXCLAW_GUARDIAN=0):带 headers 的 server 由 API 层拒绝接入,
+  不再走"keyring 解密回主进程再直连"的旧路径;无凭证的公开 MCP server
+  仍可本地直连(SSRF 门保留)。
 
-旧格式兼容:已存在的明文 headers(无 `headers_kr` 标记)照常读取;下次 save
-时按上述规则迁移。server 被移除/改配置后,keyring 中不再被引用的条目会被
-`_cleanup_stale_entries` 清掉,不留孤儿凭证。
+历史遗留:旧格式明文 headers(无 headers_kr 标记)仍按原样读取,由独立议题
+C7 评估迁移;本模块不再新增任何可还原凭证落盘,_cleanup_stale_entries
+负责清掉历史 keyring 孤儿条目。
 """
 from __future__ import annotations
 import json
@@ -36,15 +33,9 @@ class McpStore:
         try:
             servers = json.loads(self._path.read_text(encoding="utf-8")).get("servers", [])
             for s in servers:
-                if not s.get("headers_kr"):
-                    continue
+                # C2:不再从 keyring 解密还原 headers。需要凭证的 server 由
+                # 守门人侧持有,主进程只保留非敏感元数据。
                 s.pop("headers_kr", None)
-                raw = _secrets.load(f"mcp:{s.get('id') or ''}")
-                if raw:
-                    try:
-                        s["headers"] = json.loads(raw)
-                    except Exception:
-                        pass
             return servers
         except Exception:
             return []
@@ -52,27 +43,18 @@ class McpStore:
     def save(self, servers: list):
         with self._lock:
             try:
-                stashed: list[str] = []
                 out: list = []
                 for s in servers:
                     entry = dict(s)
-                    headers = dict(entry.get("headers") or {})
-                    sid = str(entry.get("id") or "")
-                    if headers and sid and _secrets.store(f"mcp:{sid}", json.dumps(headers)):
-                        # 凭据库接管:JSON 里不再有任何可还原凭证。
-                        entry.pop("headers", None)
-                        entry["headers_kr"] = True
-                        stashed.append(sid)
-                    elif headers:
-                        print("[McpStore] ⚠ 安全保管路径不可用,headers 不持久化"
-                              "(fail-closed);当前进程内连接仍可用,重启后"
-                              "需重新配置凭证。headless 环境可注入 "
-                              "FOXCLAW_CRED_VAULT_KEY 启用加密文件 Vault。",
+                    had_headers = bool(entry.pop("headers", None))
+                    entry.pop("headers_kr", None)
+                    if had_headers:
+                        print("[McpStore] ⚠ MCP headers 不落主进程配置(fail-closed);"
+                              "凭证须经守门人 mcp_register 注入,调用走 mcp_call 代执行。",
                               file=sys.stderr, flush=True)
-                        entry.pop("headers", None)
-                        entry["headers_kr"] = False
                     out.append(entry)
-                self._cleanup_stale_entries(stashed)
+                # keep 为空:历史 headers_kr 对应的 keyring 条目一律清理,不留孤儿凭证。
+                self._cleanup_stale_entries([])
                 self._path.parent.mkdir(parents=True, exist_ok=True)
                 tmp = self._path.with_suffix(".tmp")
                 tmp.write_text(json.dumps({"servers": out}, ensure_ascii=False, indent=1), encoding="utf-8")

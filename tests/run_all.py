@@ -256,6 +256,8 @@ TESTS = [
      "任务上下文(task_id/perceived 边界)"),
     ("test_tool_tier.py",
      "工具 schema 分级加载(R1)"),
+    ("test_mcp_header_isolation.py",
+     "MCP headers 不进主进程(C2)"),
 ]
 
 

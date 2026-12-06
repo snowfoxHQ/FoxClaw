@@ -314,6 +314,7 @@ python_files = [
     "test_skill_credential_redaction.py",
     "test_task_context.py",
     "test_tool_tier.py",
+    "test_mcp_header_isolation.py",
 ]
 addopts = "-q"
 

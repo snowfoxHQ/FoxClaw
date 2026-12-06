@@ -222,6 +222,9 @@ async def mcp_add_server (p :McpServerPayload ):
     cfg ={"id":p .id ,"name":p .name or p .id ,"url":p .url ,
     "headers":dict (p .headers ),"transport":p .transport }
     sentinel =getattr (_api .current_os (),"sentinel",None )
+    if sentinel is None and cfg ["headers"]:
+        raise HTTPException (403 ,detail ={"error":"guardian_required",
+        "reason":"MCP 凭证须由守门人持有:未启用守门人时不得由主进程解密并注入 headers"})
     try :
         if sentinel is not None :
             tools =await asyncio .to_thread (_api .os_instance ().mcp_add_server_guardian ,cfg )
