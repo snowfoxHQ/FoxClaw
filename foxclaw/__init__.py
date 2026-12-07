@@ -299,7 +299,11 @@ class Foxclaw :
         from .skills .mcp_store import McpStore
         self .mcp_manager =McpManager ()
         self .mcp_store =McpStore (self .data_dir )
-        for _cfg in self .mcp_store .load ():
+        _mcp_loaded =self .mcp_store .load ()
+        # B1:历史 headers 双写安全存储(仅准备)。配置里的 headers 原样保留,
+        # 仍是当前运行时凭证源;双写失败不影响连接。
+        self .mcp_store .migrate_legacy_headers (_mcp_loaded )
+        for _cfg in _mcp_loaded :
             self .mcp_manager .restore (_cfg )# 懒恢复配置,不启动即连
             # 注:磁盘配置里的 headers 只在回退路径(FOXCLAW_GUARDIAN=0)下才存在;
             # 守门人模式落盘的是无 headers 的元数据,真凭证由守门人侧文件持有。
@@ -503,12 +507,19 @@ class Foxclaw :
         reg =getattr (self ,"skill_registry",None )
         return register_abilities_as_skills (reg ,self .hkc )
 
-    def sync_mcp_servers_to_sentinel (self )->None :
-        """把当前 MCP server 元数据同步给守门人(全量)。
-        主进程不再长期持有 headers,故这里只推元数据;守门人侧 headers 空则保留旧值,
-        add_server 那次由 mcp_add_server_guardian 临时带一次 headers 覆盖。"""
+    def sync_mcp_servers_to_sentinel (self )->bool :
+        """把当前 MCP server 配置(含 headers)同步给守门人(全量覆盖)。
+
+        B1:必须检查守门人返回值,失败只告警并返回 False —— 后续剥离主进程
+        headers 的前提是同步确实成功,不能再静默忽略。无守门人视为无需同步。
+        """
         if getattr (self ,"sentinel",None )is not None and getattr (self ,"mcp_manager",None )is not None :
-            self .sentinel .mcp_register (self .mcp_manager .servers ())
+            ok =bool (self .sentinel .mcp_register (self .mcp_manager .servers ()))
+            if not ok :
+                print ("[Foxclaw] ⚠ MCP server 配置同步守门人失败;"
+                       "守门人侧可能仍用旧凭证。",file =sys .stderr ,flush =True )
+            return ok
+        return True
 
     def mcp_add_server_guardian (self ,cfg :dict )->list :
         """守门人模式下接入 MCP server 的发现流程:

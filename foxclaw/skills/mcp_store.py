@@ -47,6 +47,46 @@ class McpStore:
         except Exception:
             return []
 
+    def migrate_legacy_headers(self, servers: list) -> dict:
+        """C7-B1:历史明文 headers 双写进安全存储,仅作迁移准备。
+
+        配置里的 headers 原样保留 —— 它仍是当前运行时唯一实际凭证源。双写成功后
+        写入 `headers_ref: mcp:<id>:headers` 标记(原子写),供后续阶段消费;失败则
+        该条目不变、原配置保留,MCP 连接不受影响。日志只有计数,不回显凭证。
+        """
+        stored = failed = 0
+        for s in servers:
+            sid = str(s.get("id") or "")
+            headers = s.get("headers")
+            if not sid or not headers or s.get("headers_ref"):
+                continue
+            ref = f"mcp:{sid}:headers"
+            try:
+                ok = bool(_secrets.store(ref, json.dumps(headers, ensure_ascii=False)))
+            except Exception:
+                ok = False
+            if ok:
+                s["headers_ref"] = ref
+                stored += 1
+            else:
+                failed += 1
+        if stored:
+            with self._lock:
+                try:
+                    doc = json.loads(self._path.read_text(encoding="utf-8")) \
+                        if self._path.exists() else {}
+                    doc["servers"] = servers
+                    self._path.parent.mkdir(parents=True, exist_ok=True)
+                    tmp = self._path.with_suffix(".tmp")
+                    tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+                    tmp.replace(self._path)
+                except Exception:
+                    pass
+        if failed:
+            print(f"[McpStore] ⚠ {failed} 条历史 headers 双写安全存储失败;"
+                  "原配置继续作为运行时凭证源。", file=sys.stderr, flush=True)
+        return {"stored": stored, "failed": failed}
+
     def save(self, servers: list):
         with self._lock:
             try:
@@ -77,6 +117,9 @@ class McpStore:
             old = json.loads(self._path.read_text(encoding="utf-8")).get("servers", [])
             for s in old:
                 sid = str(s.get("id") or "")
+                # B1:安全存储引用(mcp:<id>:headers)由迁移流程管理,不在此清理。
+                if s.get("headers_ref"):
+                    continue
                 if s.get("headers_kr") and sid and sid not in keep:
                     _secrets.delete(f"mcp:{sid}")
         except Exception:

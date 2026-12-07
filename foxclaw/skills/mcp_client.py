@@ -109,7 +109,9 @@ def call_streamable_http_tool(url: str, headers: dict, name: str, args: dict,
 def _norm(cfg: dict) -> dict:
     return {"id": cfg["id"], "name": cfg.get("name") or cfg["id"], "url": cfg["url"],
             "headers": dict(cfg.get("headers") or {}),
-            "transport": cfg.get("transport") or "streamable_http"}
+            "transport": cfg.get("transport") or "streamable_http",
+            # B1:只保留迁移准备所需的引用标记。执行路径仍只读 headers,不用它注入凭证。
+            "headers_ref": str(cfg.get("headers_ref") or "")}
 
 
 def _get(tool, key, default=None):
