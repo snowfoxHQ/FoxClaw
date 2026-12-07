@@ -2,8 +2,8 @@
 
 设计要点
 ────────
-- 自定义模型存到 ``FOXCLAW_DATA_DIR/custom_models.json``(API key 简单 base64 混淆,
-  本地单用户足够 — 真实部署应换 secret manager)。
+- 自定义模型存到 ``FOXCLAW_DATA_DIR/custom_models.json``;API key 只进 OS 凭据库或
+  加密文件 Vault,配置里只留 ``api_key_kr`` 标记,无可还原密文。
 - 当前选中存到 ``FOXCLAW_DATA_DIR/.current_model``;``model_router`` 用 mtime 缓存
   做 lazy reload,**用户改完不用重启 foxclaw**。
 - 所有 GET 都不返回完整 API key(只返回 ``has_key`` 布尔);POST ``/test`` 也不外泄 key。
@@ -57,8 +57,7 @@ def _save_key(name: str, key: str, base_url: str = "") -> dict:
 
     保管链:OS 凭据库(keyring) → 加密文件 Vault(:headless 场景,
     AES-256-GCM + 部署注入的 FOXCLAW_CRED_VAULT_KEY)→ 都不可用则**拒绝保存**
-    (:base64 只是可还原混淆,不算加密;迁移阀门
-    FOXCLAW_ALLOW_OBF_SECRETS 已随加密文件 Vault 落地删除,无例外条款)。
+    (:base64 只是可还原混淆,不算加密;无例外条款)。
     成功接管 → 只留 `api_key_kr: True` 标记,JSON 里不再有任何可还原的密文。
     读取侧始终兼容旧的 `api_key_obf` 记录(下次保存即迁移)。两个键总是成对写,
     免得「旧密文 + 新标记」并存导致 has_key 与读取路径对不上。
@@ -548,7 +547,8 @@ async def test_model(req: _TestReq):
         broker_out = _broker_test_custom(match, match.get("model", ""))
         if broker_out is not None:
             return broker_out
-        key = _secrets.load(req.name or "", match.get("api_key_obf", ""))
+        key, source = _secrets.load_with_source(req.name or "", match.get("api_key_obf", ""))
+        _secrets.migrate_custom_key(req.name or "", key, source, CUSTOM_MODELS_PATH)
         try:
             base_url = normalize_base_url(match.get("base_url", ""))
         except ValueError as e:

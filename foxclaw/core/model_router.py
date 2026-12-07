@@ -481,11 +481,13 @@ class ModelRouter:
             except Exception as e:
                 return None, "", f"构造 client 失败: {e}"
             return client, match.get("model", ""), ""
-        key = _secrets.load(name, match.get("api_key_obf", "") or "")
+        key, source = _secrets.load_with_source(name, match.get("api_key_obf", "") or "")
         if not key:
             key = match.get("api_key", "") or ""
+            source = _secrets.SRC_PLAINTEXT if key else ""
         if not key:
             return None, "", "API key 为空"
+        _secrets.migrate_custom_key(name, key, source, p)
         try:
             base_url = normalize_base_url(match.get("base_url", ""))
         except ValueError as e:

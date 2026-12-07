@@ -2,6 +2,7 @@
 本层让"安装"重启不丢。文件:<data_dir>/user_skills.json。"""
 from __future__ import annotations
 import json
+import sys
 import threading
 from pathlib import Path
 from dataclasses import fields as _fields
@@ -27,8 +28,12 @@ class SkillStore:
         except Exception:
             return
         allowed = self._spec_fields()
+        legacy = False
         for d in data.get("skills", []):
             try:
+                if d.get("http_headers") or (d.get("secret_ref")
+                                             and d.get("secret_ref") != REDACTED_CREDENTIAL):
+                    legacy = True
                 spec = SkillSpec(**{k: v for k, v in d.items() if k in allowed})
                 spec.source = "user"
                 # 文件里只有占位;先清掉,再从安全存储还原真实凭证。
@@ -54,6 +59,15 @@ class SkillStore:
             sp = registry.get(sid)
             if sp is not None and "enabled" in ov:
                 sp.enabled = bool(ov["enabled"])
+        # C7-A:历史明文凭证在被读到时迁移;无安全保管路径则保留原文件,凭证仍可用。
+        if legacy:
+            if _secrets.available():
+                result = self.save(registry)
+                print(f"[SkillStore] ✓ 历史技能凭证已迁移(refs={len(result['credential_refs'])})",
+                      file=sys.stderr, flush=True)
+            else:
+                print("[SkillStore] ⚠ 发现历史明文技能凭证,但无可用安全保管路径;"
+                      "原文件保留,凭证仍可用。", file=sys.stderr, flush=True)
 
     @staticmethod
     def _store_credentials(sp: SkillSpec) -> tuple[bool, list[str]]:

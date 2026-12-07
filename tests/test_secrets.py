@@ -5,12 +5,18 @@ fake 替换 `secrets._keyring`;同时中和加密文件 Vault 的 keyring 探测
 (否则开发机上会往真实凭据库写主密钥)与 env 主密钥。
 """
 
+import base64
 import json
 from pathlib import Path
 
 import pytest
 
 from foxclaw.core import secrets
+
+
+def _legacy_obf(text: str) -> str:
+    """构造历史 base64 记录;生产写入侧已不再产生这种格式。"""
+    return base64.b64encode(text.encode()).decode()
 
 
 class _FakeKeyring:
@@ -74,11 +80,11 @@ def test_store_reports_failure_without_keyring(no_kr):
 
 def test_load_prefers_keyring_over_legacy_ciphertext(fake_kr):
     fake_kr.store[(secrets.SERVICE, "m1")] = "sk-new"
-    assert secrets.load("m1", secrets.obf("sk-old")) == "sk-new"
+    assert secrets.load("m1", _legacy_obf("sk-old")) == "sk-new"
 
 
 def test_load_falls_back_to_legacy_ciphertext(no_kr):
-    assert secrets.load("m1", secrets.obf("sk-old")) == "sk-old"
+    assert secrets.load("m1", _legacy_obf("sk-old")) == "sk-old"
 
 
 def test_load_returns_empty_when_nothing_stored(no_kr):
@@ -231,12 +237,12 @@ def test_has_key(record, expected):
     assert _has_key(record) is expected
 
 
-def test_obf_is_reversible(no_kr):
+def test_legacy_base64_is_reversible(no_kr):
     """base64 只是混淆,不要在任何地方当加密用 —— 这条测试的作用是钉住这一点。"""
-    import base64
+    raw = _legacy_obf("sk-secret")
 
-    assert secrets.deobf(secrets.obf("sk-secret")) == "sk-secret"
-    assert base64.b64decode(secrets.obf("sk-secret")).decode() == "sk-secret"
+    assert secrets.deobf(raw) == "sk-secret"
+    assert base64.b64decode(raw).decode() == "sk-secret"
 
 
 # ── 保管链自检(启动日志 + /health/ready 的数据源) ─────────────────────────

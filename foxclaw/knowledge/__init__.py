@@ -63,12 +63,14 @@ def _read_custom_model(data_dir, name):
     match = next((m for m in models if m.get("name") == name), None)
     if not match:
         return None
-    key = ""
-    from ..core.secrets import load as _load_secret
-    key = _load_secret(name, match.get("api_key_obf") or "")
-    key = key or (match.get("api_key") or "")
+    from ..core import secrets as _secrets
+    key, source = _secrets.load_with_source(name, match.get("api_key_obf") or "")
+    if not key:
+        key = match.get("api_key") or ""
+        source = _secrets.SRC_PLAINTEXT if key else ""
     if not key.strip():
         return None
+    _secrets.migrate_custom_key(name, key.strip(), source, data_dir / "custom_models.json")
     base = match.get("base_url") or ""
     try:
         from ..core.model_router import normalize_base_url

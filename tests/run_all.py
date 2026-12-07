@@ -264,6 +264,8 @@ TESTS = [
      "HKC 启动装配不接收明文 Key(C3-Startup)"),
     ("test_perceive_api_trust_boundary.py",
      "感知 API 只输出 wrapped 不暴露 raw(I4-01)"),
+    ("test_legacy_credential_migration.py",
+     "历史明文/Base64 凭证读取即迁移(C7-A)"),
 ]
 
 

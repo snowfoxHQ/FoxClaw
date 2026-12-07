@@ -32,10 +32,17 @@ class McpStore:
             return []
         try:
             servers = json.loads(self._path.read_text(encoding="utf-8")).get("servers", [])
+            legacy = 0
             for s in servers:
                 # C2:不再从 keyring 解密还原 headers。需要凭证的 server 由
                 # 守门人侧持有,主进程只保留非敏感元数据。
+                if s.get("headers") and not s.get("headers_kr"):
+                    legacy += 1
                 s.pop("headers_kr", None)
+            if legacy:
+                print(f"[McpStore] ⚠ 发现 {legacy} 条历史明文 MCP headers(仅计数,不回显值);"
+                      "仍按兼容路径读取,守门人模式下重新接入即完成迁移。",
+                      file=sys.stderr, flush=True)
             return servers
         except Exception:
             return []

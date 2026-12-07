@@ -2,8 +2,7 @@
 
 为什么存在:keyring 覆盖桌面 OS(Windows DPAPI / macOS Keychain / Linux
 Secret Service),裸 headless Linux(无 D-Bus/桌面会话)没有可用后端 ——
-这是迁移期阀门 ``FOXCLAW_ALLOW_OBF_SECRETS`` 曾存在的唯一理由。本模块
-把「base64 混淆落盘」替换为「AES-256-GCM 加密落盘」,使阀门可被删除,
+本模块把「base64 混淆落盘」替换为「AES-256-GCM 加密落盘」,
 「不得可还原密文落盘」自此无例外条款。
 
 主密钥链(取第一个可用;两者皆缺 → fail-closed 拒绝保管,不降级):

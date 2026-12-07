@@ -318,6 +318,7 @@ python_files = [
     "test_hkc_extractor_credential.py",
     "test_hkc_startup_credential.py",
     "test_perceive_api_trust_boundary.py",
+    "test_legacy_credential_migration.py",
 ]
 addopts = "-q"
 

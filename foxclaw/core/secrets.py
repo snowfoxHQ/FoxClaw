@@ -11,9 +11,8 @@
   AES-256-GCM + 主密钥链(部署注入 FOXCLAW_CRED_VAULT_KEY,或 keyring
   托管随机主密钥)。headless 无凭据库时需注入主密钥,否则拒存(503)。
 
-读取侧兼容历史 `api_key_obf`(base64)记录:旧密文照常解出,下次保存
-即迁移进安全路径;**写入侧不再产生任何 base64 密文**(迁移阀门
-FOXCLAW_ALLOW_OBF_SECRETS 已随加密文件 Vault 落地删除,2026-11-29)。
+读取侧兼容历史 `api_key_obf`(base64)与明文 `api_key` 记录:旧值照常解出,
+被用到时即迁移进安全路径;**写入侧不再产生任何 base64 密文**。
 
 命名空间:`SERVICE` 固定,username = 模型名。改名必须调 `rename()`,
 否则 `load(新名)` 取不到,key 会静默丢失。
@@ -22,7 +21,10 @@ FOXCLAW_ALLOW_OBF_SECRETS 已随加密文件 Vault 落地删除,2026-11-29)。
 from __future__ import annotations
 
 import base64
+import json
 import os
+import sys
+from pathlib import Path
 
 SERVICE = "foxclaw.llm"
 
@@ -102,13 +104,6 @@ def reset_probe() -> None:
     _kr_probed = False
 
 
-def obf(text: str) -> str:
-    """base64 混淆:只防 grep,不提供任何机密性。"""
-    if not text:
-        return ""
-    return base64.b64encode(text.encode()).decode()
-
-
 def deobf(text: str) -> str:
     if not text:
         return ""
@@ -116,6 +111,44 @@ def deobf(text: str) -> str:
         return base64.b64decode(text.encode()).decode()
     except Exception:
         return text
+
+
+SRC_KEYRING = "keyring"
+SRC_FILE_VAULT = "file_vault"
+SRC_BASE64 = "base64"
+SRC_PLAINTEXT = "plaintext"
+LEGACY_SOURCES = frozenset({SRC_BASE64, SRC_PLAINTEXT})
+
+
+def deobf_with_source(text: str) -> tuple[str, str]:
+    """解码历史混淆字段并回报来源。解码失败按明文处理(旧记录可能直接存明文)。"""
+    if not text:
+        return "", ""
+    try:
+        decoded = base64.b64decode(text.encode()).decode()
+        return decoded, (SRC_BASE64 if decoded != text else SRC_PLAINTEXT)
+    except Exception:
+        return text, SRC_PLAINTEXT
+
+
+def load_with_source(name: str, obf_key: str = "") -> tuple[str, str]:
+    """与 load() 同一条链,额外回报凭证来源,供 C7 迁移判定。"""
+    if name:
+        kr = _keyring()
+        if kr is not None:
+            try:
+                got = kr.get_password(SERVICE, name)
+                if got:
+                    return got, SRC_KEYRING
+            except Exception:
+                pass
+        try:
+            got = _file_vault().load_secret("llm", name)
+            if got:
+                return got, SRC_FILE_VAULT
+        except Exception:
+            pass
+    return deobf_with_source(obf_key)
 
 
 def store(name: str, key: str) -> bool:
@@ -138,23 +171,45 @@ def store(name: str, key: str) -> bool:
 
 
 def load(name: str, obf_key: str = "") -> str:
-    """取 key:keyring → 加密文件 Vault → 历史 base64 记录(只读兼容)。"""
-    if name:
-        kr = _keyring()
-        if kr is not None:
-            try:
-                got = kr.get_password(SERVICE, name)
-                if got:
-                    return got
-            except Exception:
-                pass
-        try:
-            got = _file_vault().load_secret("llm", name)
-            if got:
-                return got
-        except Exception:
-            pass
-    return deobf(obf_key)
+    """取 key:keyring → 加密文件 Vault → 历史 base64/明文(只读兼容)。"""
+    return load_with_source(name, obf_key)[0]
+
+
+def migrate_custom_key(name: str, key: str, source: str, path) -> bool:
+    """C7-A:命中的历史凭证搬进安全路径,并从配置里剥离可还原字段。
+
+    只在 legacy 来源时动作。安全保管不可用 → 保留原配置并告警,凭证继续可用;
+    配置写入走临时文件 + 原子替换,失败则原文件不受影响。返回是否完成迁移。
+    """
+    if source not in LEGACY_SOURCES or not name or not key:
+        return False
+    if not store(name, key):
+        print(f"[Foxclaw] ⚠ 历史凭证未迁移({name}):无可用安全保管路径;"
+              f"原配置保留,凭证仍可用。", file=sys.stderr, flush=True)
+        return False
+    try:
+        p = Path(path)
+        models = json.loads(p.read_text(encoding="utf-8"))
+        changed = False
+        for m in models:
+            if m.get("name") != name:
+                continue
+            if m.pop("api_key_obf", None) is not None:
+                changed = True
+            if m.pop("api_key", None) is not None:
+                changed = True
+            m["api_key_kr"] = True
+        if changed:
+            tmp = p.with_suffix(".tmp")
+            tmp.write_text(json.dumps(models, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.replace(p)
+    except Exception as e:
+        print(f"[Foxclaw] ⚠ 历史凭证配置剥离失败({name}):{e};"
+              f"凭证已入安全存储,原配置保留。", file=sys.stderr, flush=True)
+        return False
+    print(f"[Foxclaw] ✓ 历史凭证已迁移进安全存储(name={name}, source={source})",
+          file=sys.stderr, flush=True)
+    return True
 
 
 def delete(name: str) -> None:
