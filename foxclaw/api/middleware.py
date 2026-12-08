@@ -5,6 +5,7 @@
 Starlette 中间件「后加先执行」:注册顺序与执行顺序相反,见 install_middleware 注释。
 """
 
+import hashlib
 import os
 
 from ..core.gateway import Gateway
@@ -119,12 +120,28 @@ def _is_guarded_path(path: str) -> bool:
             or path == "/stats" or path.startswith("/stats/"))
 
 
+def request_subject(request) -> str:
+    """当前请求可认证主体：有效 key 用摘要标识，本机/匿名按来源标识。"""
+    configured = os.environ.get("FOXCLAW_API_KEY", "").strip()
+    provided = (request.headers.get("X-API-Key") or "").strip()
+    if configured and _constant_time_eq(provided, configured):
+        digest = hashlib.sha256(provided.encode("utf-8")).hexdigest()[:16]
+        return f"key:{digest}"
+    host = request.client.host if request.client else "anon"
+    if _is_loopback_client(host):
+        return f"loopback:{host}"
+    return f"anon:{host}"
+
+
 async def _api_key_guard(request, call_next):
     """设了 FOXCLAW_API_KEY 时,保护 /api/* 与 /ws/*。未设则放行(本地默认)。
     每请求读环境变量:可运行时配置,也便于测试。
 
     本机客户端(127.0.0.1 / ::1)自动免密:仅对非 loopback 客户端
     校验 X-API-Key。详见 _loopback_bypass_on。"""
+    state = getattr(request, "state", None)
+    if state is not None:
+        state.idempotency_subject = request_subject(request)
     api_key = os.environ.get("FOXCLAW_API_KEY", "").strip()
     path = request.url.path
     if _is_guarded_path(path):

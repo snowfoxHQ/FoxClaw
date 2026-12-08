@@ -8,11 +8,12 @@ import asyncio
 import uuid
 from typing import Literal ,Optional ,cast
 
-from fastapi import HTTPException
+from fastapi import HTTPException ,Request
 from pydantic import BaseModel
 
 import foxclaw .api as _api
 from ..import app
+from ..import _idempotency as _api_idem
 
 
 class AHSRunPayload (BaseModel ):
@@ -20,6 +21,7 @@ class AHSRunPayload (BaseModel ):
     confirmed :bool =False
     resume_state :Optional [dict ]=None
     confirm_nonce :str =""
+    idempotency_key :str =""
 
 
 @app .get ("/api/ahs/skills")
@@ -387,32 +389,43 @@ async def md_delete (skill_id :str ):
 
 
 @app .post ("/api/ahs/run")
-async def ahs_run (payload :AHSRunPayload ):
+async def ahs_run (payload :AHSRunPayload ,request :Request ):
     """跑一遍 AHS 执行链:router→planner→composition,全程过 guard+breaker+hooks。
     用 run_async 把同步 compose 放到线程池,避免阻塞事件循环。
     暴露 pending_confirmation/is_pending,供前端识别"待确认"并断点续跑
     (确认后带 confirmed=True + resume_state 重发本接口)。
     关键操作还需带 confirm_nonce(响应里的 pending_confirmation.confirm_nonce);
     缺/错/过期 → 仍返回 pending_confirmation 并换发新码,不会执行。"""
-    from foxclaw .skills import set_loop_session ,reset_loop_session
-    sid =(payload .resume_state or {}).get ("task_id")or f"ahs_{uuid .uuid4 ().hex [:8 ]}"
-    token =set_loop_session (sid )
-    try :
-        res =await _api .os_instance ().ahs_pipeline .run_async (
-        payload .task ,confirmed =payload .confirmed ,
-        resume_state =payload .resume_state ,
-        confirm_nonce =payload .confirm_nonce )
-        return {
-        "task":res .task ,"route":res .route ,"plan":res .plan ,
-        "composition":res .composition ,"success":res .success ,
-        "summary":res .summary ,
-        "pending_confirmation":res .pending_confirmation ,
-        "is_pending":res .is_pending ,
-        }
-    except Exception as e :
-        return {"success":False ,"summary":f"执行链异常: {e }"}
-    finally :
-        reset_loop_session (token )
+    async def _execute ():
+        from foxclaw .skills import set_loop_session ,reset_loop_session
+        sid =(payload .resume_state or {}).get ("task_id")or f"ahs_{uuid .uuid4 ().hex [:8 ]}"
+        token =set_loop_session (sid )
+        try :
+            res =await _api .os_instance ().ahs_pipeline .run_async (
+            payload .task ,confirmed =payload .confirmed ,
+            resume_state =payload .resume_state ,
+            confirm_nonce =payload .confirm_nonce )
+            return {
+            "task":res .task ,"route":res .route ,"plan":res .plan ,
+            "composition":res .composition ,"success":res .success ,
+            "summary":res .summary ,
+            "pending_confirmation":res .pending_confirmation ,
+            "is_pending":res .is_pending ,
+            },200
+        except Exception as e :
+            return {"success":False ,"summary":f"执行链异常: {e }"},200
+        finally :
+            reset_loop_session (token )
+
+    return await _api_idem .run (
+        guard =_api .os_instance ().api_idempotency ,
+        request =request ,
+        endpoint ="/api/ahs/run" ,
+        client_key =payload .idempotency_key ,
+        payload ={"target":"ahs_pipeline" ,
+                  **payload .model_dump (mode ="json",exclude ={"idempotency_key"})} ,
+        executor =_execute ,
+        )
 
 
 @app .get ("/api/serve/contracts/{contract_id}")

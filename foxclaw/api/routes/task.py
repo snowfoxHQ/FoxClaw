@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 import foxclaw.api as _api
 from .. import app
+from .. import _idempotency as _api_idem
 from ...mcp_server import _RateLimiter as _RL
 from ...core import settings
 
@@ -28,6 +29,7 @@ class TaskRequest(BaseModel):
     history: list = []
     session_id: str = ""
     attachments: list = []
+    idempotency_key: str = ""
 
 
 class GoalRequest(BaseModel):
@@ -38,7 +40,7 @@ class GoalRequest(BaseModel):
 
 
 @app.post("/api/task")
-async def run_task(req: TaskRequest):
+async def run_task(req: TaskRequest, request: Request):
     """执行任务，返回结果 + ThoughtChain 摘要。
 
     把认知处理 offload 到工作线程:每请求的 CPU 密集同步工作(harness 语义嵌入等)不再
@@ -52,7 +54,19 @@ async def run_task(req: TaskRequest):
             lambda: asyncio.run(_api.os_instance().run(req.task, req.agent_id,
                                                       context=req.context)),
             agent_id=req.agent_id, task=req.task)
-    return await asyncio.to_thread(_work)
+
+    async def _execute():
+        return await asyncio.to_thread(_work), 200
+
+    return await _api_idem.run(
+        guard=_api.os_instance().api_idempotency,
+        request=request,
+        endpoint="/api/task",
+        client_key=req.idempotency_key,
+        payload={"target": req.agent_id,
+                 **req.model_dump(mode="json", exclude={"idempotency_key"})},
+        executor=_execute,
+    )
 
 
 _STREAM_LIMITER = _RL(settings.get_int("FOXCLAW_STREAM_RATE"))

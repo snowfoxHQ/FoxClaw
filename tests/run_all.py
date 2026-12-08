@@ -112,6 +112,8 @@ TESTS = [
      "A1·动作三档分级(禁止/显式批准/常规)"),
     ("test_api_host_guard.py",
      "API host 守卫(内网 SSFR 面)"),
+    ("test_api_idempotency.py",
+     "P2-R4-01 · HTTP 请求幂等(created/reused/conflict/in_progress)"),
     ("test_audit_chain.py",
      "审计链(decision_id 串联)"),
     ("test_behavior_spec.py",

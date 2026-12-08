@@ -128,6 +128,12 @@ class Foxclaw :
         from .kernel import EventSpine ,CapabilityRegistry ,Scheduler
         self .event_spine =EventSpine ()
 
+        # HTTP 请求幂等复用 core.IdempotencyGuard,落盘到 data_dir 以跨重启识别。
+        from .core .idempotency import IdempotencyGuard
+        self .api_idempotency =IdempotencyGuard (
+        persist_path =str (self .data_dir /"api_idempotency.json"),
+        spine =self .event_spine )
+
         # 任务准入(并发配额)+ 记账 + task.lifecycle.* 事件。
         # 默认无上限(behavior-preserving);FOXCLAW_MAX_CONCURRENCY 设了才背压。线程级(跨事件循环)。
         _maxc =os .environ .get ("FOXCLAW_MAX_CONCURRENCY","").strip ()
