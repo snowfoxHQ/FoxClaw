@@ -276,6 +276,7 @@ class Foxclaw :
 
         # 给助手挂载 Skill 接入层(通用工具箱 + 对外生态兼容层)
         from .skills import build_default_registry ,SkillAdapter
+        from .harness.loop_detection import ToolLoopDetector
         self .skill_registry =build_default_registry ()
         from .skills .store import SkillStore
         self .skill_store =SkillStore (self .data_dir )
@@ -293,7 +294,8 @@ class Foxclaw :
         self .skill_adapter =SkillAdapter (
         self .skill_registry ,mcp_clients ={},policy_gate =self .policy_gate ,
         sentinel =self .sentinel ,confirms =self .confirm_broker ,
-        executor =self .execution_executor )
+        executor =self .execution_executor ,
+        loop_detector_factory =ToolLoopDetector )
         # MCP 连接器(第2期):把连上的 MCP 客户端接到 SkillAdapter.mcp_clients
         from .skills .mcp_client import McpManager
         from .skills .mcp_store import McpStore

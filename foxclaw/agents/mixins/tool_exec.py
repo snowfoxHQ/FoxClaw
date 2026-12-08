@@ -150,44 +150,7 @@ def _guard_tool(agent, name: str, args: dict):
 
 
 def _guard_desktop_act(agent, args: dict, cap: dict):
-    """desktop_act 按**具体动作**裁决,而不是按工具级能力(工具级固定是 write)。
-
-    读操作不再被写操作的确认流程阻断：
-    写动作也没有任何把确认交给用户的通道(Agent 只能读不能写,读也读不了)。
-    现在:
-      · 动作级 deny → 这里直接拒绝;
-      · 读动作(allow)/ 写动作(confirm)→ 放行到能力层 skills.desktop.desktop_act:
-        那里带 deny 规则再判一次,写动作签发一次性确认码并登记为待确认项
-        (见 _invoke_desktop_act),**工具路径永远 confirmed=False,模型自己放不了行**。
-    """
-    from ...skills import permission as _perm
-    from ...skills.desktop import desktop_action_spec
-    from ...core import injection_guard as _ig
-    action = str(args.get("action", "")).strip()
-    spec = desktop_action_spec(action)
-    inner = args.get("args") or {}
-    # 污点来自会话 contextvar(观察边界抬升),不取模型传来的 args:
-    # 模型无法通过自报 taint=False 清除既有污点。
-    _taint = _taint_get(agent)
-    if _untrusted_get(agent):
-        _taint = max(_taint, _ig.TAINT_PERSONAL)
-    _gate = getattr(agent, "_caps", None)
-    _gate = _gate.get("policy_gate") if _gate is not None else None
-    if _gate is not None:
-        decision = _gate.check_action(spec, inner, confirmed=False,
-                                      taint_level=_taint,
-                                      taint_threshold=_ig.TAINT_PERSONAL).raw
-        if decision is None:
-            return "(工具 desktop_act 被权限策略拒绝:无动作评估器(fail-closed),未执行)", cap
-    else:
-        decision = _perm.evaluate(spec, inner, confirmed=False,
-                                  taint_level=_taint,
-                                  taint_threshold=_ig.TAINT_PERSONAL)
-    if decision.decision == "deny":
-        return f"(工具 desktop_act 被权限策略拒绝:{decision.reason},未执行)", cap
-    if decision.decision == "ask":
-        agent._think(content=f"桌面动作 {action} 需用户确认({decision.reason}),将生成待确认项",
-                     node_type="decision", conf=0.9)
+    """desktop_act 的具体动作授权只在能力层裁决;此处不重复过 PolicyGate。"""
     return None, cap
 
 

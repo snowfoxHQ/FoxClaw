@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 
-from foxclaw.agents.mixins.tool_exec import _guard_desktop_act
 from foxclaw.core.confirm_nonce import ConfirmationBroker
 from foxclaw.core.injection_guard import TAINT_PERSONAL, TAINT_SENSITIVE
 from foxclaw.kernel.policy_gate import PolicyGate
@@ -58,15 +57,35 @@ def test_browser_capability_passes_taint_to_policy_gate():
     assert gate.calls[0]["taint_threshold"] == TAINT_PERSONAL
 
 
-def test_tool_guard_uses_session_taint_not_model_supplied_args():
-    """模型在 args 里塞 taint_level=0 不能清掉会话已有污点。"""
+def test_desktop_tool_guard_does_not_duplicate_authorization():
+    from foxclaw.agents.mixins.tool_exec import _guard_tool
+
     gate = _RecordingGate()
     agent = SimpleNamespace(_caps={"policy_gate": gate}, _think=lambda **k: None,
+                            _taint_level=0)
+    early, _ = _guard_tool(agent, "desktop_act",
+                           {"action": "mouse:click", "args": {}})
+    assert early is None
+    assert gate.calls == []
+
+
+def test_desktop_tool_path_uses_session_taint_not_model_supplied_args():
+    """模型在 args 里塞 taint_level=0 不能清掉会话已有污点。"""
+    from foxclaw.agents.mixins.tool_exec import _invoke_tool
+
+    recorded = {}
+
+    async def cap(action, args, **kwargs):
+        recorded.update(kwargs)
+        return {"ok": True}
+
+    agent = SimpleNamespace(_caps={"desktop_act": cap}, _think=lambda **k: None,
                             _taint_level=TAINT_SENSITIVE)
-    _guard_desktop_act(agent, {"action": "mouse:click",
-                               "args": {"taint_level": 0, "taint_threshold": 0}}, {})
-    assert gate.calls[0]["taint_level"] == TAINT_SENSITIVE
-    assert gate.calls[0]["taint_threshold"] == TAINT_PERSONAL
+    _invoke_tool(agent, "desktop_act",
+                 {"action": "mouse:click", "args": {"taint_level": 0, "taint_threshold": 0}},
+                 taint_sink=[], inherited_taint=0)
+    assert recorded["taint_level"] == TAINT_SENSITIVE
+    assert recorded["taint_threshold"] == TAINT_PERSONAL
 
 
 def test_deny_is_not_bypassed_by_confirmation_and_taint():

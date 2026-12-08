@@ -84,11 +84,9 @@ def _channel_guard (plan ,probes ,action :str )->dict |None :
 
 def _active_task_ctx ():
     """读当前任务的 TaskContext(contextvar;HTTP 直连路径无任务上下文 → None,守卫不干预)。
-
-    懒导入防循环:agents.mixins._context → core.*;skills.desktop 在调用期才取。
     """
     try :
-        from ..agents .mixins ._context import _active_tc
+        from ..core .execution_context import _active_tc
         return _active_tc .get ()
     except Exception :
         return None

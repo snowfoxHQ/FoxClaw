@@ -1049,3 +1049,30 @@ def test_readonly_with_audit_requirement_stays_local ():
     skill =SimpleNamespace (execution_backend ="local",requires_audit =False )
     decision =executor .route (skill )
     assert decision .backend =="local"
+
+
+def test_active_tc_core_is_single_source ():
+    from foxclaw .core .execution_context import _active_tc as core_tc
+    from foxclaw .agents .mixins ._context import _active_tc as agent_tc
+
+    assert core_tc is agent_tc
+
+
+def test_skill_does_not_import_agent_context ():
+    for rel in ("foxclaw/skills/__init__.py","foxclaw/skills/desktop.py" ):
+        source =(ROOT /rel ).read_text (encoding ="utf-8" ).replace (" ","" )
+        assert "agents.mixins._context" not in source
+
+
+def test_loop_detector_factory_injected ():
+    made =[]
+
+    def factory ():
+        made .append (1 )
+        return object ()
+
+    adapter =SkillAdapter (SkillRegistry (),loop_detector_factory =factory )
+    first =adapter ._detector_for ("s1" )
+    assert first is adapter ._detector_for ("s1" )
+    assert first is not adapter ._detector_for ("s2" )
+    assert len (made )==2

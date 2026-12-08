@@ -189,7 +189,7 @@ class SkillAdapter :
 
     def __init__ (self ,registry :SkillRegistry ,mcp_clients :dict |None =None ,
     rules =None ,breaker =None ,hooks =None ,policy_gate =None ,sentinel =None ,
-    confirms =None ,executor =None ):
+    confirms =None ,executor =None ,loop_detector_factory =None ):
         self .registry =registry
         self .confirms =confirms
         self .mcp_clients :dict |McpManager =mcp_clients or {}
@@ -209,6 +209,7 @@ class SkillAdapter :
         from .lifecycle import CircuitBreaker ,HookManager
         self .breaker =breaker if breaker is not None else CircuitBreaker ()
         self .hooks =hooks if hooks is not None else HookManager ()
+        self .loop_detector_factory =loop_detector_factory
         self ._loop_detectors :dict ={}
         self ._loop_lock =threading .RLock ()
         self ._loop_detectors_max =256
@@ -225,8 +226,11 @@ class SkillAdapter :
                         if k !="__default__":
                             del self ._loop_detectors [k ]
                             break
-                from ..harness .loop_detection import ToolLoopDetector
-                d =ToolLoopDetector ()
+                factory =self .loop_detector_factory
+                if factory is None :
+                    from ..harness .loop_detection import ToolLoopDetector
+                    factory =ToolLoopDetector
+                d =factory ()
                 self ._loop_detectors [key ]=d
             return d
 
@@ -501,7 +505,7 @@ class SkillAdapter :
             output ={"decision_id":decision_id },**_extra )
 
         self ._claim_pending .pop (contract_id ,None )
-        from ..agents .mixins ._context import _active_tc
+        from ..core .execution_context import _active_tc
 
         _tc_token =_active_tc .set (_ClaimedTask (contract_id ))
         _sess_token =set_loop_session (contract_id )
@@ -693,7 +697,7 @@ class SkillAdapter :
             return None
         task_id =""
         try :
-            from ..agents .mixins ._context import _active_tc
+            from ..core .execution_context import _active_tc
 
             tc =_active_tc .get ()
             if tc is not None :
