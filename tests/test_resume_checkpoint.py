@@ -9,8 +9,14 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import os
+import sqlite3
+import threading
+import time
 import types
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from fastapi.testclient import TestClient
@@ -20,7 +26,10 @@ from foxclaw.agents.base import (
     CognitiveAgent, _count_resumed_hits, _resume_status_of,
 )
 from foxclaw.agents.mixins import _context, tool_exec
-from foxclaw.core.recovery import RestartRecovery
+from foxclaw.agents.mixins._context import ResumeClaimLostError
+from foxclaw.core.recovery import (
+    ClaimResult, RestartRecovery, ResumeClaimStore,
+)
 from foxclaw.kernel.spine import EventSpine
 
 
@@ -33,6 +42,10 @@ class _Rec:
         self.finished: list = []
         self._rows = rows or []
         self.compacted = False
+        self.events: list = []
+
+    def emit_event(self, topic, payload=None, source=None):
+        self.events.append((topic, payload))
 
     def record_step(self, tid, step):
         self.steps.append((tid, step))
@@ -196,6 +209,12 @@ def test_resume_status_labels_and_actual_hits() -> None:
     assert _resume_status_of(True, {"k": {}}, 1, {}) == "success"
     assert _resume_status_of(True, {"k": {}}, 1,
                              {"cache_load_failed": "boom"}) == "failed"
+    assert _resume_status_of(True, {"k": {}}, 0,
+                             {"claim_rejected": "busy"}) == "claim_rejected"
+    assert _resume_status_of(True, {"k": {}}, 0,
+                             {"claim_expired": "lost"}) == "claim_expired"
+    assert _resume_status_of(True, {"k": {}}, 0,
+                             {"claim_failed": "db"}) == "claim_failed"
     trace = [{"stage": "executed", "steps": [
         {"verified": "RESUMED"}, {"verified": "verified"},
         {"verified": "RESUMED"},
@@ -243,6 +262,252 @@ def test_recovery_status_http_is_live(tmp_path) -> None:
         second = client.get("/api/recovery/status")
         assert second.status_code == 200, second.text
         assert "t-http" not in [x["task_id"] for x in second.json()["interrupted"]]
+    finally:
+        client.close()
+        _api.set_os_instance(previous)
+        if previous_key is not None:
+            os.environ["FOXCLAW_API_KEY"] = previous_key
+
+
+# ---------- P2-R2:恢复所有权(原子认领 + token 绑定 + 执行期校验) ----------
+
+def _claim_only_agent(rec):
+    ns = types.SimpleNamespace(AGENT_ID="base", _recovery=rec)
+    ns._emit_recovery_process = lambda topic, payload: (
+        CognitiveAgent._emit_recovery_process(ns, topic, payload))
+    ns.start_session = lambda **kw: pytest.fail("认领失败不得创建会话")
+    ns._on_session_started = lambda *a, **kw: pytest.fail("认领失败不得写任务生命周期")
+    return ns
+
+
+def _core_agent(pipe, settled, recovery):
+    from foxclaw.core.task_context import TaskContext
+    ns = types.SimpleNamespace()
+    ns.AGENT_ID = "base"
+    ns.start_session = lambda goal, entities: "sess-r2"
+    ns._pinned_session = lambda sid, ctx: sid
+    ns._task_entities = lambda task: []
+    ns._on_session_started = lambda *a, **kw: None
+    ns._prefs_context = lambda: ""
+    ns._cognitive_pipeline = lambda: pipe
+    ns._record_stage = lambda *a: None
+    ns._emit_execution = lambda *a, **kw: None
+    ns._maybe_store_preference = lambda t: None
+    ns._task_context_start = lambda sid, task, cons, resume_tid="", **kw: (
+        TaskContext.create(sid, task, cons))
+    ns._save_task_state = lambda sid, tc: None
+    ns._on_task_settled = lambda sid, status: settled.append((sid, status))
+    ns.thought_chain = types.SimpleNamespace(get_summary=lambda aid: "")
+    ns.router = types.SimpleNamespace()
+    ns._recovery = recovery
+    ns._load_resume_cache = lambda tid, diag=None: {}
+    ns._emit_recovery_process = lambda topic, payload: (
+        CognitiveAgent._emit_recovery_process(ns, topic, payload))
+    ns._check_resume_claim = lambda phase, heartbeat=False: (
+        CognitiveAgent._check_resume_claim(ns, phase, heartbeat))
+    return ns
+
+
+def _raise_claim_lost(phase, heartbeat=False):
+    raise ResumeClaimLostError("t-lost", f"{phase}: lease invalid")
+
+
+def test_concurrent_claim_has_single_winner(tmp_path) -> None:
+    store = ResumeClaimStore(str(tmp_path / "claims.db"), default_ttl=60.0)
+    barrier = threading.Barrier(8)
+
+    def _try(i):
+        barrier.wait()
+        return store.claim("t-race", f"owner-{i}")
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(_try, range(8)))
+    winners = [r for r in results if r.acquired]
+    assert len(winners) == 1, "同一 task_id 只能有一个认领成功者"
+    token = winners[0].claim.lease_token
+    assert len(token) >= 32, "lease_token 必须是安全随机值"
+    assert all(r.claim.lease_token == token for r in results
+               if not r.acquired and r.claim is not None)
+    assert {r.reason for r in results if not r.acquired} == {
+        "active_claim_owned_by_other"}
+
+
+def test_ttl_expiry_reclaim_invalidates_old_token(tmp_path) -> None:
+    store = ResumeClaimStore(str(tmp_path / "claims.db"), default_ttl=0.05)
+    a = store.claim("t-ttl", "owner-a")
+    assert a.acquired and store.verify("t-ttl", a.claim.lease_token)
+    time.sleep(0.06)
+    assert not store.verify("t-ttl", a.claim.lease_token)
+    assert not store.heartbeat("t-ttl", a.claim.lease_token, ttl=60.0)
+
+    b = store.claim("t-ttl", "owner-b", ttl=60.0)
+    assert b.acquired and b.claim.lease_token != a.claim.lease_token
+    assert not store.verify("t-ttl", a.claim.lease_token)
+    assert not store.heartbeat("t-ttl", a.claim.lease_token, ttl=60.0)
+    assert not store.release("t-ttl", a.claim.lease_token, "released")
+    assert store.verify("t-ttl", b.claim.lease_token), "旧 token 不得影响新 owner"
+
+    claims = store.active_claims()
+    assert [c["owner_id"] for c in claims] == ["owner-b"]
+    assert all("lease_token" not in c for c in claims)
+
+
+def test_release_then_reclaim_succeeds(tmp_path) -> None:
+    store = ResumeClaimStore(str(tmp_path / "claims.db"), default_ttl=60.0)
+    a = store.claim("t-release", "owner-a")
+    assert store.release("t-release", a.claim.lease_token, "released")
+    assert not store.verify("t-release", a.claim.lease_token)
+    b = store.claim("t-release", "owner-b")
+    assert b.acquired and b.claim.lease_token != a.claim.lease_token
+
+
+def test_claim_rejection_is_fail_closed_and_owner_is_unique() -> None:
+    rec = _Rec()
+    owners: list = []
+
+    def _reject(task_id, owner_id, ttl=None):
+        owners.append(owner_id)
+        return ClaimResult(False, reason="busy")
+
+    rec.claim_resume = _reject
+    agent = _claim_only_agent(rec)
+    ctx = {"_resume_task_id": "t-busy"}
+    first = asyncio.run(CognitiveAgent._run_task_core(agent, "任务", ctx))
+    second = asyncio.run(CognitiveAgent._run_task_core(agent, "任务", ctx))
+
+    assert first["error"] == second["error"] == "resume_claim_rejected"
+    assert first["resume_status"] == second["resume_status"] == "claim_rejected"
+    assert rec.started == [] and rec.finished == []
+    assert len(owners) == 2 and owners[0] != owners[1]
+    assert all(o.startswith("base:") and len(o.split(":")[1]) == 16
+               for o in owners)
+    assert [t for t, _ in rec.events].count(
+        "recovery.resume_claim_rejected") == 2
+
+
+def test_claim_db_failure_fails_closed() -> None:
+    rec = _Rec()
+
+    def _boom(task_id, owner_id, ttl=None):
+        raise sqlite3.OperationalError("database is locked")
+
+    rec.claim_resume = _boom
+    resp = asyncio.run(CognitiveAgent._run_task_core(
+        _claim_only_agent(rec), "任务", {"_resume_task_id": "t-db"}))
+    assert resp["error"] == "resume_claim_failed"
+    assert resp["resume_status"] == "claim_failed"
+    assert "OperationalError" in resp["resume_error"]
+    assert rec.started == [] and rec.finished == []
+    assert "recovery.resume_claim_rejected" in [t for t, _ in rec.events]
+
+
+def test_tool_batch_aborts_before_execution_when_claim_lost(monkeypatch) -> None:
+    executed: list = []
+
+    def _batch(agent, calls, states=None):
+        executed.extend(calls)
+        return ["新结果"]
+
+    monkeypatch.setattr(tool_exec, "_run_tools_batch", _batch)
+    agent = types.SimpleNamespace(_check_resume_claim=_raise_claim_lost)
+    call = {"name": "recall_memory", "args": {"q": "x"}}
+    cache = {tool_exec._step_key(call["name"], call["args"]):
+             {"name": call["name"], "result": "【召回的相关记忆】旧结果"}}
+    tok_steps = _context._resume_steps.set(cache)
+    tok_claim = _context._resume_claim.set(
+        {"task_id": "t-lost", "lease_token": "old", "owner_id": "base:x"})
+    try:
+        with pytest.raises(ResumeClaimLostError):
+            tool_exec._run_tool_calls(agent, [call])
+    finally:
+        _context._resume_claim.reset(tok_claim)
+        _context._resume_steps.reset(tok_steps)
+    assert executed == [], "租约失效后不得执行工具,也不得复用缓存兜底"
+
+
+def test_single_tool_aborts_before_execution_when_claim_lost(monkeypatch) -> None:
+    def _never_run(*args, **kwargs):
+        pytest.fail("租约失效后实际工具不得被调用")
+
+    monkeypatch.setattr(tool_exec, "_invoke_tool", _never_run)
+    agent = types.SimpleNamespace(_check_resume_claim=_raise_claim_lost)
+    with pytest.raises(ResumeClaimLostError):
+        tool_exec._exec_guarded(agent, "write_note", {"text": "x"})
+
+
+class _LeaseLostPipe:
+    def __init__(self, recovery, task_id, claims):
+        self.recovery = recovery
+        self.task_id = task_id
+        self.claims = claims
+
+    async def run(self, ctx, on_stage=None):
+        on_stage("recall", ctx)
+        with sqlite3.connect(self.recovery.claim_store.db_path) as conn:
+            conn.execute(
+                "UPDATE resume_claims SET expires_at=0 "
+                "WHERE task_id=? AND lease_token=?",
+                (self.task_id, self.claims["a"].lease_token))
+        b = self.recovery.claim_resume(self.task_id, "owner-b", ttl=60.0)
+        assert b.acquired
+        self.claims["b"] = b.claim
+        on_stage("act", ctx)
+        raise AssertionError("租约失效后必须在 stage 边界中止")
+
+
+def test_stage_boundary_detects_lease_loss_without_fallback(tmp_path) -> None:
+    log = tmp_path / "task.jsonl"
+    rec = RestartRecovery(str(log), fsync=False, claim_ttl=60.0)
+    tid = "t-expire"
+    claims: dict = {}
+    original_claim = rec.claim_resume
+
+    def _capture(task_id, owner_id, ttl=None):
+        result = original_claim(task_id, owner_id, ttl)
+        if result.acquired:
+            claims.setdefault("a", result.claim)
+        return result
+
+    rec.claim_resume = _capture
+    settled: list = []
+    agent = _core_agent(_LeaseLostPipe(rec, tid, claims), settled, rec)
+    resp = asyncio.run(CognitiveAgent._run_task_core(
+        agent, "恢复任务", {"_resume_task_id": tid}))
+
+    assert resp["error"] == "resume_claim_expired"
+    assert resp["resume_status"] == "claim_expired"
+    assert resp["resumed_from"] == tid
+    assert resp["task_status"] == "FAILED"
+    assert "result" not in resp, "租约失效不得回退为普通新任务"
+    assert settled == [("sess-r2", "FAILED")]
+
+    a, b = claims["a"], claims["b"]
+    assert not rec.verify_resume_claim(tid, a.lease_token)
+    assert rec.verify_resume_claim(tid, b.lease_token)
+    assert not rec.release_resume_claim(tid, a.lease_token, "released")
+    assert rec.verify_resume_claim(tid, b.lease_token)
+    assert "recovery.resume_claim_expired" in [e["topic"]
+                                                for e in rec.recent_events()]
+
+
+def test_recovery_status_http_exposes_claims_without_token(tmp_path) -> None:
+    rec = RestartRecovery(str(tmp_path / "task.jsonl"), fsync=False,
+                          claim_ttl=60.0)
+    claim = rec.claim_resume("t-claim", "owner-a").claim
+    fake_os = types.SimpleNamespace(
+        recovery=rec, interrupted_tasks=[], recovery_plan=None)
+    previous = _api.current_os()
+    previous_key = os.environ.pop("FOXCLAW_API_KEY", None)
+    client = TestClient(_api.app)
+    try:
+        _api.set_os_instance(fake_os)
+        response = client.get("/api/recovery/status")
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert [c["task_id"] for c in body["claims"]] == ["t-claim"]
+        assert body["claims"][0]["owner_id"] == "owner-a"
+        assert all("lease_token" not in c for c in body["claims"])
+        assert claim.lease_token not in json.dumps(body)
     finally:
         client.close()
         _api.set_os_instance(previous)

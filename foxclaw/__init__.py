@@ -374,6 +374,8 @@ class Foxclaw :
         from .core .recovery import RestartRecovery
         self .recovery =RestartRecovery (
         log_path =str (self .data_dir /"task_log.jsonl"),
+        claim_db_path =str (self .data_dir /"recovery_claims.db"),
+        claim_ttl =300.0,
         spine =self .event_spine )# 注入审计脊柱(recovery.plan 事件)
         # 恢复记账注入所有 Agent，支持步骤级断点续跑。
         for _a in self ._agents .values ():

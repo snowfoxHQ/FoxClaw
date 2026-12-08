@@ -21,6 +21,17 @@ _act_stream: contextvars.ContextVar = contextvars.ContextVar(
 _resume_steps: contextvars.ContextVar = contextvars.ContextVar(
     "foxclaw_resume_steps", default=None)
 
+_resume_claim: contextvars.ContextVar = contextvars.ContextVar(
+    "foxclaw_resume_claim", default=None)
+
+class ResumeClaimLostError(RuntimeError):
+    """恢复执行期间租约失效:必须中止,不得回退为新任务。"""
+
+    def __init__(self, task_id: str, reason: str):
+        super().__init__(f"恢复所有权失效({task_id}): {reason}")
+        self.task_id = task_id
+        self.reason = reason
+
 _reasoning_inject: contextvars.ContextVar = contextvars.ContextVar(
     "foxclaw_reasoning_inject", default=None)
 

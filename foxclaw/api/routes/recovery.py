@@ -18,7 +18,8 @@ async def recovery_status():
     os_ = _api.current_os()
     if os_ is None:
         return {"enabled": False, "source": "live_replay",
-                "interrupted": [], "plan": {}, "events": [], "write_failures": []}
+                "interrupted": [], "plan": {}, "events": [],
+                "write_failures": [], "claims": []}
     rec = getattr(os_, "recovery", None)
     if rec is not None and hasattr(rec, "interrupted_snapshot"):
         interrupted = rec.interrupted_snapshot()
@@ -50,7 +51,10 @@ async def recovery_status():
     events = rec.recent_events(50) if rec is not None and hasattr(rec, "recent_events") else []
     failures = (rec.recent_write_failures(20) if rec is not None
                 and hasattr(rec, "recent_write_failures") else [])
+    claims = (rec.active_claims() if rec is not None
+              and hasattr(rec, "active_claims") else [])
     return {"enabled": rec is not None, "source": "live_replay",
             "interrupted": out,
             "plan": as_dict() if callable(as_dict) else {},
-            "events": events, "write_failures": failures}
+            "events": events, "write_failures": failures,
+            "claims": claims}

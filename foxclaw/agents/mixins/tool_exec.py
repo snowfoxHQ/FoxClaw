@@ -411,8 +411,16 @@ def _context_taint(agent) -> int:
     return level
 
 
+def _guard_resume_claim(agent, phase: str) -> None:
+    """工具执行前确认恢复租约仍有效;失效由 Agent 侧抛 ResumeClaimLostError。"""
+    checker = getattr(agent, "_check_resume_claim", None)
+    if callable(checker):
+        checker(phase, heartbeat=True)
+
+
 def _exec_guarded(agent, name: str, args: dict) -> str:
     """已过闸门的单个工具:带超时执行 + 主线程合并污点。"""
+    _guard_resume_claim(agent, "tool_execute")
     sink: list = []
     inherited = _context_taint(agent)
     sp = _Spawn(lambda: _invoke_tool(agent, name, args, sink, inherited))
@@ -457,11 +465,15 @@ def _run_tools_batch(agent, calls: list, states: list | None = None) -> list:
                 out.append(p[2])
                 _note(i, "rejected")
                 continue
+            _guard_resume_claim(agent, "tool_execute")
             _disp = getattr(agent, "_dispatch_tool", None)
             r = _disp(p[0], p[1]) if callable(_disp) else _exec_guarded(agent, p[0], p[1])
             out.append(r)
             _note(i, "failed" if str(r).startswith("(") else "succeeded")
         return out
+    for _n, _a, _early, _cap in plans:
+        if _early is None:
+            _guard_resume_claim(agent, "tool_execute")
     spawns = []
     inherited = _context_taint(agent)
     for n, a, _early, _cap in plans:
@@ -660,6 +672,7 @@ def _run_tool_calls(agent, calls: list, states: list | None = None) -> list:
     states(可选出参)= 与 calls 同序的阶段履历,额外填 verified(核验结论)。
     """
     from ._context import _resume_steps
+    _guard_resume_claim(agent, "tool_batch")
     cache = _resume_steps.get() or {}
     out: list = [None] * len(calls)
     todo: list = []
