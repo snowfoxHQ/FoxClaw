@@ -36,6 +36,11 @@ def _is_internal_host(host: str) -> bool:
 def review_install(spec) -> dict:
     """返回 {verdict: allow|warn|deny, reasons: [...], warnings: [...]}。"""
     reasons, warnings = [], []
+    _authorized =bool (getattr (spec ,"execution_backend_authorized",False ))
+    if getattr (spec ,"execution_backend",None )and not _authorized :
+        reasons.append("技能包不得声明执行后端(由全局配置或管理面决定)")
+    if getattr (spec ,"requires_audit",False )and not _authorized :
+        reasons.append("技能包不得声明强制审计要求(由管理面决定)")
     if spec.kind == "web_api":
         host = (urlparse(spec.endpoint).hostname or "").lower()
         if host in _host_deny():

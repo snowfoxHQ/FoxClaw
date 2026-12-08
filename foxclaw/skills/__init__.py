@@ -76,6 +76,7 @@ class SkillSpec :
     source :str ="builtin"
     execution_backend :Literal ["local","serve","auto"]|None =None
     requires_audit :bool =False
+    execution_backend_authorized :bool =False
 
     def trust_level (self )->str :
         """信任分级(治理信号)。外部 kind 优先(不管谁注册):mcp 调外部 server=低、

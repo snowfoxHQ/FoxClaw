@@ -101,6 +101,10 @@ _SIDE_EFFECTS ={"read","write","send","pay"}
 
 
 def _validate_install (p :"SkillInstallPayload"):
+    if ("execution_backend"in p .model_fields_set
+    or "requires_audit"in p .model_fields_set ):
+        raise HTTPException (400 ,
+        "执行后端与审计要求由全局配置或管理面决定,安装数据不得声明")
     if p .kind not in _SKILL_KINDS :
         raise HTTPException (400 ,"kind 只能是 web_api 或 mcp(不支持从界面安装本地代码技能)")
     if p .side_effect not in _SIDE_EFFECTS :
@@ -141,7 +145,6 @@ async def ahs_install_skill (p :SkillInstallPayload ):
     endpoint =p .endpoint ,http_method =p .http_method ,http_headers =dict (p .http_headers ),
     param_location =p .param_location ,allow_local =p .allow_local ,timeout =p .timeout ,
     mcp_server =p .mcp_server ,mcp_tool =p .mcp_tool ,source ="user",
-    execution_backend =p .execution_backend ,requires_audit =p .requires_audit ,
     )
     verdict =review_install (spec )
     if verdict ["verdict"]=="deny":

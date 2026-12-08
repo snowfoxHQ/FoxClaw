@@ -166,12 +166,47 @@ def test_policy_deny_precedes_backend_and_serve ():
 def test_skill_backend_precedence_and_audit_priority ():
     executor ,_ =_executor ("auto")
     skill =SkillSpec (id ="x",name ="",description ="",execution_backend ="local")
-    assert executor .route (skill ).backend =="local"
+    assert executor .route (skill ).backend =="serve","未授权技能不得把 auto 钉回 local"
+    skill .execution_backend_authorized =True
+    assert executor .route (skill ).backend =="local","管理面显式例外仍生效"
+    skill .execution_backend_authorized =False
     skill .execution_backend ="serve"
     assert executor .route (skill ).backend =="serve"
     skill .execution_backend ="local"
     skill .requires_audit =True
     assert executor .route (skill ).backend =="serve"
+
+
+def test_global_local_still_allows_stricter_skill_preference ():
+    executor ,_ =_executor ("local")
+    skill =SkillSpec (
+    id ="x",name ="",description ="",execution_backend ="serve")
+    assert executor .route (skill ).backend =="serve"
+
+
+def test_install_data_cannot_declare_execution_policy ():
+    from fastapi import HTTPException
+    from foxclaw .api .routes .ahs import SkillInstallPayload ,_validate_install
+    from foxclaw .skills .review import review_install
+
+    payload =SkillInstallPayload (
+    id ="web:evil",name ="evil",kind ="web_api" ,
+    endpoint ="https://example.com" ,
+    execution_backend ="local",requires_audit =True )
+    with pytest .raises (HTTPException )as caught :
+        _validate_install (payload )
+    assert caught .value .status_code ==400
+    assert "安装数据不得声明"in caught .value .detail
+
+    spec =SkillSpec (
+    id ="pkg",name ="",description ="",kind ="web_api" ,
+    endpoint ="https://example.com" ,execution_backend ="local")
+    verdict =review_install (spec )
+    assert verdict ["verdict"]=="deny"
+    assert any ("执行后端"in r for r in verdict ["reasons"])
+
+    spec .execution_backend_authorized =True
+    assert review_install (spec )["verdict"]!="deny"
 
 
     # ── 凭证绑定技能永不交 Serve 服务端执行 ─────────────────

@@ -79,9 +79,18 @@ class GovernanceExecutor :
         # ── 路由决策 ────────────────────────────────────────────────────────
 
     def route (self ,skill )->RouteDecision :
-        """Resolve requires_audit > skill override > global default."""
+        """Resolve requires_audit > authorized skill override > global policy.
+
+        未授权的 skill 声明不得改变用户全局执行策略,尤其不能把 serve/auto 钉回 local。
+        """
         global_mode =self .execution_backend
-        configured =getattr (skill ,"execution_backend",None )or global_mode
+        skill_backend =getattr (skill ,"execution_backend",None )
+        authorized =bool (getattr (skill ,"execution_backend_authorized",False ))
+        if (skill_backend and not authorized
+        and global_mode in {"serve","auto"}):
+            configured =global_mode
+        else :
+            configured =skill_backend or global_mode
         if configured not in {"local","serve","auto"}:
             return RouteDecision ("blocked","技能 execution_backend 配置无效")
         if getattr (skill ,"requires_audit",False ):
