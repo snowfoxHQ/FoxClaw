@@ -7,6 +7,7 @@
 
 import json
 import asyncio
+import contextvars
 import threading as _threading
 
 from fastapi import Request
@@ -177,7 +178,9 @@ async def chat_stream(req: TaskRequest, request: Request):
                         pass
                 loop.call_soon_threadsafe(q.put_nowait, None)
 
-        _threading.Thread(target=_producer, daemon=True, name="chat-stream").start()
+        _ctx = contextvars.copy_context()
+        _threading.Thread(target=_ctx.run, args=(_producer,),
+                          daemon=True, name="chat-stream").start()
         try:
             while True:
                 if await request.is_disconnected():
@@ -243,7 +246,9 @@ async def task_stream(req: TaskRequest, request: Request):
             finally:
                 loop.call_soon_threadsafe(q.put_nowait, None)
 
-        _threading.Thread(target=_producer, daemon=True, name="task-stream-sse").start()
+        _ctx = contextvars.copy_context()
+        _threading.Thread(target=_ctx.run, args=(_producer,),
+                          daemon=True, name="task-stream-sse").start()
         try:
             while True:
                 if await request.is_disconnected():

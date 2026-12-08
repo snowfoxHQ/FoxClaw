@@ -151,14 +151,21 @@ def test_tracing():
     assert s2.query(limit=9) == [] and len(s2.list(limit=9)) == 1
     print("[14] 库不可用 → 降级仅内存,不影响请求 OK")
 
-    from foxclaw.core.tracing import parse_traceparent, to_traceparent, current_traceparent
+    from foxclaw.core.tracing import (
+        parse_traceparent, parse_traceparent_info, to_traceparent, current_traceparent,
+    )
 
     good = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
     assert parse_traceparent(good) == "4bf92f3577b34da6a3ce929d0e0e4736"
     assert parse_traceparent("00-" + "0" * 32 + "-00f067aa0ba902b7-01") is None, "全零 trace-id 非法"
+    info = parse_traceparent_info(good)
+    assert info["trace_id"] == "4bf92f3577b34da6a3ce929d0e0e4736"
+    assert info["parent_id"] == "00f067aa0ba902b7" and info["flags"] == "01"
+    assert parse_traceparent_info(
+        "00-" + "a" * 32 + "-0000000000000000-01") is None, "全零 parent-id 非法"
     for bad_tp in (None, "", "garbage", "00-short-00f067aa0ba902b7-01", "99-" + "a" * 32 + "-" + "b" * 16 + "-01"):
         assert parse_traceparent(bad_tp) is None, bad_tp
-    print("[15] traceparent 解析(合法接受/非法+全零拒绝)OK")
+    print("[15] traceparent 解析(合法保留 parent/flags·非法+全零拒绝)OK")
 
     t16 = Trace("w3c")
     assert len(t16.trace_id) == 32 and all(c in "0123456789abcdef" for c in t16.trace_id), t16.trace_id
@@ -169,18 +176,55 @@ def test_tracing():
     with TestClient(app) as c:
         r = c.post("/api/task", json={"task": "接链自测", "agent_id": "supervisor"},
                    headers={"traceparent": good})
-        assert r.headers.get("X-Trace-Id") == "4bf92f3577b34da6a3ce929d0e0e4736", r.headers.get("X-Trace-Id")
-        r2 = c.post("/api/task", json={"task": "非法头", "agent_id": "supervisor"},
-                    headers={"traceparent": "garbage"})
-        assert r2.headers.get("X-Trace-Id") and r2.headers["X-Trace-Id"] != "garbage"
-    print("[17] 入站接链(合法 traceparent 复用其 trace_id;非法则自开)OK")
+        tid = r.headers.get("X-Trace-Id")
+        assert tid and tid != "4bf92f3577b34da6a3ce929d0e0e4736", tid
+        detail = c.get(f"/api/traces/{tid}").json()
+        assert detail["external_trace_id"] == "4bf92f3577b34da6a3ce929d0e0e4736", detail
+        assert detail["external_parent_id"] == "00f067aa0ba902b7"
+        assert detail["external_flags"] == "01"
+
+        r_same = c.post("/api/task", json={"task": "同一外部 ID", "agent_id": "supervisor"},
+                        headers={"traceparent": good})
+        tid_same = r_same.headers.get("X-Trace-Id")
+        assert tid_same and tid_same != tid, "相同 traceparent 不得复用内部身份"
+        assert c.get("/api/traces/4bf92f3577b34da6a3ce929d0e0e4736").status_code == 404
+
+        r_bad = c.post("/api/task", json={"task": "非法头", "agent_id": "supervisor"},
+                       headers={"traceparent": "garbage"})
+        assert r_bad.status_code == 200
+        assert r_bad.headers.get("X-Trace-Id") and r_bad.headers["X-Trace-Id"] != "garbage"
+    print("[17] traceparent 只作关联信息(内部 ID 独立·parent/flags 保留·非法不影响)OK")
+
+    import sqlite3
+    idb = Path(os.environ["FOXCLAW_DATA_DIR"]) / "identity.db"
+    istore = TraceStore(limit=5); istore.attach_db(idb)
+    os.environ["FOXCLAW_TRACE_SAMPLE"] = "1"
+    orig = Trace("original")
+    orig.add_span({"name": "orig-span", "ok": True, "ms": 1})
+    orig.finish(); istore.put(orig)
+    forged = Trace("forged", external={"trace_id": orig.trace_id,
+                                        "parent_id": "00f067aa0ba902b7", "flags": "00"})
+    forged.add_span({"name": "forged-span", "ok": True, "ms": 1})
+    forged.finish(); istore.put(forged)
+    with sqlite3.connect(idb) as conn:
+        row = conn.execute("SELECT name, spans FROM traces WHERE trace_id=?",
+                           (orig.trace_id,)).fetchone()
+        assert row and row[0] == "original" and "orig-span" in row[1], row
+        assert conn.execute("SELECT COUNT(*) FROM traces WHERE trace_id=?",
+                            (forged.trace_id,)).fetchone()[0] == 1
+    os.environ["FOXCLAW_TRACE_SAMPLE"] = "0"
+    print("[17b] 外部伪造已有 Trace ID 不覆写原记录(内部 ID 作主键)OK")
 
     clear_trace()
     assert current_traceparent() is None
-    t18 = start_trace("out")
-    assert parse_traceparent(current_traceparent()) == t18.trace_id
+    t18 = start_trace("out", external={"trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+                                       "parent_id": "00f067aa0ba902b7", "flags": "00"})
+    out_tp = current_traceparent()
+    out_info = parse_traceparent_info(out_tp)
+    assert out_info["trace_id"] == t18.trace_id and out_info["parent_id"] == t18.root_span_id
+    assert out_info["flags"] == "00", "合法外部 flags 只作出站关联提示"
     clear_trace()
-    print("[18] 出站 current_traceparent(trace 内可用/trace 外 None)OK")
+    print("[18] 出站 traceparent 用内部 ID(外部只影响 flags 提示)OK")
 
     from foxclaw.core.tracing import OTLP, _trace_to_otlp
 
@@ -189,7 +233,8 @@ def test_tracing():
     OTLP.submit(_mk("GET /x", 5))
     print("[19] 未配 endpoint → OTLP 完全不启用(零成本)OK")
 
-    t20 = start_trace("GET /demo")
+    t20 = start_trace("GET /demo", external={"trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+                                             "parent_id": "00f067aa0ba902b7", "flags": "00"})
     with span("child.ok"): pass
     try:
         with span("child.bad"):
@@ -201,6 +246,11 @@ def test_tracing():
     sp = o["resourceSpans"][0]["scopeSpans"][0]["spans"]
     root = sp[0]; kids = sp[1:]
     assert len(root["traceId"]) == 32 and root["name"] == "GET /demo" and root["kind"] == 2
+    assert root["traceId"] == t20.trace_id != "4bf92f3577b34da6a3ce929d0e0e4736"
+    root_attrs = {a["key"]: a["value"]["stringValue"] for a in root.get("attributes", [])}
+    assert root_attrs.get("external.trace_id") == "4bf92f3577b34da6a3ce929d0e0e4736"
+    assert root_attrs.get("external.flags") == "00"
+    assert root_attrs.get("association.unverified") == "True"
     assert all(k["parentSpanId"] == root["spanId"] for k in kids), "子 span 应挂在根 span 下"
     assert all(k["traceId"] == t20.trace_id for k in kids), "同一 trace 的 span traceId 必须一致"
     assert all(int(k["endTimeUnixNano"]) >= int(k["startTimeUnixNano"]) for k in sp), "结束不得早于开始"
@@ -251,6 +301,68 @@ def test_tracing():
     print(f"[22] 队列满→丢弃 {ex.dropped} 条且不阻塞(50 次 submit 仅 {elapsed:.0f}ms)OK")
 
     print("\n请求链路追踪验证全部通过")
+
+
+def test_sse_trace_lifecycle():
+    """SSE body 真正结束(含异常/提前关闭)后才结算 Trace,不遗留未结束状态。"""
+    import asyncio
+    from types import SimpleNamespace
+    from starlette.responses import StreamingResponse
+    from foxclaw.api.middleware import _trace_mw
+    from foxclaw.core.tracing import TRACES, clear_trace, span
+
+    clear_trace()
+    req = SimpleNamespace(method="GET",
+                         url=SimpleNamespace(path="/api/sse-r3"), headers={})
+
+    async def _error_body():
+        with span("stream.error"):
+            yield b"data: x\n\n"
+        raise RuntimeError("stream boom")
+
+    async def _call_error(_req):
+        return StreamingResponse(_error_body())
+
+    async def _run_error_case():
+        resp = await _trace_mw(req, _call_error)
+        tid = resp.headers["X-Trace-Id"]
+        assert TRACES.get(tid) is None, "SSE body 未结束前不得结算 Trace"
+        try:
+            async for _ in resp.body_iterator:
+                pass
+        except RuntimeError as e:
+            assert "stream boom" in str(e)
+        else:
+            raise AssertionError("流式异常应原样抛出")
+        return tid
+
+    tid = asyncio.run(_run_error_case())
+    detail = TRACES.get_dict(tid)
+    assert detail and detail["duration_ms"] is not None, detail
+    assert "stream.error" in [s["name"] for s in detail["spans"]]
+
+    async def _abort_body():
+        with span("stream.abort"):
+            yield b"data: open\n\n"
+            await asyncio.sleep(10)
+
+    async def _call_abort(_req):
+        return StreamingResponse(_abort_body())
+
+    async def _run_abort_case():
+        resp = await _trace_mw(req, _call_abort)
+        tid = resp.headers["X-Trace-Id"]
+        it = resp.body_iterator
+        await it.__anext__()
+        await it.aclose()
+        return tid
+
+    tid2 = asyncio.run(_run_abort_case())
+    detail2 = TRACES.get_dict(tid2)
+    assert detail2 and detail2["duration_ms"] is not None, detail2
+    assert "stream.abort" in [s["name"] for s in detail2["spans"]]
+    clear_trace()
+
 
 if __name__ == "__main__":
     test_tracing()

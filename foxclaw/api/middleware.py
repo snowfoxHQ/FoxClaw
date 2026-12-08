@@ -1,8 +1,8 @@
 """API 中间件层:鉴权 / 统一网关限流 / 链路追踪 / 指标埋点。
 
 使用 `@app.middleware("http")`
-装饰器在 api 模块内直接注册;现集中到 `install_middleware(app)`,按**原注册顺序**
-把 4 个 http 中间件挂到 app(注册顺序即执行顺序,保持不变)。
+装饰器在 api 模块内直接注册;现集中到 `install_middleware(app)` 挂载。
+Starlette 中间件「后加先执行」:注册顺序与执行顺序相反,见 install_middleware 注释。
 """
 
 import os
@@ -230,25 +230,48 @@ async def _gateway_mw(request, call_next):
 
 
 async def _trace_mw(request, call_next):
-    """按请求开一条 trace(contextvars 会随 asyncio.to_thread 传到后台线程,故 Agent/LLM/
-    skill 里的 span 仍归属本次请求)。响应带 X-Trace-Id 便于定位。只追数据面,不污染静态/探针。"""
-    from ..core.tracing import start_trace, clear_trace, TRACES, parse_traceparent
+    """按请求开一条 trace。内部 ID 服务端生成;外部 traceparent 只作未验证关联信息。
+    SSE 的 finish/put/clear 延后到 body 真正结束,异常与断连同样收尾。只追数据面。"""
+    from ..core.tracing import (
+        start_trace, clear_trace, TRACES, parse_traceparent_info,
+    )
     path = request.url.path
     if not _is_guarded_path(path):
         return await call_next(request)
-    inbound = parse_traceparent(request.headers.get("traceparent"))
-    tr = start_trace(f"{request.method} {path}", trace_id=inbound)
+    external = parse_traceparent_info(request.headers.get("traceparent"))
+    tr = start_trace(f"{request.method} {path}", external=external)
+    finalized = False
+
+    def _finish():
+        nonlocal finalized
+        if finalized:
+            return
+        finalized = True
+        tr.finish()
+        TRACES.put(tr)
+        clear_trace()
+
     try:
         resp = await call_next(request)
         try:
             resp.headers["X-Trace-Id"] = tr.trace_id
         except Exception:
             pass
+        body_iter = getattr(resp, "body_iterator", None)
+        if body_iter is not None:
+            async def _traced_body():
+                try:
+                    async for chunk in body_iter:
+                        yield chunk
+                finally:
+                    _finish()
+            resp.body_iterator = _traced_body()
+            return resp
+        _finish()
         return resp
-    finally:
-        tr.finish()
-        TRACES.put(tr)
-        clear_trace()
+    except BaseException:
+        _finish()
+        raise
 
 
 async def _metrics_mw(request, call_next):
@@ -272,10 +295,9 @@ async def _metrics_mw(request, call_next):
 
 
 def install_middleware(app):
-    """挂载 HTTP 中间件。
-
-    顺序即执行顺序(Starlette 中间件后加先执行),必须与搬移前完全一致:
-    _api_key_guard → _gateway_mw → _trace_mw → _metrics_mw。
+    """挂载 HTTP 中间件。Starlette 后加先执行,故下面注册顺序的**执行**顺序为:
+    _metrics_mw → _gateway_mw → _api_key_guard → _trace_mw。
+    Trace 最靠近业务:未通过网关/鉴权的请求不会产生可误认的已认证业务 Trace。
     """
     if os.environ.get("FOXCLAW_API_KEY", "").strip() and _loopback_bypass_on():
         import logging
@@ -284,7 +306,7 @@ def install_middleware(app):
             "鉴权仅作用于非 loopback 客户端。"
             "设 FOXCLAW_LOOPBACK_BYPASS=0 可关闭。"
         )
+    app.middleware("http")(_trace_mw)
     app.middleware("http")(_api_key_guard)
     app.middleware("http")(_gateway_mw)
-    app.middleware("http")(_trace_mw)
     app.middleware("http")(_metrics_mw)

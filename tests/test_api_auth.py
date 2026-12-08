@@ -71,6 +71,34 @@ def main():
     print("=" * 56)
 
 
+def test_unauthenticated_requests_do_not_create_business_trace():
+    """鉴权先于 Trace:未认证请求不得创建可误认的已认证业务 Trace。"""
+    old = {k: os.environ.get(k) for k in (
+        "FOXCLAW_API_KEY", "FOXCLAW_LOOPBACK_BYPASS", "FOXCLAW_GATEWAY")}
+    os.environ["FOXCLAW_API_KEY"] = "r3-secret"
+    os.environ["FOXCLAW_LOOPBACK_BYPASS"] = "0"
+    os.environ["FOXCLAW_GATEWAY"] = "0"
+    try:
+        from foxclaw.core.tracing import TRACES
+        with TestClient(app) as c:
+            before = len(TRACES.list(limit=200))
+            blocked = c.get("/api/status")
+            assert blocked.status_code == 401
+            assert "X-Trace-Id" not in blocked.headers
+            assert len(TRACES.list(limit=200)) == before, "401 不应产生业务 Trace"
+
+            allowed = c.get("/api/status", headers={"X-API-Key": "r3-secret"})
+            assert allowed.status_code == 200
+            assert allowed.headers.get("X-Trace-Id")
+            assert len(TRACES.list(limit=200)) == before + 1
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
 def test_api_auth():
     main()
 

@@ -94,7 +94,9 @@ def _register_spine_projection(os_instance: Foxclaw):
             return
         try:
             _event_queue.put_nowait(
-                {"event": evt.topic, "data": _ws_safe_payload(evt.payload)})
+                {"event": evt.topic, "data": _ws_safe_payload(evt.payload),
+                 "ts": evt.ts, "source": evt.source,
+                 "correlation_id": evt.correlation_id})
         except Exception:
             pass
     os_instance.event_spine.project(project)

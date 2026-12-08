@@ -28,6 +28,8 @@ def test_streaming():
         with c.stream("POST", "/api/chat/stream",
                       json={"task": "简单介绍一下你自己", "agent_id": "supervisor"}) as resp:
             assert resp.status_code == 200, resp.status_code
+            tid = resp.headers.get("X-Trace-Id")
+            assert tid, "SSE 响应应带内部 X-Trace-Id"
             deltas, done = [], False
             for line in resp.iter_lines():
                 if not line or not line.startswith("data: "):
@@ -40,7 +42,11 @@ def test_streaming():
             assert len(deltas) > 0, "应有 delta 事件"
             assert done, "应以 done 收尾"
             assert "".join(deltas), "拼接应非空"
-        print(f"[2] /api/chat/stream SSE(delta={len(deltas)}, done) OK")
+        detail = c.get(f"/api/traces/{tid}").json()
+        assert detail["duration_ms"] is not None, detail
+        names = [s["name"] for s in detail["spans"]]
+        assert "llm.stream" in names, f"SSE 完成后应能看到 llm.stream span: {names}"
+        print(f"[2] /api/chat/stream SSE(delta={len(deltas)}, done, trace={tid[:8]}) OK")
 
         with c.stream("POST", "/api/chat/stream",
                       json={"task": "再来一次", "agent_id": "supervisor"}) as resp:

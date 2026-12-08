@@ -139,8 +139,9 @@ def test_ws_projection_safe_and_bounded():
         while not api._event_queue.empty():
             api._event_queue.get_nowait()
         api._register_spine_projection(os_)
-        os_.system_bus.publish("execution.completed",
-                               {"agent_id": "x", "task": "t", "result": Weird()})
+        os_.event_spine.publish("execution.completed",
+                                {"agent_id": "x", "task": "t", "result": Weird()},
+                                source="test_ws", correlation_id="corr-ws-1")
         items = []
         while not api._event_queue.empty():
             items.append(api._event_queue.get_nowait())
@@ -149,10 +150,57 @@ def test_ws_projection_safe_and_bounded():
             _json.dumps(it)
         topics = {it["event"] for it in items}
         assert "execution.completed" in topics, f"应含 execution.completed,实得 {topics}"
+        targeted = [it for it in items if it["event"] == "execution.completed"]
+        assert targeted and all(it.get("source") == "test_ws"
+                                and it.get("correlation_id") == "corr-ws-1"
+                                and isinstance(it.get("ts"), float)
+                                for it in targeted), items
         asyncio.run(os_.aclose())
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print("  ✓ 脏 result 事件经投影后队列项 JSON 安全(WS 不会静默丢连接)")
+
+
+def test_ws_receive_json_carries_correlation_envelope():
+    """真实 WS 报文顶层必须带 Event 的 ts/source/correlation_id。"""
+    old_data = os.environ.get("FOXCLAW_DATA_DIR")
+    old_key = os.environ.get("FOXCLAW_API_KEY")
+    d = tempfile.mkdtemp(prefix="spine_ws_envelope_")
+    os.environ["FOXCLAW_DATA_DIR"] = d
+    os.environ["FOXCLAW_API_KEY"] = ""
+    try:
+        import foxclaw.api as api
+        from foxclaw.api import app
+        from fastapi.testclient import TestClient
+        with TestClient(app) as client:
+            os_inst = api.current_os()
+            with client.websocket_connect("/ws/harness") as ws:
+                while not api._event_queue.empty():
+                    api._event_queue.get_nowait()
+                evt = os_inst.event_spine.publish(
+                    "r3.envelope.test", {"ok": True},
+                    source="r3-test", correlation_id="corr-r3-envelope")
+                matched = None
+                for _ in range(20):
+                    msg = ws.receive_json()
+                    if msg.get("event") == "r3.envelope.test":
+                        matched = msg
+                        break
+                assert matched is not None, "WS 未收到关联信封事件"
+                assert matched["data"] == {"ok": True}
+                assert matched["source"] == "r3-test"
+                assert matched["correlation_id"] == "corr-r3-envelope"
+                assert matched["ts"] == evt.ts
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+        if old_data is None:
+            os.environ.pop("FOXCLAW_DATA_DIR", None)
+        else:
+            os.environ["FOXCLAW_DATA_DIR"] = old_data
+        if old_key is None:
+            os.environ.pop("FOXCLAW_API_KEY", None)
+        else:
+            os.environ["FOXCLAW_API_KEY"] = old_key
 
 
 def main():

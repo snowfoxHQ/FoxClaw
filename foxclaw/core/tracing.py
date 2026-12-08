@@ -53,35 +53,51 @@ MAX_SPANS_PER_TRACE = 200
 _TP_RE = __import__("re").compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$")
 
 
-def parse_traceparent(header: str):
-    """解析入站 traceparent,返回 trace_id(32hex)或 None。非法/缺失一律 None(不信外部输入)。"""
+def parse_traceparent_info(header: str):
+    """解析入站 traceparent 为未验证的关联信息。只验格式,不授予身份/信任。"""
     if not header:
         return None
-    m = _TP_RE.match(str(header).strip().lower())
+    raw = str(header).strip()
+    m = _TP_RE.match(raw.lower())
     if not m:
         return None
-    tid = m.group(1)
-    if tid == "0" * 32:
+    tid, parent_id, flags = m.groups()
+    if tid == "0" * 32 or parent_id == "0" * 16:
         return None
-    return tid
+    return {"trace_id": tid, "parent_id": parent_id,
+            "flags": flags, "raw": f"00-{tid}-{parent_id}-{flags}"}
 
 
-def to_traceparent(trace_id: str, span_id: str | None = None) -> str:
-    """给出站请求生成 traceparent。span_id 缺省随机(本进程作为对端的 parent)。"""
+def parse_traceparent(header: str):
+    """兼容旧调用:只取外部 trace_id(32hex)。内部身份不再使用它。"""
+    info = parse_traceparent_info(header)
+    return info["trace_id"] if info else None
+
+
+def to_traceparent(trace_id: str, span_id: str | None = None,
+                   flags: str | None = None) -> str:
+    """给出站请求生成 traceparent。trace_id 必须传内部 ID,不接收外部关联值。"""
     tid = (trace_id or uuid.uuid4().hex)[:32].rjust(32, "0")
     sid = (span_id or uuid.uuid4().hex[:16])[:16].rjust(16, "0")
-    return f"00-{tid}-{sid}-01"
+    fl = (flags or "01")[:2].rjust(2, "0")
+    return f"00-{tid}-{sid}-{fl}"
 
 
 def current_traceparent():
-    """当前上下文的 traceparent(无 trace 则 None)——出站调用带上它即可跨进程接链。"""
+    """出站 traceparent:始终用服务端内部 ID;外部 parent/flags 只作关联提示。"""
     tr = _current.get()
-    return to_traceparent(tr.trace_id) if tr is not None else None
+    if tr is None:
+        return None
+    return to_traceparent(tr.trace_id, tr.root_span_id, tr.external_flags)
 
 
 class Trace:
-    def __init__(self, name: str, trace_id: str | None = None):
-        self.trace_id = trace_id or uuid.uuid4().hex
+    def __init__(self, name: str, external: dict | None = None):
+        self.trace_id = uuid.uuid4().hex
+        self.root_span_id = uuid.uuid4().hex[:16]
+        self.external_trace_id = (external or {}).get("trace_id")
+        self.external_parent_id = (external or {}).get("parent_id")
+        self.external_flags = (external or {}).get("flags")
         self.name = name
         self.start_ts = time.time()
         self._t0 = time.perf_counter()
@@ -109,6 +125,9 @@ class Trace:
             spans = list(self.spans)
         d = {
             "trace_id": self.trace_id,
+            "external_trace_id": self.external_trace_id,
+            "external_parent_id": self.external_parent_id,
+            "external_flags": self.external_flags,
             "name": self.name,
             "start_ts": self.start_ts,
             "duration_ms": round(self.duration_ms, 2) if self.duration_ms is not None else None,
@@ -136,7 +155,13 @@ class TraceStore:
             with self._conn() as c:
                 c.execute("""CREATE TABLE IF NOT EXISTS traces(
                     trace_id TEXT PRIMARY KEY, name TEXT, start_ts REAL,
-                    duration_ms REAL, span_count INTEGER, ok INTEGER, spans TEXT)""")
+                    duration_ms REAL, span_count INTEGER, ok INTEGER, spans TEXT,
+                    external_trace_id TEXT, external_parent_id TEXT,
+                    external_flags TEXT)""")
+                cols = {r[1] for r in c.execute("PRAGMA table_info(traces)")}
+                for col in ("external_trace_id", "external_parent_id", "external_flags"):
+                    if col not in cols:
+                        c.execute(f"ALTER TABLE traces ADD COLUMN {col} TEXT")
                 c.execute("CREATE INDEX IF NOT EXISTS idx_tr_ts ON traces(start_ts)")
                 c.execute("CREATE INDEX IF NOT EXISTS idx_tr_dur ON traces(duration_ms)")
         except Exception as e:
@@ -164,10 +189,15 @@ class TraceStore:
         d = tr.to_dict()
         try:
             with self._conn() as c:
-                c.execute("INSERT OR REPLACE INTO traces VALUES(?,?,?,?,?,?,?)",
+                c.execute("INSERT INTO traces "
+                          "(trace_id,name,start_ts,duration_ms,span_count,ok,spans,"
+                          "external_trace_id,external_parent_id,external_flags) "
+                          "VALUES(?,?,?,?,?,?,?,?,?,?)",
                           (tr.trace_id, tr.name, tr.start_ts, tr.duration_ms,
                            d["span_count"], 0 if tr.has_error() else 1,
-                           json.dumps(d["spans"], ensure_ascii=False)))
+                           json.dumps(d["spans"], ensure_ascii=False),
+                           tr.external_trace_id, tr.external_parent_id,
+                           tr.external_flags))
                 c.execute("DELETE FROM traces WHERE trace_id IN ("
                           "SELECT trace_id FROM traces ORDER BY start_ts DESC "
                           "LIMIT -1 OFFSET ?)", (_retain(),))
@@ -200,14 +230,18 @@ class TraceStore:
             return None
         try:
             with self._conn() as c:
-                row = c.execute("SELECT trace_id,name,start_ts,duration_ms,span_count,spans "
-                                "FROM traces WHERE trace_id=?", (trace_id,)).fetchone()
+                row = c.execute(
+                    "SELECT trace_id,name,start_ts,duration_ms,span_count,spans,"
+                    "external_trace_id,external_parent_id,external_flags "
+                    "FROM traces WHERE trace_id=?", (trace_id,)).fetchone()
         except Exception:
             return None
         if not row:
             return None
         return {"trace_id": row[0], "name": row[1], "start_ts": row[2],
                 "duration_ms": row[3], "span_count": row[4],
+                "external_trace_id": row[6], "external_parent_id": row[7],
+                "external_flags": row[8],
                 "spans": json.loads(row[5] or "[]"), "persisted": True}
 
     def query(self, limit: int = 30, slow_ms: float | None = None, errors_only: bool = False):
@@ -256,12 +290,20 @@ def _attrs(d: dict) -> list:
 def _trace_to_otlp(tr: "Trace") -> dict:
     """把一条 Trace 转成 OTLP/JSON。根 span 代表整个请求,其余作为其子 span。"""
     t_ns = lambda sec: str(int(sec * 1_000_000_000))
-    root_id = uuid.uuid4().hex[:16]
+    root_id = tr.root_span_id
     dur = (tr.duration_ms or 0.0) / 1000.0
+    external_attrs = {"association.unverified": True}
+    if tr.external_trace_id:
+        external_attrs["external.trace_id"] = tr.external_trace_id
+    if tr.external_parent_id:
+        external_attrs["external.parent_id"] = tr.external_parent_id
+    if tr.external_flags:
+        external_attrs["external.flags"] = tr.external_flags
     spans = [{
         "traceId": tr.trace_id, "spanId": root_id, "name": tr.name, "kind": 2,
         "startTimeUnixNano": t_ns(tr.start_ts),
         "endTimeUnixNano": t_ns(tr.start_ts + dur),
+        "attributes": _attrs(external_attrs),
         "status": {"code": 2 if tr.has_error() else 1},
     }]
     for s in tr.to_dict()["spans"]:
@@ -338,9 +380,9 @@ OTLP = _OtlpExporter()
 TRACES = TraceStore()
 
 
-def start_trace(name: str, trace_id: str | None = None) -> Trace:
-    """开一条 trace 并绑到当前上下文(由 API 中间件按请求调用)。"""
-    tr = Trace(name, trace_id)
+def start_trace(name: str, external: dict | None = None) -> Trace:
+    """开一条 trace 并绑到当前上下文。内部 ID 永远服务端生成,外部只作关联信息。"""
+    tr = Trace(name, external)
     _current.set(tr)
     return tr
 

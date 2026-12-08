@@ -29,6 +29,8 @@ def test_task_stream():
         with c.stream("POST", "/api/task/stream",
                       json={"task": "帮我分析一下本月开销", "agent_id": "office"}) as resp:
             assert resp.status_code == 200, resp.status_code
+            tid = resp.headers.get("X-Trace-Id")
+            assert tid, "SSE 响应应带内部 X-Trace-Id"
             stages, deltas, results, errors = [], [], [], []
             for line in resp.iter_lines():
                 if not line or not line.startswith("data: "):
@@ -43,7 +45,13 @@ def test_task_stream():
             assert len(deltas) > 0, "应有 act 逐 token delta 事件(证明流式透传经端点打通)"
             assert len(results) == 1, f"应恰有一个最终 result 事件,实得 {len(results)}"
             assert results[0].get("agent") == "office" and "result" in results[0], results[0]
-        print(f"[1] /api/task/stream SSE(stage={len(stages)} delta={len(deltas)} result=1) OK")
+        detail = c.get(f"/api/traces/{tid}").json()
+        assert detail["duration_ms"] is not None, detail
+        names = [s["name"] for s in detail["spans"]]
+        assert "stage.recall" in names and "stage.act" in names, names
+        assert any(n.startswith("llm.") for n in names), names
+        print(f"[1] /api/task/stream SSE(stage={len(stages)} delta={len(deltas)} "
+              f"result=1 trace={tid[:8]}) OK")
 
         with c.stream("POST", "/api/task/stream",
                       json={"task": "随便问问", "agent_id": "supervisor"}) as resp:

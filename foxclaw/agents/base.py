@@ -8,6 +8,7 @@ CognitiveAgent — 认知增强 Agent 基类
   - 共享的 Anthropic LLM 接口
 """
 
+import contextvars
 import threading
 import uuid
 from typing import TYPE_CHECKING, Any
@@ -1073,7 +1074,9 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
                 _act_stream.reset(token)
                 bridge.put(_SENTINEL)
 
-        _threading.Thread(target=_worker, daemon=True, name="task-stream").start()
+        _ctx = contextvars.copy_context()
+        _threading.Thread(target=_ctx.run, args=(_worker,),
+                          daemon=True, name="task-stream").start()
         while True:
             item = bridge.get()
             if item is _SENTINEL:
