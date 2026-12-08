@@ -77,6 +77,23 @@ class ServeClient :
         with self ._health_lock :
             return dict (self ._health )
 
+    def health_stale (self )->bool :
+        with self ._health_lock :
+            checked_at =self ._health .get ("checked_at")
+        if checked_at is None :
+            return True
+        try :
+            age =time .time ()-float (checked_at )
+        except (TypeError ,ValueError ):
+            return True
+        return age >=self .health_interval
+
+    def probe_if_stale (self )->bool :
+        if not self .health_stale ():
+            return False
+        self .probe ()
+        return True
+
     @property
     def executor_mode (self )->str |None :
         """租户执行模式(health 能力明细): 'client'=client_delegated / 'server' / None=未知。

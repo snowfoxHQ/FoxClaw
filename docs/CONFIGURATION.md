@@ -105,6 +105,7 @@ Write operations can run locally or be handled by a governed execution service:
 | `FOXCLAW_SERVE_TOKEN` | Credential for the governance service; takes precedence over `FOXCLAW_SERVE_TOKEN_FILE` | Blank |
 | `FOXCLAW_SERVE_TOKEN_FILE` | Credential file path; read only when the above is unset, whitespace stripped | Blank |
 | `FOXCLAW_SERVE_HEALTH_INTERVAL` | Health check interval (seconds) | `30` |
+| `FOXCLAW_SERVE_STRICT_DOWNGRADE` | Set to 1 to enable strict downgrade protection: `auto` refuses local fallback when Serve is unhealthy; blank keeps the default fallback | Blank |
 
 Operations requiring audit never run locally, and unavailability of the governance service does not bypass safety restrictions. Do not put credentials in code, logs, or shared configuration; point `FOXCLAW_SERVE_TOKEN_FILE` to a file readable only by the service account.
 

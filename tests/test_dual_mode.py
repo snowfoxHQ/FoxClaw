@@ -4,6 +4,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import logging
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -81,11 +82,11 @@ class _AskUnlessConfirmedGate :
         allowed =ok ,decision_id ="real-decision-1")
 
 
-def _executor (mode ,health ="ok",client =None ):
+def _executor (mode ,health ="ok",client =None ,strict_downgrade =None ):
     client =client or FakeServe (health =health )
     executor =GovernanceExecutor (
     backend =mode ,serve_url ="https://serve.example/mcp",token ="test-secret",
-    client =client ,start_monitor =False )
+    client =client ,strict_downgrade =strict_downgrade ,start_monitor =False )
     executor .probe ()
     return executor ,client
 
@@ -344,6 +345,46 @@ def test_degraded_local_execution_warns_transparently ():
     res =adapter .invoke (skill ,{"recipient":"a","body":"hi"})
     assert res .execution_backend =="local"
     assert res .output .get ("execution_warning"),"降级执行必须透明携带告警"
+
+
+@pytest .mark .parametrize ("health",["degraded","unreachable" ])
+def test_auto_strict_blocks_when_serve_unavailable (health ):
+    executor ,fake =_executor ("auto",health =health ,strict_downgrade =True )
+    adapter ,skill ,_ =_adapter (executor )
+    result =adapter .invoke (skill ,{"recipient":"a","body":"hi" })
+    assert result .execution_backend =="blocked"
+    assert "strict"in result .message
+    assert not any (name =="serve_submit_action"for name ,_ in fake .calls )
+
+
+def test_auto_strict_switch_defaults_off (monkeypatch ):
+    monkeypatch .delenv ("FOXCLAW_SERVE_STRICT_DOWNGRADE",raising =False )
+    executor ,_ =_executor ("auto",health ="unreachable" )
+    assert executor .strict_downgrade is False
+    skill =SkillSpec (id ="x",name ="",description ="",side_effect ="write" )
+    assert executor .route (skill ).backend =="local"
+
+
+def test_auto_strict_switch_reads_env (monkeypatch ):
+    monkeypatch .setenv ("FOXCLAW_SERVE_STRICT_DOWNGRADE","1" )
+    executor ,_ =_executor ("auto",health ="unreachable" )
+    assert executor .strict_downgrade is True
+    skill =SkillSpec (id ="x",name ="",description ="",side_effect ="write" )
+    assert executor .route (skill ).backend =="blocked"
+
+
+def test_stale_health_is_reprobed_without_per_execution_probe ():
+    executor ,fake =_executor ("auto",health ="unreachable" )
+    skill =SkillSpec (id ="x",name ="",description ="",side_effect ="write" )
+    assert executor .route (skill ).backend =="local"
+    health_calls =[name for name ,_ in fake .calls ].count ("serve_health" )
+    fake .health_status ="ok"
+    with executor .svc ._health_lock :
+        executor .svc ._health ["checked_at"]=time .time ()-executor .svc .health_interval -1
+    assert executor .route (skill ).backend =="serve"
+    assert [name for name ,_ in fake .calls ].count ("serve_health" )==health_calls +1
+    assert executor .route (skill ).backend =="serve"
+    assert [name for name ,_ in fake .calls ].count ("serve_health" )==health_calls +1
 
 
 @pytest .mark .parametrize ("mode,expected",[

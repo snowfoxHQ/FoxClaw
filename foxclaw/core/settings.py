@@ -148,6 +148,8 @@ SPECS: tuple[Opt, ...] = (
         "包含 Serve bearer token 的受保护文件路径"),
     Opt("FOXCLAW_SERVE_HEALTH_INTERVAL", "float", 30.0, "执行治理",
         "Serve 健康检查间隔（秒）", lo=0.1),
+    Opt("FOXCLAW_SERVE_STRICT_DOWNGRADE", "str", "", "执行治理",
+        "1/true/yes 开启:auto 模式 Serve 不健康时 blocked,不再本地降级"),
 )
 
 SPEC_BY_NAME: dict[str, Opt] = {o.name: o for o in SPECS}

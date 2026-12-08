@@ -105,6 +105,7 @@
 | `FOXCLAW_SERVE_TOKEN` | 访问治理服务的凭证，优先级高于 `FOXCLAW_SERVE_TOKEN_FILE` | 空 |
 | `FOXCLAW_SERVE_TOKEN_FILE` | 凭证文件路径，仅在未设置上面的凭证时读取，去除首尾空白 | 空 |
 | `FOXCLAW_SERVE_HEALTH_INTERVAL` | 健康检查间隔（秒） | `30` |
+| `FOXCLAW_SERVE_STRICT_DOWNGRADE` | 设为 1 开启严格降级保护：`auto` 模式在 Serve 不健康时拒绝本地降级；留空保持默认降级 | 空 |
 
 需要审计的操作不会在本地执行；治理服务不可用时，这类操作不会绕过安全限制。不要把凭证写入代码、日志或共享配置；推荐把 `FOXCLAW_SERVE_TOKEN_FILE` 指向仅服务账户可读的文件。
 

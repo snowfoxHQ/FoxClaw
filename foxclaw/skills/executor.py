@@ -20,10 +20,14 @@ class GovernanceExecutor :
     def __init__ (self ,backend :str |None =None ,*,serve_url :str |None =None ,
     token :str |None =None ,token_file :str |None =None ,
     health_interval :float |None =None ,client =None ,
-    start_monitor :bool =True ):
+    strict_downgrade :bool |None =None ,start_monitor :bool =True ):
         selected =(backend or os .environ .get ("FOXCLAW_EXECUTION_BACKEND","local")).strip ().lower ()
         if selected not in {"local","serve","auto"}:
             raise ValueError ("FOXCLAW_EXECUTION_BACKEND 只能是 local、serve 或 auto")
+        if strict_downgrade is None :
+            raw_strict =os .environ .get ("FOXCLAW_SERVE_STRICT_DOWNGRADE","" ).strip ().lower ()
+            strict_downgrade =raw_strict in {"1","true","yes"}
+        self .strict_downgrade =bool (strict_downgrade )
         self .execution_backend :Literal ["local","serve","auto"]=selected
         self .svc =ServeClient (serve_url =serve_url ,token =token ,token_file =token_file ,
         health_interval =health_interval ,client =client ,
@@ -102,6 +106,8 @@ class GovernanceExecutor :
             # client_delegated 执行能力时放行提交:审批后由认领通道本地精确执行
             # (claim_and_execute),凭证经 Broker 注入,Serve 全链路只见证据。
             # 能力未知/服务端执行 → 维持不变量(serve→blocked / auto→固定本地)。
+        if configured !="local":
+            self .svc .probe_if_stale ()
         if getattr (skill ,"secret_ref","")and self .svc .executor_mode !="client":
             if configured =="serve":
                 return RouteDecision (
@@ -121,6 +127,10 @@ class GovernanceExecutor :
             return RouteDecision ("serve")
         if health =="ok":
             return RouteDecision ("serve")
+        if self .strict_downgrade :
+            return RouteDecision (
+            "blocked",
+            f"Serve 健康状态为 {health }；strict 降级保护开启，auto 模式拒绝本地降级")
         if getattr (skill ,"requires_audit",False ):
             return RouteDecision ("blocked",f"此操作要求企业审计；Serve 状态为 {health }，拒绝本地降级")
         self .svc ._record_degradation (getattr (skill ,"id",""),health )
