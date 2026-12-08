@@ -21,8 +21,10 @@ from __future__ import annotations
 import json
 import os
 import sys
+import threading
 import time
-from dataclasses import dataclass, field, asdict
+from collections import deque
+from dataclasses import dataclass, field, asdict, replace
 
 
 def _pid_alive(pid: int) -> bool:
@@ -112,6 +114,8 @@ class RestartRecovery:
         self._active: dict[str, TaskRecord] = {}
         self._spine = spine
         self._fsync = fsync
+        self._events: deque = deque(maxlen=100)
+        self._event_lock = threading.Lock()
         os.makedirs(os.path.dirname(log_path) or ".", exist_ok=True)
 
     def task_started(self, task_id: str, description: str,
@@ -273,7 +277,7 @@ class RestartRecovery:
             if kind == "finish":
                 records[tid].finished = ev.get("finished", 0)
 
-    def plan_recovery(self, interrupted: list | None = None) -> RecoveryPlan:
+    def plan_recovery(self, interrupted: list | None = None, emit: bool = True) -> RecoveryPlan:
         """给中断任务分类,返回恢复计划(不改 scan_interrupted 的返回,兼容)。
 
         分类规则:
@@ -304,21 +308,17 @@ class RestartRecovery:
                 "reason": "crash_or_restart",
                 "action": action,
             })
-            self._emit_recovery_event(rec, action)
+            if emit:
+                self._emit_recovery_event(rec, action)
         return plan
 
     def _emit_recovery_event(self, rec: TaskRecord, action: str):
-        if self._spine is None:
-            return
-        try:
-            self._spine.publish("recovery.plan", {
-                "task_id": rec.task_id,
-                "action": action,
-                "channel": rec.channel,
-                "boot_id": self.boot_id,
-            }, source="recovery")
-        except Exception:
-            pass
+        self.emit_event("recovery.plan", {
+            "task_id": rec.task_id,
+            "action": action,
+            "channel": rec.channel,
+            "boot_id": self.boot_id,
+        })
 
     def _append(self, entry: dict):
         """追加一条日志(崩溃安全:单行 append)。fsync 可配:默认开(崩溃安全),
@@ -329,8 +329,13 @@ class RestartRecovery:
                 f.flush()
                 if self._fsync:
                     os.fsync(f.fileno())
-        except Exception:
-            pass
+        except Exception as e:
+            self.emit_event("recovery.checkpoint_failed", {
+                "log_event": str(entry.get("event") or ""),
+                "task_id": str(entry.get("task_id") or ""),
+                "error_type": type(e).__name__,
+                "error": str(e)[:200],
+            })
 
     def compact_log(self, keep_recent_days: float = 7):
         """压实日志:丢弃已完成且超过 N 天的记录,防文件无限膨胀。
@@ -407,6 +412,48 @@ class RestartRecovery:
         except Exception:
             return []
         return list(latest.values())
+
+    def emit_event(self, topic: str, payload: dict | None = None,
+                   source: str = "recovery") -> dict:
+        """记录一条恢复过程事件(内存环 + EventSpine),不写恢复日志。
+
+        写失败诊断也走这里,避免“日志写失败后再写日志”的递归。
+        """
+        evt = {"topic": topic, "payload": dict(payload or {}),
+               "source": source, "ts": time.time()}
+        with self._event_lock:
+            self._events.append(evt)
+        if self._spine is not None:
+            try:
+                self._spine.publish(topic, evt["payload"], source=source)
+            except Exception:
+                pass
+        return evt
+
+    def recent_events(self, limit: int = 50) -> list:
+        with self._event_lock:
+            items = list(self._events)
+        return items[-limit:] if limit else items
+
+    def recent_write_failures(self, limit: int = 20) -> list:
+        items = [e for e in self.recent_events(limit=0)
+                 if e.get("topic") == "recovery.checkpoint_failed"]
+        return items[-limit:] if limit else items
+
+    def interrupted_snapshot(self) -> list[TaskRecord]:
+        """只读实时回放:返回当前仍中断的任务,不追加任何事件。
+
+        与 `scan_interrupted()` 的区别:后者是启动期扫描,会把判定结果写回日志;
+        本方法仅供查询端点使用,避免“查一次状态就多一条 interrupted 事件”。
+        """
+        out: list[TaskRecord] = []
+        for rec in self._replay().values():
+            if rec.status not in ("in_progress", "interrupted"):
+                continue
+            if rec.boot_id == self.boot_id:
+                continue
+            out.append(replace(rec, status="interrupted"))
+        return out
 
     def active_count(self) -> int:
         return len(self._active)

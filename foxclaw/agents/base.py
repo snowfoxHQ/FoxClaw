@@ -53,7 +53,36 @@ from .mixins.tool_exec import ToolExecMixin
 __all__ = [
     "CognitiveAgent", "HarnessBlockedError", "KERNEL_PROMPT",
     "_suppress_memory", "_act_stream", "_taint_get", "_taint_raise", "_taint_reset",
+    "_resume_status_of", "_count_resumed_hits",
 ]
+
+_RESUME_FAILURE_KEYS = ("cache_load_failed", "context_load_failed",
+                        "context_resume_failed", "recovery_unavailable")
+
+
+def _resume_status_of(requested: bool, cache: dict, hits: int, diag: dict) -> str:
+    """恢复响应标签:只描述发生了什么,不改变是否执行/复用。"""
+    if not requested:
+        return "not_requested"
+    if any((diag or {}).get(k) for k in _RESUME_FAILURE_KEYS):
+        return "failed"
+    if not cache:
+        return "cache_empty"
+    if hits <= 0:
+        return "no_hits"
+    return "success"
+
+
+def _count_resumed_hits(tool_trace: list) -> int:
+    """统计实际复用步数(来自既有 tool_trace 的 RESUMED 标记,不重跑/不改算法)。"""
+    total = 0
+    for entry in tool_trace or []:
+        if not isinstance(entry, dict) or entry.get("stage") != "executed":
+            continue
+        for step in entry.get("steps") or []:
+            if isinstance(step, dict) and str(step.get("verified") or "") == "RESUMED":
+                total += 1
+    return total
 
 
 def _plan_payload(ctx) -> dict | None:
@@ -564,12 +593,15 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
         except Exception:
             pass
 
-    def _load_resume_cache(self, task_id: str) -> dict:
+    def _load_resume_cache(self, task_id: str, diag: dict | None = None) -> dict:
         """装载上次运行已完成的工具步骤 → {步骤指纹: {"name", "result"}}。
 
         只收「成功 + 未被截断」的步:失败步复用了等于把失败当完成,截断结果复用了等于
         喂给模型半份事实 —— 宁可不复用(重跑),也不给错的上下文。
+        diag 只记录可见性诊断,不改变筛选规则或返回值。
         """
+        if diag is None:
+            diag = {}
         rec = getattr(self, "_recovery", None)
         if rec is None or not task_id:
             return {}
@@ -581,31 +613,52 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
                 res = st.get("result")
                 if isinstance(res, str) and res.strip():
                     cache[st["key"]] = {"name": st.get("name", ""), "result": res}
-        except Exception:
+        except Exception as e:
+            diag["cache_load_failed"] = f"{type(e).__name__}: {e}"[:200]
             return {}
+        if not cache:
+            diag["cache_empty"] = True
         return cache
 
     def _task_context_start(self, session_id: str, task: str,
-                            constraints, resume_tid: str = "", channel_plan=None):
+                            constraints, resume_tid: str = "", channel_plan=None,
+                            diag: dict | None = None):
         """创建/恢复 TaskContext。
 
         恢复路径:约束与验收条件以**已落盘快照**为权威——续跑调用方传新约束不生效,
         防「恢复时放宽约束」。fail-safe:快照损坏/缺失时按新建处理,不阻塞任务。
+        diag 只记录可见性诊断,不改变恢复行为。
         """
         from ..core.task_context import TaskContext
+        if diag is None:
+            diag = {}
         rec = getattr(self, "_recovery", None)
+        if resume_tid and rec is None:
+            diag["recovery_unavailable"] = "recovery not attached"
         if resume_tid and rec is not None:
             prev = {}
             try:
                 prev = rec.task_state_of(resume_tid)
-            except Exception:
-                prev = {}
+            except Exception as e:
+                diag["context_load_failed"] = f"{type(e).__name__}: {e}"[:200]
+            if not prev:
+                diag["context_snapshot_empty"] = True
             if prev:
                 try:
                     return TaskContext.from_resumed(prev, session_id)
-                except Exception:
-                    pass
+                except Exception as e:
+                    diag["context_resume_failed"] = f"{type(e).__name__}: {e}"[:200]
         return TaskContext.create(session_id, task, constraints, channel_plan=channel_plan)
+
+    def _emit_recovery_process(self, topic: str, payload: dict) -> None:
+        """发恢复过程事件;没有 Recovery 附着时静默降级,不影响任务。"""
+        rec = getattr(self, "_recovery", None)
+        emitter = getattr(rec, "emit_event", None)
+        if callable(emitter):
+            try:
+                emitter(topic, payload, source="recovery")
+            except Exception:
+                pass
 
     def _save_task_state(self, session_id: str, tc) -> None:
         """TaskContext 快照落盘(经 recovery 的 JSONL 追加通道,fail-safe)。"""
@@ -684,8 +737,28 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
             _inject_parts.append(_pref)
         _inject_tok = _reasoning_inject.set("\n\n".join(_inject_parts)) if _inject_parts else None
         _resume_tid = str(context.get("_resume_task_id") or "").strip()
-        _resume_cache = self._load_resume_cache(_resume_tid) if _resume_tid else {}
+        _resume_diag: dict = {}
+        if _resume_tid:
+            self._emit_recovery_process("recovery.resume_claim", {
+                "task_id": _resume_tid,
+                "session_id": session_id,
+                "channel": str(context.get("channel") or ""),
+                "claim_enforced": False,
+            })
+        _resume_cache = self._load_resume_cache(_resume_tid, diag=_resume_diag) if _resume_tid else {}
         _resume_tok = _resume_steps.set(_resume_cache) if _resume_cache else None
+
+        def _resume_payload(hits: int) -> dict:
+            status = _resume_status_of(bool(_resume_tid), _resume_cache, hits, _resume_diag)
+            out = {"resume_status": status, "resumed_steps": int(hits)}
+            if _resume_tid:
+                out["resumed_from"] = _resume_tid
+                out["resume_cache_entries"] = len(_resume_cache)
+            if status == "failed":
+                reasons = [_resume_diag[k] for k in _RESUME_FAILURE_KEYS
+                           if _resume_diag.get(k)]
+                out["resume_error"] = "; ".join(reasons)[:300]
+            return out
         # 任务级结构化状态随任务创建/恢复。constraints 优先取显式参数,
         # 其次 context['_constraints'](HTTP 路径免改签名);恢复路径下约束/验收条件以已
         # 落盘快照为权威(_task_context_start),防「恢复时放宽约束」。
@@ -694,7 +767,14 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
         _chan_plan = context.get("_channel_plan") if isinstance(
             context.get("_channel_plan"), dict) else None
         _tc = self._task_context_start(session_id, task, _constraints, _resume_tid,
-                                       channel_plan=_chan_plan)
+                                       channel_plan=_chan_plan, diag=_resume_diag)
+        if _resume_tid and _resume_status_of(True, _resume_cache, 0, _resume_diag) == "failed":
+            self._emit_recovery_process("recovery.resume_failed", {
+                "task_id": _resume_tid,
+                "session_id": session_id,
+                "reason": "; ".join(_resume_diag[k] for k in _RESUME_FAILURE_KEYS
+                                    if _resume_diag.get(k))[:300],
+            })
         self._save_task_state(session_id, _tc)
         # 挂当前任务状态(contextvar 隔离,并发任务互不串写):
         # _settle 据此把已核验的文件产物落 artifacts,供终局结构检查
@@ -736,9 +816,7 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
             _plan = _plan_payload(ctx)
             if _plan:
                 resp["plan"] = _plan
-            if _resume_cache:
-                resp["resumed_from"] = _resume_tid
-                resp["resumed_steps"] = len(_resume_cache)
+            resp.update(_resume_payload(_count_resumed_hits(_tool_trace)))
             if ctx.interrupted:
                 resp["interrupted"] = True
             skill_status = (ctx.extra or {}).get("skill_status")
@@ -822,7 +900,8 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
                 pass
             self._on_task_settled(session_id, "BLOCKED")
             return {"error": "harness_blocked", "reason": e.result.reason,
-                    "session_id": session_id, "task_status": "BLOCKED"}
+                    "session_id": session_id, "task_status": "BLOCKED",
+                    **_resume_payload(0)}
         except Exception:
             try:  # 异常路径落 FAILED 终态快照(fail-safe)
                 _tc.set_status("FAILED")

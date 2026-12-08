@@ -115,6 +115,7 @@ def test_run_task_constraints_survive_create_and_resume():
         os_ = Foxclaw(data_dir=d, shadow_rounds=50)
         cons = ["保留原始工作表", "结果存到指定目录"]
         r = asyncio.run(os_.finance.run_task("整理三个文件的数据", constraints=cons))
+        assert r["resume_status"] == "not_requested" and r["resumed_steps"] == 0
         tc = r["task_context"]
         assert tc["constraints"] == cons                      # 新建:约束进状态对象
         assert tc["status"] == r["task_status"]               # 终态快照随结算落盘
@@ -124,6 +125,10 @@ def test_run_task_constraints_survive_create_and_resume():
         r2 = asyncio.run(os_.finance.run_task(
             "整理三个文件的数据", context={"_resume_task_id": r["session_id"]},
             constraints=["随便处理"]))
+        assert r2["resume_status"] in ("cache_empty", "no_hits", "success")
+        assert r2["resumed_from"] == r["session_id"]
+        if r2["resume_status"] == "success":
+            assert r2["resumed_steps"] > 0
         tc2 = r2["task_context"]
         assert tc2["constraints"] == cons
         assert tc2["resumed_from"] == r["session_id"]

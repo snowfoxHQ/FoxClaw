@@ -9,13 +9,19 @@
 
 from __future__ import annotations
 
+import os
 import types
 
 import pytest
+from fastapi.testclient import TestClient
 
-from foxclaw.agents.base import CognitiveAgent
+import foxclaw.api as _api
+from foxclaw.agents.base import (
+    CognitiveAgent, _count_resumed_hits, _resume_status_of,
+)
 from foxclaw.agents.mixins import _context, tool_exec
 from foxclaw.core.recovery import RestartRecovery
+from foxclaw.kernel.spine import EventSpine
 
 
 class _Rec:
@@ -152,3 +158,93 @@ def test_lifecycle_hooks_record_for_any_agent() -> None:
     CognitiveAgent._on_session_started(types.SimpleNamespace(), "t1", "x", {})
     CognitiveAgent._on_task_settled(types.SimpleNamespace(), "t1", "done")
     CognitiveAgent._record_stage(types.SimpleNamespace(), "t1", "recall")
+
+
+def test_checkpoint_write_failure_is_observable(tmp_path) -> None:
+    spine = EventSpine(history_limit=20)
+    rec = RestartRecovery(str(tmp_path), spine=spine, fsync=False)
+    rec.record_step("t-write-fail", {"kind": "tool", "key": "k", "result": "r"})
+
+    failures = rec.recent_write_failures()
+    assert len(failures) == 1
+    assert failures[0]["topic"] == "recovery.checkpoint_failed"
+    assert failures[0]["payload"]["log_event"] == "step"
+    assert failures[0]["payload"]["task_id"] == "t-write-fail"
+    events = spine.history("recovery.checkpoint_failed")
+    assert len(events) == 1 and events[0]["payload"]["task_id"] == "t-write-fail"
+
+
+def test_interrupted_snapshot_is_live_and_read_only(tmp_path) -> None:
+    log = tmp_path / "task_log.jsonl"
+    writer = RestartRecovery(str(log), boot_id="boot-old", fsync=False)
+    writer.task_started("t-live", "老任务")
+    reader = RestartRecovery(str(log), boot_id="boot-new", fsync=False)
+
+    first = reader.interrupted_snapshot()
+    assert [t.task_id for t in first] == ["t-live"]
+    raw = log.read_text(encoding="utf-8")
+    assert '"event": "interrupted"' not in raw, "只读查询不得追加 interrupted 事件"
+
+    writer.task_finished("t-live", status="done")
+    assert reader.interrupted_snapshot() == [], "终态任务必须实时从中断清单消失"
+
+
+def test_resume_status_labels_and_actual_hits() -> None:
+    assert _resume_status_of(False, {}, 0, {}) == "not_requested"
+    assert _resume_status_of(True, {}, 0, {}) == "cache_empty"
+    assert _resume_status_of(True, {"k": {}}, 0, {}) == "no_hits"
+    assert _resume_status_of(True, {"k": {}}, 1, {}) == "success"
+    assert _resume_status_of(True, {"k": {}}, 1,
+                             {"cache_load_failed": "boom"}) == "failed"
+    trace = [{"stage": "executed", "steps": [
+        {"verified": "RESUMED"}, {"verified": "verified"},
+        {"verified": "RESUMED"},
+    ]}]
+    assert _count_resumed_hits(trace) == 2
+
+
+def test_resume_diagnostics_do_not_change_behavior() -> None:
+    class _BrokenRecovery:
+        def steps_of(self, task_id):
+            raise RuntimeError("bad steps")
+
+        def task_state_of(self, task_id):
+            raise RuntimeError("bad snapshot")
+
+    agent = types.SimpleNamespace(_recovery=_BrokenRecovery())
+    cache_diag: dict = {}
+    assert CognitiveAgent._load_resume_cache(agent, "t1", diag=cache_diag) == {}
+    assert "cache_load_failed" in cache_diag
+    ctx_diag: dict = {}
+    tc = CognitiveAgent._task_context_start(
+        agent, "new", "任务", None, "t1", diag=ctx_diag)
+    assert tc.task_id == "new" and "context_load_failed" in ctx_diag
+
+
+def test_recovery_status_http_is_live(tmp_path) -> None:
+    log = tmp_path / "task_log.jsonl"
+    writer = RestartRecovery(str(log), boot_id="boot-old", fsync=False)
+    writer.task_started("t-http", "老任务")
+    live = RestartRecovery(str(log), boot_id="boot-new", fsync=False)
+    fake_os = types.SimpleNamespace(
+        recovery=live, interrupted_tasks=[], recovery_plan=None)
+    previous = _api.current_os()
+    previous_key = os.environ.pop("FOXCLAW_API_KEY", None)
+    client = TestClient(_api.app)
+    try:
+        _api.set_os_instance(fake_os)
+        first = client.get("/api/recovery/status")
+        assert first.status_code == 200, first.text
+        body = first.json()
+        assert body["source"] == "live_replay"
+        assert "t-http" in [x["task_id"] for x in body["interrupted"]]
+
+        writer.task_finished("t-http", status="done")
+        second = client.get("/api/recovery/status")
+        assert second.status_code == 200, second.text
+        assert "t-http" not in [x["task_id"] for x in second.json()["interrupted"]]
+    finally:
+        client.close()
+        _api.set_os_instance(previous)
+        if previous_key is not None:
+            os.environ["FOXCLAW_API_KEY"] = previous_key
