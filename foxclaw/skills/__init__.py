@@ -213,7 +213,6 @@ class SkillAdapter :
         self ._loop_detectors :dict ={}
         self ._loop_lock =threading .RLock ()
         self ._loop_detectors_max =256
-        self ._claim_pending :dict ={}
 
     def _detector_for (self ,session_key :Optional [str ]):
         """取当前会话的循环检测器(按 session 分槽);无会话用共享默认槽(向后兼容)。"""
@@ -431,43 +430,95 @@ class SkillAdapter :
             # ── 客户端委派：认领执行(claim → 本地精确执行 → report) ──
 
     def claim_and_execute (self ,skill :SkillSpec ,contract_id :str ,*,
-    confirm_nonce :str ="")->SkillResult :
+    confirm_nonce :str ="",task_id :str ="",idempotency_key :str ="")->SkillResult :
         """认领已授权契约并本地精确执行,回报证据。
 
  - Serve 认领只证明任务被认领;本地 PolicyGate 对认领参数重新授权,需确认必须持有效 nonce;
  - decision_id 来自本地真实裁决,contract_id 只作任务关联;
  - 认领 steps/args 是被批准的精确指令,不替换不增删参数;
- - 待本地确认时缓存认领结果,避免二次认领;执行/拒绝均回报,不让契约悬死。
+ - 持久 journal 是认领/执行/回报状态的唯一依据;状态未定不重复执行或自动重放。
  """
-        cached =self ._claim_pending .get (contract_id )
-        if cached is None :
-            claimed =self .executor .claim_execution (contract_id )
+        entry =None
+        try :
+            entry =self .executor .journal_entry (contract_id )
+        except Exception :
+            entry =None
+        state =str ((entry or {}).get ("state")or "")
+
+        if entry is not None :
+            try :
+                bound =self .executor .journal_binding_matches (
+                contract_id ,task_id =task_id ,skill_id =skill .id ,
+                idempotency_key =idempotency_key )
+            except Exception :
+                bound =False
+            if not bound :
+                return SkillResult (
+                skill .id ,False ,status ="blocked" ,
+                message =f"契约 {contract_id } 的执行日志绑定不匹配(contract+idempotency_key+task),拒绝续跑",
+                execution_backend ="serve-claim",contract_id =contract_id ,
+                idempotency_key =idempotency_key )
+
+        if state in {"claiming","executing"}:
+            return SkillResult (
+            skill .id ,False ,status ="execution_uncertain" ,
+            message =f"契约 {contract_id } 的执行状态未定({ state }),不重复执行",
+            execution_backend ="serve-claim",contract_id =contract_id ,
+            idempotency_key =idempotency_key )
+        if state in {"reporting","uncertain"}:
+            evidence =entry .get ("evidence")or {}
+            if not entry .get ("evidence_fingerprint")or not evidence :
+                return SkillResult (
+                skill .id ,False ,status ="execution_uncertain" ,
+                message =f"契约 {contract_id } 的回报状态未定且证据未落盘,不重复执行",
+                execution_backend ="serve-claim",contract_id =contract_id ,
+                idempotency_key =idempotency_key )
+            return self ._report_claimed (
+            skill ,contract_id ,str (entry .get ("grant")or ""),
+            entry .get ("steps")or [],str (entry .get ("outcome")or "failed"),
+            str (entry .get ("reason")or "恢复已保存证据回报"),None ,
+            evidence =evidence ,idempotency_key =idempotency_key )
+        if state =="reported":
+            return SkillResult (
+            skill .id ,False ,status ="blocked" ,
+            message =f"契约 {contract_id } 已回报,未重复执行",
+            execution_backend ="serve-claim",contract_id =contract_id ,
+            idempotency_key =idempotency_key )
+
+        if state =="claimed":
+            grant =str (entry .get ("grant")or "")
+            steps =entry .get ("steps")or []
+        else :
+            claimed =self .executor .claim_execution (
+            contract_id ,task_id =task_id ,skill_id =skill .id ,
+            idempotency_key =idempotency_key )
+            if claimed .status =="execution_uncertain":
+                return SkillResult (
+                skill .id ,False ,status ="execution_uncertain" ,
+                message =claimed .message ,execution_backend ="serve-claim",
+                contract_id =contract_id ,idempotency_key =idempotency_key )
             if claimed .status !="executing":
                 return SkillResult (skill .id ,False ,status ="blocked",
                 message =f"认领失败({claimed .status }): {claimed .message }",
-                execution_backend ="serve",contract_id =contract_id )
+                execution_backend ="serve",contract_id =contract_id ,
+                idempotency_key =idempotency_key )
             grant =str (claimed .data .get ("execution_grant")or "")
             steps =claimed .data .get ("steps")or []
-        else :
-            grant =cached ["grant"]
-            steps =cached ["steps"]
 
         if not (len (steps )==1
         and str (steps [0 ].get ("tool")or "")==skill .id ):
-            self ._claim_pending .pop (contract_id ,None )
             reason =(f"认领计划无法映射到本地执行器(steps={len (steps )},"
             f"tool={steps [0 ].get ('tool')if steps else '?'} 不匹配"
             f"{skill .id })——未产生本地副作用")
             return self ._report_claimed (skill ,contract_id ,grant ,steps ,
-            "failed",reason ,None )
+            "failed",reason ,None ,idempotency_key =idempotency_key )
 
         step_args =dict (steps [0 ].get ("args")or {})
         action =f"skill:{skill .id }"
         if self .policy_gate is None :
-            self ._claim_pending .pop (contract_id ,None )
             reason ="Serve 认领缺少本地 PolicyGate(fail-closed)"
             return self ._report_claimed (skill ,contract_id ,grant ,steps ,
-            "failed",reason ,None )
+            "failed",reason ,None ,idempotency_key =idempotency_key )
         confirmed =False
         _nonce_reject =""
         if self .confirms is not None and confirm_nonce :
@@ -481,31 +532,35 @@ class SkillAdapter :
         mode ="strict" ,pre_approved =False )
         decision_id =str (getattr (verdict ,"decision_id","")or "")
         if not decision_id :
-            self ._claim_pending .pop (contract_id ,None )
             reason ="本地授权未产生 decision_id(fail-closed)"
             return self ._report_claimed (skill ,contract_id ,grant ,steps ,
-            "failed",reason ,None )
+            "failed",reason ,None ,idempotency_key =idempotency_key )
         if verdict .level =="deny":
-            self ._claim_pending .pop (contract_id ,None )
             reason =f"本地授权拒绝: {verdict .reason }"
             return self ._report_claimed (skill ,contract_id ,grant ,steps ,
-            "failed",reason ,None )
+            "failed",reason ,None ,idempotency_key =idempotency_key )
         if verdict .level =="confirm":
             _extra :dict ={}
             if self .confirms is not None :
                 ch =self .confirms .issue (contract_id ,action ,step_args )
                 _extra ={"confirm_nonce":ch ["nonce"],
                 "confirm_expires_at":ch ["expires_at"]}
-            self ._claim_pending [contract_id ]={"grant":grant ,"steps":steps }
             _msg ="Serve 认领后本地授权仍需用户确认(认领不等于确认)"
             if _nonce_reject :
                 _msg +=f"[上次确认码未通过:{_nonce_reject }]"
             return SkillResult (skill .id ,False ,status ="needs_confirmation",
             message =_msg ,contract_id =contract_id ,
+            idempotency_key =idempotency_key ,
             output ={"decision_id":decision_id },**_extra )
 
-        self ._claim_pending .pop (contract_id ,None )
         from ..core .execution_context import _active_tc
+
+        try :
+            self .executor .mark_executing (contract_id )
+        except Exception as exc :
+            reason =f"执行状态落盘失败({type (exc ).__name__ }),未产生本地副作用"
+            return self ._report_claimed (skill ,contract_id ,grant ,steps ,
+            "failed",reason ,None ,idempotency_key =idempotency_key )
 
         _tc_token =_active_tc .set (_ClaimedTask (contract_id ))
         _sess_token =set_loop_session (contract_id )
@@ -515,6 +570,7 @@ class SkillAdapter :
                 decision_id =decision_id )
                 res .execution_backend ="serve-claim"
                 res .contract_id =contract_id
+                res .idempotency_key =idempotency_key
                 outcome ="succeeded"if res .success else "failed"
                 reason =res .message or outcome
             except Exception as e :# 执行异常也必须回报,不能让契约悬死
@@ -523,22 +579,25 @@ class SkillAdapter :
             reset_loop_session (_sess_token )
             _active_tc .reset (_tc_token )
         return self ._report_claimed (skill ,contract_id ,grant ,steps ,
-        outcome ,reason ,res )
+        outcome ,reason ,res ,idempotency_key =idempotency_key )
 
     def _report_claimed (self ,skill :SkillSpec ,contract_id :str ,grant :str ,
     steps :list ,outcome :str ,reason :str ,
-    res :Optional [SkillResult ])->SkillResult :
+    res :Optional [SkillResult ],evidence :Optional [dict ]=None ,
+    idempotency_key :str ="")->SkillResult :
         """回报认领执行结果。证据 = 授权 steps 原样回显(逐字段一致,防 violation)。"""
-        evidence ={"action_sequence":steps ,"reason":reason }
+        evidence =evidence if evidence is not None else {"action_sequence":steps ,"reason":reason }
         reported =self .executor .report_execution (contract_id ,grant ,outcome ,evidence )
-        if reported .status =="evidence_write_failed":
+        if reported .status in {"execution_uncertain","execution_unknown","executing",
+        "pending_missing","execution_state_unpersisted","evidence_write_failed"}:
             return SkillResult (
             skill .id ,False ,status ="execution_uncertain",
-            message =(f"本地副作用已发生,但证据回报暂未落盘({reported .message });"
-            f"契约 {contract_id } 保持 executing,可用同一证据重试回报"),
+            message =(f"本地副作用已发生,但执行回报状态不确定({reported .status }: {reported .message });"
+            f"契约 {contract_id } 证据已保留,可用同一证据重试回报"),
             execution_backend ="serve-claim",contract_id =contract_id ,
+            idempotency_key =idempotency_key ,
             output ={"claimed":True ,"outcome":outcome })
-        if reported .status in {"succeeded","failed","partial","executed_unaudited"}:
+        if reported .status in {"succeeded","failed","partial","executed_unaudited","already_reported"}:
             if res is not None :
                 msg =f"认领执行已回报({reported .status })"
                 res .message =f"{res .message }；{msg }"if res .message else msg
@@ -546,12 +605,13 @@ class SkillAdapter :
             return SkillResult (skill .id ,outcome =="succeeded",
             status ="done"if outcome =="succeeded"else "blocked",
             message =reason ,execution_backend ="serve-claim",
-            contract_id =contract_id ,
+            contract_id =contract_id ,idempotency_key =idempotency_key ,
             output ={"claimed":True ,"outcome":outcome })
         return SkillResult (
         skill .id ,False ,status ="blocked",
         message =f"执行回报被拒({reported .status }): {reported .message }",
         execution_backend ="serve-claim",contract_id =contract_id ,
+        idempotency_key =idempotency_key ,
         output ={"claimed":True ,"outcome":outcome })
 
     def _dispatch (self ,skill :SkillSpec ,args :dict ,downgrade :bool ,

@@ -82,11 +82,12 @@ class _AskUnlessConfirmedGate :
         allowed =ok ,decision_id ="real-decision-1")
 
 
-def _executor (mode ,health ="ok",client =None ,strict_downgrade =None ):
+def _executor (mode ,health ="ok",client =None ,strict_downgrade =None ,journal =None ):
     client =client or FakeServe (health =health )
     executor =GovernanceExecutor (
     backend =mode ,serve_url ="https://serve.example/mcp",token ="test-secret",
-    client =client ,strict_downgrade =strict_downgrade ,start_monitor =False )
+    client =client ,strict_downgrade =strict_downgrade ,start_monitor =False ,
+    journal =journal )
     executor .probe ()
     return executor ,client
 
@@ -452,30 +453,29 @@ def test_idempotent_retry_queries_known_contract_before_submit_again ():
     assert fake .calls [1 ][1 ]["idempotency_key"]=="same-key"
 
 
-def test_expired_contract_gets_new_idempotency_key ():
-    class ExpiredThenPending (FakeServe ):
-        def __init__ (self ):
-            super ().__init__ ()
-            self .submit_count =0
-
+def test_expired_contract_is_explicit_and_not_resubmitted ():
+    class ExpiredServe (FakeServe ):
         def call_tool (self ,name ,args ):
             self .calls .append ((name ,dict (args )))
-            if name =="serve_submit_action":
-                self .submit_count +=1
-                status ="expired"if self .submit_count ==1 else "pending"
-                return {"structured":{"status":status ,"contract_id":f"c{self .submit_count }",
-                "requires_approval":True }}
             if name =="serve_health":
                 return {"structured":{"status":"ok"}}
+            if name =="serve_submit_action":
+                return {"structured":{"status":"expired",
+                "contract_id":"contract-expired","requires_approval":True }}
+            if name =="serve_query_contract":
+                return {"structured":{"status":"expired","contract_id":args ["contract_id"]}}
             raise AssertionError (name )
 
-    fake =ExpiredThenPending ()
+    fake =ExpiredServe ()
     executor ,_ =_executor ("serve",client =fake )
     skill =SkillSpec (id ="x",name ="",description ="",side_effect ="write")
-    result =executor .submit (skill ,{})
-    keys =[args ["idempotency_key"]for name ,args in fake .calls
-    if name =="serve_submit_action"]
-    assert result .status =="pending"and len (keys )==2 and keys [0 ]!=keys [1 ]
+    first =executor .submit (skill ,{},"same-key")
+    second =executor .submit (skill ,{},"same-key")
+    assert first .status =="expired"and first .category ==ServeCategory .EXPIRED
+    assert second .status =="expired"and second .category ==ServeCategory .EXPIRED
+    submits =[args for name ,args in fake .calls if name =="serve_submit_action"]
+    assert len (submits )==1 and submits [0 ]["idempotency_key"]=="same-key"
+    assert second .idempotency_key =="same-key"
 
 
 def test_timeout_is_not_blindly_retried_and_token_is_never_logged (caplog ):
@@ -992,6 +992,142 @@ def test_evidence_write_failed_is_execution_uncertain ():
     assert "重试回报"in res .message
 
 
+def test_serve_journal_survives_restart_and_blocks_second_claim (tmp_path ):
+    from foxclaw .skills .serve_journal import ServeExecutionJournal
+
+    db_path =str (tmp_path /"serve_execution_journal.db" )
+    journal =ServeExecutionJournal (db_path )
+    fake =FakeClaimServe ()
+    executor ,_ =_executor ("serve",client =fake ,journal =journal )
+    binding ={"task_id":"t1","skill_id":"send_report","idempotency_key":"key-1" }
+    first =executor .claim_execution ("contract-1",**binding )
+    assert first .status =="executing"
+    assert journal .get ("contract-1")["state"]=="claimed"
+
+    restarted =ServeExecutionJournal (db_path )
+    executor2 ,_ =_executor ("serve",client =fake ,journal =restarted )
+    second =executor2 .claim_execution ("contract-1",**binding )
+    assert second .status =="already_claimed"
+    assert [name for name ,_ in fake .calls ].count ("serve_claim_execution")==1
+    assert restarted .get ("contract-1")["state"]=="claimed"
+
+
+def test_claim_transport_error_is_durable_uncertain_and_not_retried (tmp_path ):
+    from foxclaw .skills .serve_journal import ServeExecutionJournal
+
+    class ClaimDown (FakeClaimServe ):
+        def call_tool (self ,name ,args ):
+            if name =="serve_claim_execution":
+                self .calls .append ((name ,dict (args )))
+                raise TimeoutError ("claim down")
+            return super ().call_tool (name ,args )
+
+    journal =ServeExecutionJournal (str (tmp_path /"journal.db" ))
+    fake =ClaimDown ()
+    executor ,_ =_executor ("serve",client =fake ,journal =journal )
+    binding ={"task_id":"t1","skill_id":"send_report","idempotency_key":"key-1" }
+    first =executor .claim_execution ("contract-1",**binding )
+    assert first .status =="execution_uncertain"
+    assert journal .get ("contract-1")["state"]=="uncertain"
+
+    second =executor .claim_execution ("contract-1",**binding )
+    assert second .status =="already_claimed"
+    assert [name for name ,_ in fake .calls ].count ("serve_claim_execution")==1
+
+
+def test_report_transport_error_reuses_evidence_without_replay (tmp_path ):
+    from foxclaw .skills .serve_journal import ServeExecutionJournal
+
+    class ReportDownOnce (FakeClaimServe ):
+        def __init__ (self ):
+            super ().__init__ ()
+            self .failures =1
+
+        def call_tool (self ,name ,args ):
+            if name =="serve_report_execution"and self .failures :
+                self .calls .append ((name ,dict (args )))
+                self .failures -=1
+                raise TimeoutError ("report down")
+            return super ().call_tool (name ,args )
+
+    journal =ServeExecutionJournal (str (tmp_path /"journal.db" ))
+    fake =ReportDownOnce ()
+    executor ,_ =_executor ("serve",client =fake ,journal =journal )
+    calls =[]
+    adapter ,skill =_claim_adapter (
+    executor ,handler =lambda **kw :(calls .append (dict (kw )),{"sent":True })[1 ])
+    binding ={"task_id":"t1","idempotency_key":"key-1" }
+    first =adapter .claim_and_execute (skill ,"contract-1",**binding )
+    assert first .status =="execution_uncertain"
+    assert len (calls )==1
+    first_report =_report_args (fake )
+    entry =journal .get ("contract-1")
+    assert entry ["state"]=="uncertain"and entry ["evidence"]
+
+    second =adapter .claim_and_execute (skill ,"contract-1",**binding )
+    assert second .success
+    assert len (calls )==1 ,"证据重试不得重放本地副作用"
+    reports =[args for name ,args in fake .calls if name =="serve_report_execution"]
+    assert len (reports )==2
+    assert reports [0 ]==reports [1 ]==first_report
+
+
+def test_pipeline_execution_uncertain_is_terminal_without_rollback ():
+    from foxclaw .skills .pipeline import Plan ,PlanTask ,compose
+
+    fake =FakeClaimServe (report ={
+    "contract_id":"contract-1","status":"evidence_write_failed",
+    "reason":"audit store down","retryable":True })
+    executor ,_ =_executor ("serve",client =fake )
+    calls =[]
+    registry =SkillRegistry ()
+    skill =SkillSpec (
+    id ="send_report",name ="send report",description ="发送报告",
+    side_effect ="write",
+    handler =lambda **kw :(calls .append (dict (kw )),{"sent":True })[1 ],
+    params ={"recipient":"str","body":"str"})
+    registry .register (skill )
+    adapter =SkillAdapter (registry ,policy_gate =FakeGate ("allow"),executor =executor )
+    plan_obj =Plan (intent ="发报告",
+    tasks =[PlanTask (id ="t1",name ="发报告",suggested_skill ="send_report")])
+    first =compose (plan_obj ,registry ,adapter ,confirmed =True )
+    fake ._query ={"status":"authorized"}
+    second =compose (plan_obj ,registry ,adapter ,confirmed =True ,
+    resume_state ={**first .pending_confirmation ,"resume_at":"t1" })
+
+    assert second .is_uncertain
+    assert not second .is_failed and not second .rolled_back
+    assert second .final_output .get ("execution_uncertain")is True
+    assert len (calls )==1
+
+
+def test_pipeline_resume_binding_mismatch_is_rejected ():
+    from foxclaw .skills .pipeline import Plan ,PlanTask ,compose
+
+    fake =FakeClaimServe ()
+    executor ,_ =_executor ("serve",client =fake )
+    registry =SkillRegistry ()
+    skill =SkillSpec (
+    id ="send_report",name ="send report",description ="发送报告",
+    side_effect ="write",handler =lambda **_kw :{"sent":True },
+    params ={"recipient":"str","body":"str"})
+    registry .register (skill )
+    adapter =SkillAdapter (registry ,policy_gate =FakeGate ("allow"),executor =executor )
+    plan_obj =Plan (intent ="发报告",
+    tasks =[PlanTask (id ="t1",name ="发报告",suggested_skill ="send_report")])
+    first =compose (plan_obj ,registry ,adapter ,confirmed =True )
+    fake ._query ={"status":"authorized"}
+    mismatch ={**first .pending_confirmation ,"resume_at":"t1",
+    "idempotency_key":"different-key"}
+    second =compose (plan_obj ,registry ,adapter ,confirmed =True ,
+    resume_state =mismatch )
+
+    assert second .is_failed and not second .rolled_back
+    assert "绑定校验失败"in second .final_output ["error"]
+    assert not any (name in {"serve_claim_execution","serve_report_execution"}
+    for name ,_ in fake .calls )
+
+
 def test_pipeline_resume_authorized_triggers_claim_flow ():
     from foxclaw .skills .pipeline import Plan ,PlanTask ,compose
 
@@ -1011,6 +1147,8 @@ def test_pipeline_resume_authorized_triggers_claim_flow ():
     first =compose (plan_obj ,registry ,adapter ,confirmed =True )
     assert first .pending_confirmation .get ("kind")=="serve"
     cid =first .pending_confirmation ["contract_id"]
+    assert first .pending_confirmation ["task_id"]=="t1"
+    assert first .pending_confirmation ["idempotency_key"]
     assert calls ==[],"待审批阶段不执行本地技能"
 
     fake ._query ={"status":"authorized"}# 审批通过,待原提交者认领

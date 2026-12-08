@@ -295,7 +295,11 @@ class Foxclaw :
         from .core .batch_plan import BatchPlanBroker
         self .batch_plan_broker =BatchPlanBroker ()
         from .skills .executor import GovernanceExecutor
-        self .execution_executor =GovernanceExecutor ()
+        from .skills .serve_journal import ServeExecutionJournal
+        self .serve_execution_journal =ServeExecutionJournal (
+        str (self .data_dir /"serve_execution_journal.db"))
+        self .execution_executor =GovernanceExecutor (
+        journal =self .serve_execution_journal )
         self .capabilities .register ("execution_executor",self .execution_executor )
         self .skill_adapter =SkillAdapter (
         self .skill_registry ,mcp_clients ={},policy_gate =self .policy_gate ,

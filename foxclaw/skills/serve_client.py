@@ -14,6 +14,8 @@ import uuid
 from pathlib import Path
 from urllib .parse import urlparse
 
+from .serve_execution import ServeExecutionClient
+from .serve_journal import ServeExecutionJournal
 from .serve_types import (
 _STATUS_CATEGORIES ,
 ServeCategory ,
@@ -29,7 +31,7 @@ class ServeClient :
     def __init__ (self ,*,serve_url :str |None =None ,
     token :str |None =None ,token_file :str |None =None ,
     health_interval :float |None =None ,client =None ,
-    start_monitor :bool =True ):
+    start_monitor :bool =True ,journal =None ):
         self .serve_url =(serve_url if serve_url is not None else
         os .environ .get ("FOXCLAW_SERVE_URL","")).strip ()
         raw_token =token if token is not None else os .environ .get ("FOXCLAW_SERVE_TOKEN","")
@@ -56,9 +58,9 @@ class ServeClient :
         self ._known_contracts :dict [str ,str ]={}
         self ._uncertain_keys :set [str ]=set ()
         self ._known_lock =threading .Lock ()
-        # 认领执行日志(按契约编号记录;
-        # 防止本进程重复认领,并为 evidence_write_failed 重试回报保留 grant/steps)
-        self ._execution_journal :dict [str ,dict ]={}
+        # 认领/执行/回报状态落在可注入的持久 journal(默认仅 standalone 进程内)。
+        self .journal =journal if journal is not None else ServeExecutionJournal ()
+        self ._execution =ServeExecutionClient (self ._call ,self ._category ,self .journal )
         if start_monitor and self .serve_url and self ._token :
             self ._thread =threading .Thread (target =self ._health_loop ,daemon =True ,
             name ="serve-health")
@@ -212,10 +214,12 @@ class ServeClient :
         if known_contract_id :
             try :
                 previous =self .query_contract (known_contract_id )
-                if previous .status !="expired":
-                    return ServeResult (previous .status ,previous .category ,previous .data ,
-                    previous .message ,key )
-                key =uuid .uuid4 ().hex
+                if previous .status =="expired":
+                    return ServeResult (
+                    "expired",ServeCategory .EXPIRED ,previous .data ,
+                    "Serve 契约已过期；未自动换 key 重提，需调用方显式发起新请求",key )
+                return ServeResult (previous .status ,previous .category ,previous .data ,
+                previous .message ,key )
             except Exception as exc :
                 with self ._known_lock :
                     self ._uncertain_keys .add (key )
@@ -246,23 +250,15 @@ class ServeClient :
             message =f"Serve 请求结果不确定({type (exc ).__name__ })；未自动重试",
             idempotency_key =key )
         status =str (data .get ("status")or "unknown")
-        if status =="expired":
-            key =uuid .uuid4 ().hex
-            try :
-                data =self ._call ("serve_submit_action",{
-                "action_intent":intent ,"args":operation_args ,
-                "idempotency_key":key ,
-                })
-                status =str (data .get ("status")or "unknown")
-            except Exception as exc :
-                return ServeResult ("unknown_outcome",ServeCategory .UNAVAILABLE ,
-                message =f"过期契约重新提交结果不确定({type (exc ).__name__ })；未重试",
-                idempotency_key =key )
         contract_id =str (data .get ("contract_id")or "")
         with self ._known_lock :
             self ._uncertain_keys .discard (key )
             if contract_id :
                 self ._known_contracts [key ]=contract_id
+        if status =="expired":
+            return ServeResult (
+            "expired",ServeCategory .EXPIRED ,data ,
+            "Serve 契约已过期；未自动换 key 重提，需调用方显式发起新请求",key )
         return ServeResult (status ,self ._category (status ),data ,
         str (data .get ("reason")or ""),key )
 
@@ -289,43 +285,15 @@ class ServeClient :
         # ── 客户端委派：认领/回报 ─────────────────────────────────────────
 
     def journal_entry (self ,contract_id :str )->dict |None :
-        with self ._known_lock :
-            entry =self ._execution_journal .get (contract_id )
-            return dict (entry )if entry else None
+        return self ._execution .journal_entry (contract_id )
 
-    def claim_execution (self ,contract_id :str )->ServeResult :
-        """原提交者一次性认领:返回 execution_grant + 精确 steps(未脱敏参数)。
-
-        认领响应包含未脱敏参数,调用方不得替换或增删。
-        本进程执行日志在案的契约直接拒绝二次认领(避免不确定副作用
-        之后自动重试)。
-        """
-        with self ._known_lock :
-            if contract_id in self ._execution_journal :
-                return ServeResult (
-                "already_claimed",ServeCategory .CONFLICT ,
-                {"contract_id":contract_id },
-                "本进程已认领过该契约(执行日志在案),拒绝二次认领")
-        data =self ._call ("serve_claim_execution",{"contract_id":contract_id })
-        status =str (data .get ("status")or "unknown")
-        if status =="executing":
-            with self ._known_lock :
-                self ._execution_journal [contract_id ]={
-                "claimed_at":time .time (),
-                "grant":str (data .get ("execution_grant")or ""),
-                "steps":data .get ("steps")or [],
-                }
-        return ServeResult (status ,self ._category (status ),data ,
-        str (data .get ("reason")or ""))
+    def claim_execution (self ,contract_id :str ,*,task_id :str ="",
+    skill_id :str ="",idempotency_key :str ="")->ServeResult :
+        return self ._execution .claim_execution (
+        contract_id ,task_id =task_id ,skill_id =skill_id ,
+        idempotency_key =idempotency_key )
 
     def report_execution (self ,contract_id :str ,grant :str ,outcome :str ,
     evidence :dict )->ServeResult :
-        """回报执行结果与证据。evidence.action_sequence 必须与授权 steps 逐字段
-        一致(不一致服务端判 violation);同一报告指纹幂等。"""
-        data =self ._call ("serve_report_execution",{
-        "contract_id":contract_id ,"grant":grant ,
-        "outcome":outcome ,"evidence":evidence ,
-        })
-        status =str (data .get ("status")or "unknown")
-        return ServeResult (status ,self ._category (status ),data ,
-        str (data .get ("reason")or ""))
+        return self ._execution .report_execution (
+        contract_id ,grant ,outcome ,evidence )

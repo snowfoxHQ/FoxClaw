@@ -118,6 +118,8 @@ class CompositionResult :
     needs_manual :list =field (default_factory =list )
     pending_confirmation :Optional [dict ]=None
     completed_steps :list =field (default_factory =list )
+    execution_uncertain :list =field (default_factory =list )
+    expired :list =field (default_factory =list )
 
     @property
     def is_pending (self )->bool :
@@ -127,6 +129,14 @@ class CompositionResult :
     @property
     def is_failed (self )->bool :
         return bool (self .failed )
+
+    @property
+    def is_uncertain (self )->bool :
+        return bool (self .execution_uncertain )
+
+    @property
+    def is_expired (self )->bool :
+        return bool (self .expired )
 
 
 def _build_args (skill ,task_text :str ,upstream :dict )->dict :
@@ -212,6 +222,40 @@ def _invoke (adapter ,skill ,args :dict ,confirmed :bool ,confirm_nonce :str ):
     return fn (skill ,args ,confirmed =confirmed )
 
 
+UNCERTAIN_STATUSES ={
+"execution_uncertain","execution_unknown","executing",
+"pending_missing","execution_state_unpersisted","evidence_write_failed",
+}
+
+
+def _resume_binding_error (resume_state :dict |None ,task_id :str ,skill_id :str ,
+adapter =None )->str :
+    """Serve 续跑必须同时绑定任务、幂等键和技能,禁止换契约/换任务复用。"""
+    state =resume_state or {}
+    if state .get ("kind")!="serve"or not state .get ("contract_id"):
+        return ""
+    bound_task =str (state .get ("task_id")or "")
+    if not bound_task :
+        return "待确认状态缺少 task_id"
+    if bound_task !=task_id :
+        return f"待确认 task_id 不匹配({ bound_task }!={ task_id })"
+    if not state .get ("idempotency_key"):
+        return "待确认状态缺少 idempotency_key"
+    bound_skill =str (state .get ("skill_id")or "")
+    if bound_skill and bound_skill !=skill_id :
+        return f"待确认 skill_id 不匹配({ bound_skill }!={ skill_id })"
+    if adapter is not None :
+        try :
+            bound =adapter .executor .journal_pending_binding_matches (
+            str (state ["contract_id"]) ,task_id =task_id ,skill_id =skill_id ,
+            idempotency_key =str (state ["idempotency_key"]) )
+        except Exception :
+            bound =False
+        if not bound :
+            return "待确认三元组与已记录绑定不一致"
+    return ""
+
+
 def compose (plan_obj :Plan ,registry ,adapter ,confirmed :bool =False ,
 resume_state :dict |None =None )->CompositionResult :
     """skill-composition:按计划顺序执行各 skill。
@@ -231,13 +275,14 @@ resume_state :dict |None =None )->CompositionResult :
     executed =[]
 
     resume_at =None
+    resume_task_id =resume_state .get ("resume_at")if resume_state else None
     resume_pending =resume_state or {}
     if resume_state :
         for tid ,sid ,output in resume_state .get ("completed_steps",[]):
             upstream [sid ]=output
             executed .append ((sid ,output ))
             res .completed_steps .append ((tid ,sid ,output ))
-        resume_at =resume_state .get ("resume_at")
+        resume_at =resume_task_id
 
     for i ,t in enumerate (plan_obj .tasks ,1 ):
         if resume_at :
@@ -250,6 +295,22 @@ resume_state :dict |None =None )->CompositionResult :
         skill =registry .get (sid )
         call_args =_build_args (skill ,t .name ,upstream )
         _nonce =(resume_state or {}).get ("confirm_nonce","")or ""
+        binding_error =""
+        if t .id ==resume_task_id :
+            binding_error =_resume_binding_error (resume_state ,t .id ,sid ,adapter =adapter )
+        if binding_error :
+            from .import SkillResult
+            out =SkillResult (
+            skill .id ,False ,status ="blocked" ,
+            message =f"Serve 恢复绑定校验失败: {binding_error }" ,
+            execution_backend ="blocked" ,
+            contract_id =str ((resume_state or {}).get ("contract_id")or "") ,
+            idempotency_key =str ((resume_state or {}).get ("idempotency_key")or "") )
+            res .stages .append (StageResult (stage =i ,skill_id =sid ,result =out .to_dict ()))
+            res .failed .append (t .id )
+            res .final_output ={"error":out .message ,"failed_at":t .id ,
+            "contract_id":out .contract_id ,"idempotency_key":out .idempotency_key }
+            return res
         if (t .id ==(resume_state or {}).get ("resume_at")
         and (resume_state or {}).get ("kind")=="serve"
         and (resume_state or {}).get ("contract_id")):
@@ -264,16 +325,33 @@ resume_state :dict |None =None )->CompositionResult :
                 "contract_id":resume_pending ["contract_id"]}
                 return res
             from .import SkillResult
-            if status =="authorized":
+            if status in UNCERTAIN_STATUSES :
+                out =SkillResult (
+                skill .id ,False ,status =status ,
+                message =f"Serve 契约 {resume_pending ['contract_id']} 状态不确定({status });不重复执行",
+                execution_backend ="serve-claim" ,
+                contract_id =resume_pending ["contract_id"] ,
+                idempotency_key =str (resume_pending .get ("idempotency_key")or "") )
+            elif status =="expired":
+                out =SkillResult (
+                skill .id ,False ,status ="expired" ,
+                message =f"Serve 契约 {resume_pending ['contract_id']} 已过期；未自动换 key 重提",
+                execution_backend ="serve" ,
+                contract_id =resume_pending ["contract_id"] ,
+                idempotency_key =str (resume_pending .get ("idempotency_key")or "") )
+            elif status =="authorized":
             # 客户端委派：审批通过 → 原提交者认领并本地精确执行
                 out =adapter .claim_and_execute (
-                skill ,resume_pending ["contract_id"] ,confirm_nonce =_nonce )
+                skill ,resume_pending ["contract_id"] ,confirm_nonce =_nonce ,
+                task_id =str (resume_pending .get ("task_id")or t .id) ,
+                idempotency_key =str (resume_pending .get ("idempotency_key")or "") )
             elif status not in {"succeeded","verified"}:
                 out =SkillResult (
                 skill .id ,False ,status ="blocked",
                 message =f"Serve 契约 {resume_pending ['contract_id']} 终态为 {status }",
                 execution_backend ="blocked",
-                contract_id =resume_pending ["contract_id"])
+                contract_id =resume_pending ["contract_id"] ,
+                idempotency_key =str (resume_pending .get ("idempotency_key")or "") )
             else :
                 out =SkillResult (
                 skill .id ,True ,
@@ -281,10 +359,23 @@ resume_state :dict |None =None )->CompositionResult :
                 "status":status },
                 message =f"Serve 契约已完成（{resume_pending ['contract_id']}）",
                 execution_backend ="serve",
-                contract_id =resume_pending ["contract_id"])
+                contract_id =resume_pending ["contract_id"] ,
+                idempotency_key =str (resume_pending .get ("idempotency_key")or "") )
         else :
             out =_invoke (adapter ,skill ,call_args ,confirmed ,_nonce )
         res .stages .append (StageResult (stage =i ,skill_id =sid ,result =out .to_dict ()))
+        if out .status =="expired":
+            res .expired .append (t .id )
+            res .final_output ={"expired":True ,"at":t .id ,
+            "message":out .message ,"contract_id":out .contract_id ,
+            "idempotency_key":out .idempotency_key }
+            return res
+        if out .status in UNCERTAIN_STATUSES :
+            res .execution_uncertain .append (t .id )
+            res .final_output ={"execution_uncertain":True ,"at":t .id ,
+            "message":out .message ,"contract_id":out .contract_id ,
+            "idempotency_key":out .idempotency_key }
+            return res
         if out .success :
             upstream [sid ]=out .output
             executed .append ((sid ,out .output ))
@@ -307,6 +398,17 @@ resume_state :dict |None =None )->CompositionResult :
                 "execution_backend":out .execution_backend ,
                 "idempotency_key":out .idempotency_key ,
                 })
+                try :
+                    bound =adapter .executor .journal_bind_pending (
+                    out .contract_id ,task_id =t .id ,skill_id =sid ,
+                    idempotency_key =out .idempotency_key )
+                except Exception :
+                    bound =False
+                if not bound :
+                    res .failed .append (t .id )
+                    res .final_output ={"error":"Serve 待确认三元组落盘失败,拒绝续跑",
+                    "failed_at":t .id ,"contract_id":out .contract_id }
+                    return res
             res .final_output ={
             "pending":True ,
             "at":t .id ,
@@ -345,6 +447,14 @@ class PipelineResult :
         """是否处于待确认暂停态(此时 success=False,但语义是"暂停等确认")。"""
         return self .pending_confirmation is not None
 
+    @property
+    def is_uncertain (self )->bool :
+        return bool (self .composition .get ("execution_uncertain"))
+
+    @property
+    def is_expired (self )->bool :
+        return bool (self .composition .get ("expired"))
+
 
 class AHSPipeline :
     """AHS 执行链编排器:一条龙跑通 router→planner→composition,全程过 guard+breaker+hooks。"""
@@ -374,13 +484,18 @@ class AHSPipeline :
 
         self .adapter .hooks .fire ("session_end","",{"task":task })
 
-        success =not c .failed and bool (c .stages )and not c .pending_confirmation
+        success =(not c .failed and not c .execution_uncertain and not c .expired
+        and bool (c .stages )and not c .pending_confirmation)
         if c .pending_confirmation :
             if c .pending_confirmation .get ("kind")=="serve":
                 summary =c .pending_confirmation .get ("message","已提交 Serve 审批")
             else :
                 summary =(f"执行 {len (c .stages )} 步,待确认:"
                 f"{c .pending_confirmation ['skill_id']}")
+        elif c .execution_uncertain :
+            summary =f"执行 {len (c .stages )} 步,状态不确定:{','.join (c .execution_uncertain )}"
+        elif c .expired :
+            summary =f"执行 {len (c .stages )} 步,契约已过期:{','.join (c .expired )}"
         elif c .failed :
             summary =f"执行 {len (c .stages )} 步,部分失败:{','.join (c .failed )}"
         else :
@@ -396,6 +511,7 @@ class AHSPipeline :
         "failed":c .failed ,"final":c .final_output ,
         "rolled_back":c .rolled_back ,"rollback_clean":c .rollback_clean ,
         "rollback_log":c .rollback_log ,"needs_manual":c .needs_manual ,
+        "execution_uncertain":c .execution_uncertain ,"expired":c .expired ,
         "pending_confirmation":c .pending_confirmation ,
         "completed_steps":[s [0 ]for s in c .completed_steps ]},
         success =success ,summary =summary )

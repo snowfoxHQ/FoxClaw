@@ -20,7 +20,7 @@ class GovernanceExecutor :
     def __init__ (self ,backend :str |None =None ,*,serve_url :str |None =None ,
     token :str |None =None ,token_file :str |None =None ,
     health_interval :float |None =None ,client =None ,
-    strict_downgrade :bool |None =None ,start_monitor :bool =True ):
+    strict_downgrade :bool |None =None ,start_monitor :bool =True ,journal =None ):
         selected =(backend or os .environ .get ("FOXCLAW_EXECUTION_BACKEND","local")).strip ().lower ()
         if selected not in {"local","serve","auto"}:
             raise ValueError ("FOXCLAW_EXECUTION_BACKEND 只能是 local、serve 或 auto")
@@ -31,7 +31,7 @@ class GovernanceExecutor :
         self .execution_backend :Literal ["local","serve","auto"]=selected
         self .svc =ServeClient (serve_url =serve_url ,token =token ,token_file =token_file ,
         health_interval =health_interval ,client =client ,
-        start_monitor =start_monitor )
+        start_monitor =start_monitor ,journal =journal )
 
         # ── ServeClient 委托(公共 API 零变化) ────────────────────────────────
 
@@ -73,12 +73,42 @@ class GovernanceExecutor :
     def query_audit (self ,contract_id :str ):
         return self .svc .query_audit (contract_id )
 
-    def claim_execution (self ,contract_id :str ):
-        return self .svc .claim_execution (contract_id )
+    def claim_execution (self ,contract_id :str ,*,task_id :str ="",
+    skill_id :str ="",idempotency_key :str =""):
+        return self .svc .claim_execution (
+        contract_id ,task_id =task_id ,skill_id =skill_id ,
+        idempotency_key =idempotency_key )
 
     def report_execution (self ,contract_id :str ,grant :str ,outcome :str ,
     evidence :dict ):
         return self .svc .report_execution (contract_id ,grant ,outcome ,evidence )
+
+    def journal_entry (self ,contract_id :str ):
+        return self .svc .journal_entry (contract_id )
+
+    def journal_binding_matches (self ,contract_id :str ,*,task_id :str ="",
+    skill_id :str ="",idempotency_key :str =""):
+        return self .svc .journal .binding_matches (
+        contract_id ,task_id =task_id ,skill_id =skill_id ,
+        idempotency_key =idempotency_key )
+
+    def journal_bind_pending (self ,contract_id :str ,*,task_id :str ="",
+    skill_id :str ="",idempotency_key :str =""):
+        return self .svc .journal .bind_pending (
+        contract_id ,task_id =task_id ,skill_id =skill_id ,
+        idempotency_key =idempotency_key )
+
+    def journal_pending_binding_matches (self ,contract_id :str ,*,task_id :str ="",
+    skill_id :str ="",idempotency_key :str =""):
+        return self .svc .journal .pending_binding_matches (
+        contract_id ,task_id =task_id ,skill_id =skill_id ,
+        idempotency_key =idempotency_key )
+
+    def mark_executing (self ,contract_id :str ):
+        return self .svc .journal .mark_executing (contract_id )
+
+    def mark_uncertain (self ,contract_id :str ,reason :str ):
+        return self .svc .journal .mark_uncertain (contract_id ,reason )
 
         # ── 路由决策 ────────────────────────────────────────────────────────
 
