@@ -63,6 +63,24 @@ class FakeGate :
         allowed =self .decision =="allow",decision_id ="decision-1")
 
 
+class _AskUnlessConfirmedGate :
+    auditor =None
+
+    def __init__ (self ):
+        self .calls =[]
+
+    def check_action (self ,*_args ,**kw ):
+        self .calls .append ({k :kw .get (k )
+        for k in ("confirmed","pre_approved")})
+        ok =bool (kw .get ("confirmed"))and not kw .get ("pre_approved")
+        raw =SimpleNamespace (
+        decision ="allow"if ok else "ask" ,stage =4 ,
+        reason ="ok"if ok else "需确认",trust_downgrade =False )
+        return SimpleNamespace (
+        raw =raw ,level ="allow"if ok else "confirm" ,reason =raw .reason ,
+        allowed =ok ,decision_id ="real-decision-1")
+
+
 def _executor (mode ,health ="ok",client =None ):
     client =client or FakeServe (health =health )
     executor =GovernanceExecutor (
@@ -578,10 +596,10 @@ def test_write_entrypoints_are_routed_and_api_paths_use_the_wrappers ():
     and node .func .attr =="_dispatch"
     ]
     assert len (dispatch_calls )==2 ,"写操作分派只允许两个入口:invoke 主路径 + 认领执行"
-    claim_calls =[c for c in dispatch_calls
-    if any (kw .arg =="decision_id"and "serve:"in ast .unparse (kw .value )
-    for kw in c .keywords )]
-    assert len (claim_calls )==1 ,"认领执行必须绑定契约任务身份(decision_id=serve:{cid})"
+    fake_decision_ids =[
+    kw for c in dispatch_calls for kw in c .keywords
+    if kw .arg =="decision_id"and "serve:"in ast .unparse (kw .value )]
+    assert not fake_decision_ids ,"不得用 serve:{cid} 冒充真实授权 decision_id"
     # 用正则容忍源码中的空格差异(tokenize 重写可能插入空格),断言的是调用关系而非字面排版。
     import re as _re
     assert _re.search(r"executor\s*\.\s*route\s*\(\s*skill\s*\)", skill_source)
@@ -793,6 +811,98 @@ def test_execution_journal_blocks_second_claim ():
     second =adapter .claim_and_execute (skill ,"contract-1")
     assert second .status =="blocked"
     assert [n for n ,_ in fake .calls ].count ("serve_claim_execution")==1
+
+
+def test_claim_requires_local_authorization_before_claim ():
+    """本地 deny 时不得执行本地技能,并回报失败。"""
+    fake =FakeClaimServe ()
+    executor ,_ =_executor ("serve",client =fake )
+    calls =[]
+    adapter ,skill =_claim_adapter (
+    executor ,handler =lambda **kw :(calls .append (kw ),{"sent":True })[1 ])
+    adapter .policy_gate =FakeGate ("deny")
+    res =adapter .claim_and_execute (
+    skill ,"contract-1")
+    assert res .status =="blocked"
+    assert calls ==[]
+    assert _report_args (fake )["outcome"]=="failed"
+
+
+def test_claim_without_local_gate_fails_closed ():
+    fake =FakeClaimServe ()
+    executor ,_ =_executor ("serve",client =fake )
+    calls =[]
+    adapter ,skill =_claim_adapter (
+    executor ,handler =lambda **kw :(calls .append (kw ),{"sent":True })[1 ])
+    adapter .policy_gate =None
+    res =adapter .claim_and_execute (
+    skill ,"contract-1")
+    assert res .status =="blocked"and "PolicyGate"in res .message
+    assert calls ==[]
+    assert _report_args (fake )["outcome"]=="failed"
+
+
+def test_claim_confirmation_requires_real_action_bound_nonce ():
+    """认领不等于确认:ask 必须持有效 nonce;decision_id 必须来自真实裁决。"""
+    from foxclaw .core .confirm_nonce import ConfirmationBroker
+
+    fake =FakeClaimServe ()
+    executor ,_ =_executor ("serve",client =fake )
+    calls =[]
+    adapter ,skill =_claim_adapter (
+    executor ,handler =lambda **kw :(calls .append (kw ),{"sent":True })[1 ])
+    adapter .confirms =ConfirmationBroker ()
+    gate =_AskUnlessConfirmedGate ()
+    adapter .policy_gate =gate
+    args ={"recipient":"a","body":"hello"}
+    seen ={}
+    original =adapter ._dispatch
+
+    def _spy (_skill ,_args ,_downgrade ,decision_id =""):
+        seen ["decision_id"]=decision_id
+        return original (_skill ,_args ,_downgrade ,decision_id =decision_id )
+
+    adapter ._dispatch =_spy
+
+    first =adapter .claim_and_execute (skill ,"contract-1")
+    assert first .status =="needs_confirmation"and first .confirm_nonce
+    assert calls ==[]and not seen
+
+    bad =adapter .claim_and_execute (
+    skill ,"contract-1" ,confirm_nonce ="bad")
+    assert bad .status =="needs_confirmation"
+    assert calls ==[]and not seen
+
+    ch =adapter .confirms .issue ("contract-1" ,f"skill:{skill .id }" ,args )
+    ok =adapter .claim_and_execute (
+    skill ,"contract-1" ,confirm_nonce =ch ["nonce"])
+    assert ok .success
+    assert calls ==[{"recipient":"a","body":"hello"}]
+    assert seen ["decision_id"]=="real-decision-1"
+    assert "serve:"not in seen ["decision_id"]
+    assert gate .calls and all (c ["pre_approved"]is False for c in gate .calls )
+
+
+def test_claim_nonce_is_bound_to_claimed_args ():
+    """确认码必须由认领参数签发;拿另一组参数的确认码不能放行。"""
+    from foxclaw .core .confirm_nonce import ConfirmationBroker
+
+    steps =[{"step_id":"s1","tool":"send_report","target":"",
+    "args":{"recipient":"b","body":"hello"},"read_only":False }]
+    fake =FakeClaimServe (steps =steps ,
+    report ={"contract_id":"contract-1","status":"failed"})
+    executor ,_ =_executor ("serve",client =fake )
+    calls =[]
+    adapter ,skill =_claim_adapter (
+    executor ,handler =lambda **kw :(calls .append (kw ),{"sent":True })[1 ])
+    adapter .confirms =ConfirmationBroker ()
+    adapter .policy_gate =_AskUnlessConfirmedGate ()
+    ch =adapter .confirms .issue (
+    "contract-1" ,f"skill:{skill .id }" ,{"recipient":"a","body":"hello"})
+    res =adapter .claim_and_execute (
+    skill ,"contract-1" ,confirm_nonce =ch ["nonce"])
+    assert res .status =="needs_confirmation"
+    assert calls ==[],"确认对象不符时不得执行本地副作用"
 
 
 def test_evidence_write_failed_is_execution_uncertain ():

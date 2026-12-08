@@ -266,7 +266,8 @@ resume_state :dict |None =None )->CompositionResult :
             from .import SkillResult
             if status =="authorized":
             # 客户端委派：审批通过 → 原提交者认领并本地精确执行
-                out =adapter .claim_and_execute (skill ,resume_pending ["contract_id"])
+                out =adapter .claim_and_execute (
+                skill ,resume_pending ["contract_id"] ,confirm_nonce =_nonce )
             elif status not in {"succeeded","verified"}:
                 out =SkillResult (
                 skill .id ,False ,status ="blocked",
@@ -300,7 +301,7 @@ resume_state :dict |None =None )->CompositionResult :
             "confirm_nonce":getattr (out ,"confirm_nonce","")or "",
             "confirm_expires_at":getattr (out ,"confirm_expires_at",0.0 )or 0.0 ,
             }
-            if out .status =="needs_approval":
+            if out .contract_id :
                 res .pending_confirmation .update ({
                 "kind":"serve","contract_id":out .contract_id ,
                 "execution_backend":out .execution_backend ,

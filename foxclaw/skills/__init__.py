@@ -211,6 +211,7 @@ class SkillAdapter :
         self ._loop_detectors :dict ={}
         self ._loop_lock =threading .RLock ()
         self ._loop_detectors_max =256
+        self ._claim_pending :dict ={}
 
     def _detector_for (self ,session_key :Optional [str ]):
         """取当前会话的循环检测器(按 session 分槽);无会话用共享默认槽(向后兼容)。"""
@@ -424,46 +425,98 @@ class SkillAdapter :
 
             # ── 客户端委派：认领执行(claim → 本地精确执行 → report) ──
 
-    def claim_and_execute (self ,skill :SkillSpec ,contract_id :str )->SkillResult :
+    def claim_and_execute (self ,skill :SkillSpec ,contract_id :str ,*,
+    confirm_nonce :str ="")->SkillResult :
         """认领已授权契约并本地精确执行,回报证据。
 
- - 认领返回的 steps/args 是被批准的精确指令,不替换不增删参数;
- - 本地执行绑定契约任务身份:task_id=contract_id、decision_id=serve:{cid}
- (Broker Grant 据此绑定, 受控凭证通道复用);
- - 无论执行成败都必须回报,否则契约停在 executing 直至超时(execution_unknown)。
+ - Serve 认领只证明任务被认领;本地 PolicyGate 对认领参数重新授权,需确认必须持有效 nonce;
+ - decision_id 来自本地真实裁决,contract_id 只作任务关联;
+ - 认领 steps/args 是被批准的精确指令,不替换不增删参数;
+ - 待本地确认时缓存认领结果,避免二次认领;执行/拒绝均回报,不让契约悬死。
  """
-        claimed =self .executor .claim_execution (contract_id )
-        if claimed .status !="executing":
-            return SkillResult (skill .id ,False ,status ="blocked",
-            message =f"认领失败({claimed .status }): {claimed .message }",
-            execution_backend ="serve",contract_id =contract_id )
-        grant =str (claimed .data .get ("execution_grant")or "")
-        steps =claimed .data .get ("steps")or []
-        res :Optional [SkillResult ]=None
-        if len (steps )==1 and str (steps [0 ].get ("tool")or "")==skill .id :
-            from ..agents .mixins ._context import _active_tc
-
-            step_args =dict (steps [0 ].get ("args")or {})
-            _tc_token =_active_tc .set (_ClaimedTask (contract_id ))
-            _sess_token =set_loop_session (contract_id )
-            try :
-                try :
-                    res =self ._dispatch (skill ,step_args ,False ,
-                    decision_id =f"serve:{contract_id }")
-                    res .execution_backend ="serve-claim"
-                    res .contract_id =contract_id
-                    outcome ="succeeded"if res .success else "failed"
-                    reason =res .message or outcome
-                except Exception as e :# 执行异常也必须回报,不能让契约悬死
-                    res ,outcome ,reason =None ,"failed",f"本地执行异常: {e }"
-            finally :
-                reset_loop_session (_sess_token )
-                _active_tc .reset (_tc_token )
+        cached =self ._claim_pending .get (contract_id )
+        if cached is None :
+            claimed =self .executor .claim_execution (contract_id )
+            if claimed .status !="executing":
+                return SkillResult (skill .id ,False ,status ="blocked",
+                message =f"认领失败({claimed .status }): {claimed .message }",
+                execution_backend ="serve",contract_id =contract_id )
+            grant =str (claimed .data .get ("execution_grant")or "")
+            steps =claimed .data .get ("steps")or []
         else :
-            outcome ="failed"
+            grant =cached ["grant"]
+            steps =cached ["steps"]
+
+        if not (len (steps )==1
+        and str (steps [0 ].get ("tool")or "")==skill .id ):
+            self ._claim_pending .pop (contract_id ,None )
             reason =(f"认领计划无法映射到本地执行器(steps={len (steps )},"
             f"tool={steps [0 ].get ('tool')if steps else '?'} 不匹配"
             f"{skill .id })——未产生本地副作用")
+            return self ._report_claimed (skill ,contract_id ,grant ,steps ,
+            "failed",reason ,None )
+
+        step_args =dict (steps [0 ].get ("args")or {})
+        action =f"skill:{skill .id }"
+        if self .policy_gate is None :
+            self ._claim_pending .pop (contract_id ,None )
+            reason ="Serve 认领缺少本地 PolicyGate(fail-closed)"
+            return self ._report_claimed (skill ,contract_id ,grant ,steps ,
+            "failed",reason ,None )
+        confirmed =False
+        _nonce_reject =""
+        if self .confirms is not None and confirm_nonce :
+            _ok ,_why =self .confirms .consume (
+            contract_id ,confirm_nonce ,action =action ,args =step_args )
+            confirmed =_ok
+            if not _ok :
+                _nonce_reject =_why
+        verdict =self .policy_gate .check_action (
+        skill ,step_args ,rules =self .rules ,confirmed =confirmed ,
+        mode ="strict" ,pre_approved =False )
+        decision_id =str (getattr (verdict ,"decision_id","")or "")
+        if not decision_id :
+            self ._claim_pending .pop (contract_id ,None )
+            reason ="本地授权未产生 decision_id(fail-closed)"
+            return self ._report_claimed (skill ,contract_id ,grant ,steps ,
+            "failed",reason ,None )
+        if verdict .level =="deny":
+            self ._claim_pending .pop (contract_id ,None )
+            reason =f"本地授权拒绝: {verdict .reason }"
+            return self ._report_claimed (skill ,contract_id ,grant ,steps ,
+            "failed",reason ,None )
+        if verdict .level =="confirm":
+            _extra :dict ={}
+            if self .confirms is not None :
+                ch =self .confirms .issue (contract_id ,action ,step_args )
+                _extra ={"confirm_nonce":ch ["nonce"],
+                "confirm_expires_at":ch ["expires_at"]}
+            self ._claim_pending [contract_id ]={"grant":grant ,"steps":steps }
+            _msg ="Serve 认领后本地授权仍需用户确认(认领不等于确认)"
+            if _nonce_reject :
+                _msg +=f"[上次确认码未通过:{_nonce_reject }]"
+            return SkillResult (skill .id ,False ,status ="needs_confirmation",
+            message =_msg ,contract_id =contract_id ,
+            output ={"decision_id":decision_id },**_extra )
+
+        self ._claim_pending .pop (contract_id ,None )
+        from ..agents .mixins ._context import _active_tc
+
+        _tc_token =_active_tc .set (_ClaimedTask (contract_id ))
+        _sess_token =set_loop_session (contract_id )
+        try :
+            try :
+                res =self ._dispatch (skill ,step_args ,False ,
+                decision_id =decision_id )
+                res .execution_backend ="serve-claim"
+                res .contract_id =contract_id
+                outcome ="succeeded"if res .success else "failed"
+                reason =res .message or outcome
+            except Exception as e :# 执行异常也必须回报,不能让契约悬死
+                res ,outcome ,reason =None ,"failed",f"本地执行异常: {e }"
+        finally :
+            reset_loop_session (_sess_token )
+            _active_tc .reset (_tc_token )
         return self ._report_claimed (skill ,contract_id ,grant ,steps ,
         outcome ,reason ,res )
 
