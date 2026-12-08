@@ -222,6 +222,8 @@ TESTS = [
      "compensate 生产触发链核验(已接线/补偿失败/手动/只读跳过/逆序/端到端)"),
     ("test_sentinel_failclosed.py",
      "SentinelClient fail-closed(守门人不可达 evaluate deny/mcp/execute_web blocked)"),
+    ("test_sentinel_policy_gate.py",
+     "P1-02-1 · PolicyGate 与真实 SentinelClient 契约(Guardian 开/关同语义)"),
     ("test_browser_act_gate.py",
      "browser/act 操作意图授权(OperationIntent+PolicyGate,deny/confirm fail-closed)"),
     ("test_desktop.py",

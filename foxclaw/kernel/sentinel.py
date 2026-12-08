@@ -163,6 +163,7 @@ def _handle_evaluate(msg: dict) -> dict:
         mode=msg.get("mode", "strict"),
         taint_level=int(msg.get("taint_level", 0)),
         taint_threshold=int(msg.get("taint_threshold", 0)),
+        pre_approved=bool(msg.get("pre_approved", False)),
     )
     return d.to_dict()
 

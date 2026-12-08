@@ -124,7 +124,7 @@ class SentinelClient:
         }
 
     def evaluate(self, skill, args, rules=None, confirmed=False, mode="strict",
-                 taint_level=0, taint_threshold=0):
+                 taint_level=0, taint_threshold=0, pre_approved=False):
         """动作裁决(跨进程)。签名对齐 skills.permission.evaluate,返回 PermissionDecision。"""
         from foxclaw.skills.permission import PermissionDecision
         payload = {
@@ -135,6 +135,7 @@ class SentinelClient:
             "mode": mode,
             "taint_level": taint_level,
             "taint_threshold": taint_threshold,
+            "pre_approved": bool(pre_approved),
         }
         try:
             d = self._request("evaluate", payload)
@@ -149,6 +150,7 @@ class SentinelClient:
             trust_downgrade=bool(d.get("trust_downgrade", False)),
             requires_confirmation=bool(d.get("requires_confirmation", False)),
             reason_code=d.get("reason_code", ""),
+            tier=d.get("tier", ""),
         )
 
     def mint(self, ref: str, ttl: float | None = None):

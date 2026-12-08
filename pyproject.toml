@@ -258,6 +258,7 @@ python_files = [
     "test_tool_confirm_nonce.py",
     "test_compensate.py",
     "test_sentinel_failclosed.py",
+    "test_sentinel_policy_gate.py",
     "test_browser_act_gate.py",
     "test_scheduler.py",
     "test_search.py",
