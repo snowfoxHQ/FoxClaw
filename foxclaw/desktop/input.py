@@ -12,6 +12,18 @@ _VK_BY_NAME = {
     "pageup": 0x21, "pagedown": 0x22,
     "ctrl": 0x11, "alt": 0x12, "shift": 0x10, "win": 0x5B,
 }
+for _ch in "abcdefghijklmnopqrstuvwxyz":
+    _VK_BY_NAME[_ch] = 0x41 + ord(_ch) - ord("a")
+for _digit in "0123456789":
+    _VK_BY_NAME[_digit] = 0x30 + int(_digit)
+for _n in range(1, 13):
+    _VK_BY_NAME[f"f{_n}"] = 0x6F + _n
+_VK_BY_NAME.update({
+    "control": 0x11, "escape": 0x1B, "return": 0x0D, "spacebar": 0x20,
+    "cmd": 0x5B, "meta": 0x5B, "super": 0x5B, "insert": 0x2D,
+    "capslock": 0x14, "numlock": 0x90, "scrolllock": 0x91,
+    "printscreen": 0x2C, "pause": 0x13, "apps": 0x5D,
+})
 
 
 def _unsupported(what: str) -> dict:

@@ -424,6 +424,33 @@ async def test_observe_ocr_allowed_wraps_and_taints():
     assert r.taint == TAINT_SENSITIVE
 
 
+def test_keyboard_common_keys_and_hotkeys(monkeypatch):
+    import ctypes
+    import types
+    from foxclaw.desktop import input as inp
+
+    calls = []
+    fake_user32 = types.SimpleNamespace(
+        keybd_event=lambda vk, scan, flags, extra: calls.append((vk, flags)))
+    monkeypatch.setattr(inp.sys, "platform", "win32")
+    monkeypatch.setattr(ctypes, "windll",
+                        types.SimpleNamespace(user32=fake_user32), raising=False)
+
+    assert inp.keyboard_sync("hotkey", keys=["ctrl", "shift", "a"])["ok"] is True
+    assert calls == [(0x11, 0), (0x10, 0), (0x41, 0), (0x41, 2),
+                     (0x10, 2), (0x11, 2)]
+
+    calls.clear()
+    assert inp.keyboard_sync("hotkey", text="f5")["ok"] is True
+    assert calls == [(0x74, 0), (0x74, 2)]
+
+    calls.clear()
+    assert inp.keyboard_sync("press", keys=["control", "escape", "2"])["ok"] is True
+    assert calls == [(0x11, 0), (0x11, 2), (0x1B, 0), (0x1B, 2),
+                     (0x32, 0), (0x32, 2)]
+    assert inp.keyboard_sync("press", keys=["no_such_key"])["ok"] is False
+
+
 def test_ocr_sync_env_roundtrip(monkeypatch):
     import base64
     from foxclaw.desktop import ocr
