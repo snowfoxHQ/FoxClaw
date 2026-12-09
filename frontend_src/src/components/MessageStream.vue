@@ -50,6 +50,25 @@ function srcLabel(s) {
   return (s && SRC_KEY[s] ? t(SRC_KEY[s]) : s) || t('msg.srcEvidence')
 }
 
+const STATUS_KEY = {
+  COMPLETED: 'completed', PARTIAL: 'partial', FAILED: 'failed',
+  INTERRUPTED: 'interrupted', BLOCKED: 'blocked',
+}
+function statusKey(s) { return STATUS_KEY[s] || 'idle' }
+function statusLabel(s) { return s ? t('msg.status.' + s) : '' }
+
+const VERIFY_KEY = { verified: 'verified', unverified: 'unverified', failed: 'failed' }
+function verifyKey(s) { return VERIFY_KEY[s] || 'unverified' }
+function verifyLabel(s) { return s ? t('msg.verify.' + s) : '' }
+
+const GATE_KEY = { PASS: 'PASS', FAIL: 'FAIL', UNKNOWN: 'UNKNOWN' }
+function gateLabel(s) { return GATE_KEY[s] ? t('msg.gate.' + s) : (s || '') }
+
+const TRACE_STAGE = { requested: 1, executed: 1, succeeded: 1, rejected: 1, failed: 1 }
+function traceLabel(s) {
+  return TRACE_STAGE[s] ? t('msg.traceStage.' + s) : (s || '')
+}
+
 const copiedKey = ref(-1)
 let copyTimer = 0
 
@@ -99,6 +118,28 @@ function canRetry(i) {
             <span v-if="m.stage" class="stage">◌ {{ m.stage }}</span>
             <span v-if="m.streaming" class="live-tag">{{ t('msg.generating') }}</span>
             <span class="a-time">{{ fmtTime(m.ts) }}</span>
+          </div>
+
+          <div v-if="m.task_status || m.verification" class="delivery">
+            <span v-if="m.task_status" class="d-status" :class="statusKey(m.task_status)">
+              {{ statusLabel(m.task_status) }}
+            </span>
+            <span v-if="m.verification" class="d-meta">
+              {{ t('msg.toolCalls', { n: m.verification.tool_calls || 0 }) }}
+              · {{ t('msg.verifiedCount', { n: m.verification.verified || 0 }) }}
+              · {{ t('msg.unverifiedCount', { n: m.verification.unverified || 0 }) }}
+              · {{ t('msg.failedCount', { n: m.verification.failed || 0 }) }}
+            </span>
+            <span v-if="m.verification && m.verification.status" class="d-verify"
+                  :class="verifyKey(m.verification.status)">
+              {{ verifyLabel(m.verification.status) }}
+            </span>
+          </div>
+          <div v-if="m.finish_gate && m.finish_gate.status !== 'PASS'" class="gate">
+            <b>{{ gateLabel(m.finish_gate.status) }}</b>
+            <span v-for="(f, k) in m.finish_gate.failures" :key="k">
+              {{ f.reason || f.ref }}
+            </span>
           </div>
 
           <details v-if="m.thinking" class="fold think">
@@ -176,6 +217,22 @@ function canRetry(i) {
           </div>
 
           <div v-if="m.error" class="err">✕ {{ m.error }}</div>
+
+          <details v-if="m.tool_trace && m.tool_trace.length" class="fold trace">
+            <summary>{{ t('msg.trace') }} <em>{{ t('msg.items', { n: m.tool_trace.length }) }}</em></summary>
+            <div class="fold-body">
+              <div v-for="(s, k) in m.tool_trace" :key="k" class="tr-row">
+                <span class="tr-stage">{{ traceLabel(s.stage) }}</span>
+                <template v-if="s.steps && s.steps.length">
+                  <span v-for="(st, j) in s.steps" :key="j" class="tr-step">
+                    {{ st.tool || st.stage || t('msg.tool') }}
+                    <em v-if="st.verified">{{ st.verified }}</em>
+                  </span>
+                </template>
+                <span v-else-if="s.tool || s.error" class="tr-step">{{ s.tool || s.error }}</span>
+              </div>
+            </div>
+          </details>
 
           <details v-if="m.evidence && m.evidence.length" class="fold ev">
             <summary>{{ t('msg.evidence') }} <em>{{ t('msg.items', { n: m.evidence.length }) }}</em></summary>
@@ -356,6 +413,49 @@ function canRetry(i) {
 .ev-link, .ev-file { font-size: 11.5px; color: var(--accent); text-decoration: none; }
 .ev-file { color: var(--dim); }
 .ev-link:hover { text-decoration: underline; }
+
+.delivery {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 5px 9px; border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, 0.7); border: 1px solid var(--line-soft);
+}
+.d-status {
+  font-size: 11px; font-weight: 700; padding: 2px 8px;
+  border-radius: var(--r-pill); color: var(--green);
+  background: rgba(26, 157, 95, 0.12);
+}
+.d-status.partial { color: var(--amber); background: rgba(200, 140, 40, 0.12); }
+.d-status.failed, .d-status.blocked { color: var(--red); background: rgba(229, 72, 77, 0.12); }
+.d-status.interrupted { color: var(--dim); background: var(--surface-2); }
+.d-meta { font-family: var(--mono); font-size: 10.5px; color: var(--dim); }
+.d-verify {
+  margin-left: auto; font-size: 10.5px; font-weight: 600;
+  padding: 2px 7px; border-radius: var(--r-pill);
+  color: var(--amber); background: rgba(200, 140, 40, 0.1);
+}
+.d-verify.verified { color: var(--green); background: rgba(26, 157, 95, 0.12); }
+.d-verify.failed { color: var(--red); background: rgba(229, 72, 77, 0.12); }
+
+.gate {
+  display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline;
+  padding: 5px 9px; border-radius: var(--r-sm);
+  font-size: 11px; color: var(--red);
+  background: rgba(229, 72, 77, 0.08); border: 1px solid rgba(229, 72, 77, 0.18);
+}
+.gate b { font-weight: 700; }
+.gate span { color: var(--dim); }
+
+.fold.trace .fold-body { display: flex; flex-direction: column; gap: 3px; }
+.tr-row { display: flex; gap: 7px; flex-wrap: wrap; align-items: baseline; }
+.tr-stage {
+  flex-shrink: 0; min-width: 28px; font-family: var(--mono);
+  font-size: 10.5px; color: var(--dim);
+}
+.tr-step {
+  font-size: 11.5px; color: var(--ink);
+  padding: 1px 6px; border-radius: 4px; background: var(--surface-2);
+}
+.tr-step em { font-style: normal; font-family: var(--mono); font-size: 10px; color: var(--dim); }
 
 .sres {
   border-radius: var(--r-sm);

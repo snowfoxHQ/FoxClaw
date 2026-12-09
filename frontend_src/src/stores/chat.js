@@ -128,9 +128,14 @@ function normMessage(m) {
     ts: (m.ts || 0) * 1000,
     attachments: m.attachments || [],
     thinking: '',
-    evidence: [],
+    evidence: Array.isArray(m.evidence) ? m.evidence : [],
     error: '',
     streaming: false,
+    plan: m.plan || null,
+    task_status: m.task_status || '',
+    verification: m.verification || null,
+    finish_gate: m.finish_gate || null,
+    tool_trace: Array.isArray(m.tool_trace) ? m.tool_trace : [],
   }
 }
 
@@ -419,6 +424,11 @@ function applyEvent(msg, name, ev) {
 
 function finalize(msg, res) {
   if (!res || typeof res !== 'object') return
+  if (Array.isArray(res.evidence)) msg.evidence = res.evidence
+  if (res.verification && typeof res.verification === 'object') msg.verification = res.verification
+  if (res.task_status) msg.task_status = res.task_status
+  if (res.finish_gate && typeof res.finish_gate === 'object') msg.finish_gate = res.finish_gate
+  if (Array.isArray(res.tool_trace)) msg.tool_trace = res.tool_trace
   if (res.interrupted) return void (msg.error = '管线已中断')
   if (res.error === 'harness_blocked') return void (msg.error = '被 harness 策略拦截')
   // Agent 发起的桌面写操作:每条一张确认卡,确认 = 直接执行这一条原样动作(不重跑任务)
