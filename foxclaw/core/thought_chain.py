@@ -5,14 +5,14 @@ Harness 校验结果作为节点属性附着其上
 """
 
 import os
-import sqlite3
 import json
 import uuid
-from contextlib import contextmanager
 from datetime import datetime, timezone
 from dataclasses import dataclass, asdict
 from typing import Literal, Optional
 from pathlib import Path
+
+from .sqlite_conn import connection as _sqlite_conn, initialized_connection as _sqlite_init
 
 
 NodeType = Literal[
@@ -104,7 +104,7 @@ class ThoughtChain:
         self._init_db()
 
     def _init_db(self):
-        with self._conn() as conn:
+        with _sqlite_init(self.db_path) as conn:
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS thought_nodes (
                     id TEXT PRIMARY KEY,
@@ -129,7 +129,6 @@ class ThoughtChain:
             conn.execute("CREATE INDEX IF NOT EXISTS idx_agent ON thought_nodes(agent_id)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_harness ON thought_nodes(harness_status)")
 
-    @contextmanager
     def _conn(self):
         """新建一条 SQLite 连接(每次调用即建即弃,不跨线程复用连接对象)。
 
@@ -137,8 +136,7 @@ class ThoughtChain:
         `_call_llm` 的 `asyncio.to_thread` 工作线程 + FastAPI 请求线程里,必然跨线程并发写。
         SQLite 默认 busy_timeout=0,锁竞争时会立刻抛 `OperationalError: database is locked`。
           · timeout=5.0    —— 即 busy_timeout,写者遇锁最多等 5s 而非立刻报错;
-          · journal_mode=WAL —— 单写多读、读写不互斥,大幅降低锁竞争(审计读多写多)。
-        WAL 是数据库级持久设置,重复设置幂等无害。
+          · journal_mode=WAL —— 由 _init_db() 初始化阶段统一设置并校验；短连接由共享 helper 按绝对路径串行化。
 
         生命周期语义:`with self._conn() as conn:` 退出时——正常则 commit,异常则
         rollback,并**无论正常/异常都 close**。不能依赖 sqlite3.Connection 自带的
@@ -146,19 +144,7 @@ class ThoughtChain:
         Windows 上删库会 WinError 32);也不能只用 closing()(它只 close 不 commit,
         会把 INSERT/UPDATE 回滚导致并发写全丢)。
         """
-        conn = sqlite3.connect(self.db_path, timeout=5.0)
-        try:
-            conn.execute("PRAGMA journal_mode=WAL")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            yield conn
-            conn.commit()
-        except BaseException:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
+        return _sqlite_conn(self.db_path, timeout=5.0)
 
     def add_node(self, node: ThoughtNode) -> ThoughtNode:
         """写入节点，返回写入后的节点（Harness 标注前状态）"""

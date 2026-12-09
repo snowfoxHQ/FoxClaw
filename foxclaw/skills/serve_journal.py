@@ -8,11 +8,10 @@ from __future__ import annotations
 import hashlib 
 import json 
 import os 
-import sqlite3 
 import threading 
 import time 
-from contextlib import contextmanager 
-from typing import Any ,Iterator 
+from typing import Any
+from ..core.sqlite_conn import connection as _sqlite_conn ,initialized_connection as _sqlite_init
 
 # 非终结或已终结但不可重新认领的状态：再次 claim 必须显式拒绝。
 BLOCKING_STATES ={"claiming","claimed","executing","reporting","reported","uncertain"}
@@ -42,24 +41,11 @@ class ServeExecutionJournal :
             os .makedirs (os .path .dirname (self .db_path )or ".",exist_ok =True )
             self ._init_db ()
 
-    @contextmanager 
-    def _conn (self )->Iterator [sqlite3 .Connection ]:
-        conn =sqlite3 .connect (self .db_path ,timeout =5.0 )
-        try :
-            try :
-                conn .execute ("PRAGMA journal_mode=WAL")
-            except sqlite3 .OperationalError :
-                pass 
-            yield conn 
-            conn .commit ()
-        except BaseException :
-            conn .rollback ()
-            raise 
-        finally :
-            conn .close ()
+    def _conn (self ):
+        return _sqlite_conn (self .db_path ,timeout =5.0 )
 
     def _init_db (self )->None :
-        with self ._conn ()as conn :
+        with _sqlite_init (self .db_path )as conn :
             conn .execute ("""
                 CREATE TABLE IF NOT EXISTS serve_execution_journal (
                     contract_id TEXT PRIMARY KEY,

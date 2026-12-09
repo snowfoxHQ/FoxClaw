@@ -21,13 +21,12 @@ from __future__ import annotations
 import json
 import os
 import secrets
-import sqlite3
 import sys
 import threading
 import time
 from collections import deque
-from contextlib import contextmanager
 from dataclasses import dataclass, field, asdict, replace
+from .sqlite_conn import connection as _sqlite_conn, initialized_connection as _sqlite_init
 
 
 def _pid_alive(pid: int) -> bool:
@@ -128,24 +127,11 @@ class ResumeClaimStore:
         os.makedirs(os.path.dirname(self.db_path) or ".", exist_ok=True)
         self._init_db()
 
-    @contextmanager
     def _conn(self):
-        conn = sqlite3.connect(self.db_path, timeout=5.0)
-        try:
-            conn.execute("PRAGMA journal_mode=WAL")
-        except sqlite3.OperationalError:
-            pass
-        try:
-            yield conn
-            conn.commit()
-        except BaseException:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
+        return _sqlite_conn(self.db_path, timeout=5.0)
 
     def _init_db(self):
-        with self._conn() as conn:
+        with _sqlite_init(self.db_path) as conn:
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS resume_claims (
                     task_id TEXT PRIMARY KEY,

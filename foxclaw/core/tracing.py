@@ -22,13 +22,13 @@ import json
 import time
 import uuid
 import random
-import sqlite3
 import logging
 import threading
 import contextvars
 from collections import deque
 from contextlib import contextmanager
 from . import settings
+from .sqlite_conn import connection as _sqlite_conn, initialized_connection as _sqlite_init
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -152,7 +152,7 @@ class TraceStore:
         SQLite 连接不可跨线程共享,而 trace 写入发生在请求线程/to_thread 工作线程。"""
         self._db_path = str(path)
         try:
-            with self._conn() as c:
+            with _sqlite_init(path) as c:
                 c.execute("""CREATE TABLE IF NOT EXISTS traces(
                     trace_id TEXT PRIMARY KEY, name TEXT, start_ts REAL,
                     duration_ms REAL, span_count INTEGER, ok INTEGER, spans TEXT,
@@ -171,12 +171,7 @@ class TraceStore:
     def _conn(self):
         if self._db_path is None:
             raise RuntimeError("trace 持久化未启用:先 attach_db")
-        conn = sqlite3.connect(self._db_path, timeout=5.0)
-        try:
-            conn.execute("PRAGMA journal_mode=WAL")
-        except sqlite3.OperationalError:
-            pass
-        return conn
+        return _sqlite_conn(self._db_path, timeout=5.0)
 
     def _should_persist(self, tr: Trace) -> bool:
         if tr.has_error():
