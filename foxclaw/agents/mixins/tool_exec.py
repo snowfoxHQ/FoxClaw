@@ -16,6 +16,7 @@ import time
 from ._context import _active_tc, _taint_get, _taint_raise, _untrusted_get
 from ...core import settings
 from ...core.injection_guard import redact_obj, redact_secrets
+from ...skills.observation import screen_capture_request
 from typing import Any
 
 MAX_PARALLEL = 4
@@ -217,15 +218,23 @@ def _caps_of(agent):
     return caps if caps is not None else {}
 
 
-def _invoke_observe_tool(agent, name: str, _raise) -> str:
+def _invoke_observe_tool(agent, name: str, args: dict, _raise) -> str:
     """感知工具:经统一 observe 边界取屏/取窗口/取元素树/取 OCR,结果已 wrap_untrusted。"""
     cap = _caps_of(agent).get(name)
     if cap is None:
         return f"(工具 {name} 的能力未装配,未执行)"
     source, sensitivity = _OBSERVE_SOURCE[name]
+    scope, perceive_kwargs = "full", {}
+    if name == "screen_capture":
+        a = args or {}
+        scope, perceive_kwargs, err = screen_capture_request(
+            a.get("region"), a.get("target", ""))
+        if err:
+            return f"(工具 {name} 参数无效:{err},未执行)"
     try:
         import asyncio
-        res = asyncio.run(cap(source=source, scope="full", sensitivity=sensitivity))
+        res = asyncio.run(cap(source=source, scope=scope, sensitivity=sensitivity,
+                              perceive_kwargs=perceive_kwargs))
     except Exception as e:
         return f"(工具 {name} 执行异常:{type(e).__name__})"
     if not getattr(res, "allowed", False):
@@ -387,7 +396,7 @@ def _invoke_tool(agent, name: str, args: dict, taint_sink: list | None = None,
             _raise(_ig.taint_level("memory"))
             return "【召回的相关记忆】\n" + _ig.wrap_untrusted(lines, source="memory")
         if name in _OBSERVE_SOURCE:
-            return _invoke_observe_tool(agent, name, _raise)
+            return _invoke_observe_tool(agent, name, args, _raise)
         if name == "desktop_act":
             return _invoke_desktop_act(agent, args, _raise, inherited_taint)
     except Exception as e:

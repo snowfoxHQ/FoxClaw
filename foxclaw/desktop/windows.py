@@ -32,6 +32,8 @@ def _setup_signatures(user32):
     user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, wintypes.INT, wintypes.INT,
                                     wintypes.INT, wintypes.INT, wintypes.UINT]
     user32.SetWindowPos.restype = wintypes.BOOL
+    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user32.GetWindowRect.restype = wintypes.BOOL
 
 
 def _enum_proc(ctypes, wintypes, cb):
@@ -118,3 +120,29 @@ def window_action_sync(action: str, target: str = "", x: int = 0, y: int = 0,
     else:
         return {"ok": False, "error": f"未知窗口动作: {action}"}
     return {"ok": True, "action": action, "handle": hwnd}
+
+
+def window_rect_sync(target: str = "") -> dict:
+    """按 handle(数字) 或标题(子串) 取窗口屏幕矩形；空 target 用前台窗口。"""
+    if sys.platform != "win32":
+        return _unsupported("窗口矩形")
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    _setup_signatures(user32)
+    hwnd = _find_window(user32, ctypes, wintypes, str(target))
+    if not hwnd:
+        return {"ok": False, "error": f"未找到窗口: {target or '(当前前台)'}"}
+    rect = wintypes.RECT()
+    if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+        return {"ok": False, "error": f"无法读取窗口矩形: {hwnd}"}
+    return {
+        "ok": True,
+        "handle": hwnd,
+        "rect": {
+            "x": int(rect.left),
+            "y": int(rect.top),
+            "width": max(0, int(rect.right - rect.left)),
+            "height": max(0, int(rect.bottom - rect.top)),
+        },
+    }

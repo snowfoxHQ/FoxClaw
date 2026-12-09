@@ -43,10 +43,11 @@ class DesktopService:
         }
 
     # ── 感知层（走 observe 边界）──
-    async def capture(self) -> dict:
+    async def capture(self, region=None, target="") -> dict:
+        """屏幕截图感知：全屏 / 区域 / 窗口（source=screen，走 observe 边界）。"""
         if not self.available():
             return self._unavailable("屏幕截图")
-        return await self._run(capture_screen)
+        return await self._run(capture_screen, region, target)
 
     async def list_windows(self) -> dict:
         if not self.windows_supported():

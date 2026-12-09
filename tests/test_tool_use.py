@@ -247,6 +247,9 @@ def test_desktop_tool_schema_shape():
     reg = T.default_registry()
     for n in ("screen_capture", "window_list", "ui_tree", "ocr"):
         assert reg.param_schema(n).get("required") == []
+    props = reg.param_schema("screen_capture")["properties"]
+    assert set(props) == {"region", "target"}
+    assert props["region"]["required"] == ["x", "y", "width", "height"]
     assert reg.param_schema("desktop_act").get("required") == ["action"]
 
 
@@ -288,6 +291,37 @@ def test_invoke_observe_tool_allowed_and_taints():
     agent = types.SimpleNamespace(_caps={"screen_capture": fake_observe})
     out = CognitiveAgent._invoke_tool(agent, "screen_capture", {}, taint_sink=sink)
     assert "【屏幕】fake" in out and sink == [2]
+
+
+def test_invoke_screen_capture_passes_scope_and_kwargs():
+    seen = {}
+
+    async def fake_observe(**kw):
+        seen.update(kw)
+        return types.SimpleNamespace(allowed=True, wrapped="【屏幕】region", taint=2)
+
+    agent = types.SimpleNamespace(_caps={"screen_capture": fake_observe})
+    out = CognitiveAgent._invoke_tool(
+        agent, "screen_capture",
+        {"region": {"x": 1, "y": 2, "width": 3, "height": 4}}, taint_sink=[])
+    assert "【屏幕】region" in out
+    assert seen["scope"] == "region:1:2:3:4"
+    assert seen["perceive_kwargs"]["region"] == {"x": 1, "y": 2, "width": 3, "height": 4}
+
+
+def test_invoke_screen_capture_rejects_conflicting_args():
+    seen = {}
+
+    async def fake_observe(**kw):
+        seen.update(kw)
+        return types.SimpleNamespace(allowed=True, wrapped="x", taint=2)
+
+    agent = types.SimpleNamespace(_caps={"screen_capture": fake_observe})
+    out = CognitiveAgent._invoke_tool(
+        agent, "screen_capture",
+        {"region": {"x": 1, "y": 2, "width": 3, "height": 4}, "target": "记事本"},
+        taint_sink=[])
+    assert "参数无效" in out and seen == {}
 
 
 def test_invoke_observe_tool_denied():

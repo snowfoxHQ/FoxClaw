@@ -2,6 +2,7 @@
 from pydantic import BaseModel
 
 import foxclaw.api as _api
+from ...skills.observation import screen_capture_request
 from .. import app
 
 
@@ -23,10 +24,19 @@ async def desktop_status():
 
 
 @app.get("/api/desktop/screen")
-async def desktop_screen():
-    """全屏截图（感知通道）。：经统一观察边界，未授权 fail-closed。"""
+async def desktop_screen(x: int | None = None, y: int | None = None,
+                         width: int | None = None, height: int | None = None,
+                         target: str = ""):
+    """全屏 / 区域 / 窗口截图（感知通道）：经统一观察边界，未授权 fail-closed。"""
+    region = None
+    if any(v is not None for v in (x, y, width, height)):
+        region = {"x": x, "y": y, "width": width, "height": height}
+    scope, perceive_kwargs, err = screen_capture_request(region, target)
+    if err:
+        return {"ok": False, "error": err}
     r = await _api.os_instance().screen_capture(
-        source="screen", scope="full", sensitivity="sensitive")
+        source="screen", scope=scope, sensitivity="sensitive",
+        perceive_kwargs=perceive_kwargs)
     return _perceive_resp(r)
 
 

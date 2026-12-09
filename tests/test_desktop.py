@@ -49,6 +49,23 @@ async def test_capture_unavailable_degrades(monkeypatch):
 
 
 @pytest.mark.anyio
+async def test_capture_forwards_region_and_target(monkeypatch):
+    from foxclaw.desktop import service as svc_mod
+    seen = {}
+
+    def fake_capture(region=None, target=""):
+        seen["args"] = (region, target)
+        return {"ok": True}
+
+    monkeypatch.setattr(DesktopService, "available", staticmethod(lambda: True))
+    monkeypatch.setattr(svc_mod, "capture_screen", fake_capture)
+    region = {"x": 1, "y": 2, "width": 3, "height": 4}
+    r = await DesktopService().capture(region, "记事本")
+    assert r["ok"] is True
+    assert seen["args"] == (region, "记事本")
+
+
+@pytest.mark.anyio
 async def test_observe_screen_allowed_wraps_and_taints():
     async def fake_perceive():
         return {"ok": True, "image": {"width": 1, "height": 1, "data": "abc"}}

@@ -85,6 +85,28 @@ def test_raw_fields_not_exposed(monkeypatch, client, path, method, source, taint
     assert fake.calls and fake.calls[0][0] == method
 
 
+def test_screen_endpoint_forwards_region_scope(monkeypatch, client):
+    fake = _FakeOS(RAW_OK)
+    monkeypatch.setattr(_api, "os_instance", lambda: fake)
+    r = client.get("/api/desktop/screen",
+                   params={"x": 10, "y": 20, "width": 30, "height": 40})
+    assert r.status_code == 200, r.text
+    kw = fake.calls[0][1]
+    assert kw["scope"] == "region:10:20:30:40"
+    assert kw["perceive_kwargs"] == {
+        "region": {"x": 10, "y": 20, "width": 30, "height": 40}}
+
+
+def test_screen_endpoint_forwards_window_scope(monkeypatch, client):
+    fake = _FakeOS(RAW_OK)
+    monkeypatch.setattr(_api, "os_instance", lambda: fake)
+    r = client.get("/api/desktop/screen", params={"target": "记事本"})
+    assert r.status_code == 200, r.text
+    kw = fake.calls[0][1]
+    assert kw["scope"] == "window:记事本"
+    assert kw["perceive_kwargs"] == {"target": "记事本"}
+
+
 @pytest.mark.parametrize("path,method,source,taint", _ENDPOINTS)
 @pytest.mark.parametrize("raw,ok,available,error", [
     (RAW_OK, True, True, None),

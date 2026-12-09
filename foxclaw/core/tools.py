@@ -55,9 +55,16 @@ RECALL_MEMORY = _tool(
 
 SCREEN_CAPTURE = _tool(
     "screen_capture",
-    "截取当前屏幕(全屏),返回 base64 PNG 图像与像素尺寸。当需要看清用户当前屏幕上"
-    "显示的内容时调用。",
-    {}, [], tier="on_demand")
+    "截取屏幕并返回 base64 PNG 图像与像素尺寸。默认全屏；传 region={x,y,width,height} "
+    "只截指定区域；传 target=窗口句柄或标题子串只截该窗口。region 与 target 不能同时传。",
+    {"region": {"type": "object",
+                "description": "屏幕区域，x/y 为左上角屏幕坐标，width/height 为像素尺寸",
+                "properties": {"x": {"type": "integer"}, "y": {"type": "integer"},
+                               "width": {"type": "integer"}, "height": {"type": "integer"}},
+                "required": ["x", "y", "width", "height"]},
+     "target": {"type": "string",
+                "description": "窗口句柄(数字字符串)或标题子串；与 region 互斥"}},
+    [], tier="on_demand")
 
 WINDOW_LIST = _tool(
     "window_list",

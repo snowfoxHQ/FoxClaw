@@ -8,6 +8,7 @@ PolicyGate.check_observation 分流。
  - 跨通道独立:操作 read 不自动放行屏幕;观察授权不当操作授权用
  - check_observation:评估器缺失 fail-closed;allow/deny 归一化为 Verdict + decision_id
 """
+import asyncio
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,7 +18,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from foxclaw.kernel.policy_gate import PolicyGate
 from foxclaw.skills import intent as intent_mod
 from foxclaw.skills.intent import ObservationIntent
-from foxclaw.skills.observation import ObservationRules, evaluate_observation, observe_allow_rules
+from foxclaw.skills.observation import (ObservationRules, evaluate_observation, observe,
+                                       observe_allow_rules, screen_capture_request)
 from foxclaw.skills.permission import PermissionRules, evaluate
 
 
@@ -37,6 +39,33 @@ def test_default_observe_allow_is_safe():
         assert evaluate_observation(obs, rules).decision == "deny"
     assert observe_allow_rules("") == list(observe_allow_rules(None))
     assert observe_allow_rules("none") == []
+
+
+def test_screen_capture_request_scope():
+    assert screen_capture_request() == ("full", {}, "")
+    scope, kw, err = screen_capture_request({"x": "1", "y": 2, "width": 3, "height": 4})
+    assert (scope, kw, err) == (
+        "region:1:2:3:4",
+        {"region": {"x": 1, "y": 2, "width": 3, "height": 4}}, "")
+    assert screen_capture_request(target="12345") == (
+        "window:12345", {"target": "12345"}, "")
+    assert screen_capture_request({"x": 0, "y": 0, "width": 1, "height": 1}, "w")[2]
+    assert screen_capture_request({"x": 0, "y": 0, "width": 0, "height": 1})[2]
+
+
+def test_observe_passes_perceive_kwargs():
+    seen = {}
+
+    async def fake_perceive(**kw):
+        seen.update(kw)
+        return {"ok": True}
+
+    gate = PolicyGate(observation_evaluator=evaluate_observation)
+    r = asyncio.run(observe(
+        gate, fake_perceive, "screen", "region:1:2:3:4",
+        rules=ObservationRules(allow=["screen:region:*"]),
+        perceive_kwargs={"region": {"x": 1, "y": 2, "width": 3, "height": 4}}))
+    assert r.allowed and seen["region"]["width"] == 3
 
 
 def test_scope_limit_window():

@@ -19,6 +19,38 @@ _KNOWN_SOURCES = {"screen", "browser", "clipboard", "uia", "windows", "ocr"}
 DEFAULT_OBSERVE_ALLOW = ("screen:*", "windows:*", "uia:*", "ocr:*")
 
 
+def screen_capture_request(region=None, target="") -> tuple[str, dict, str]:
+    """归一化 screen_capture 参数 → (观察 scope, perceive kwargs, error)。
+
+    scope 精确反映截取范围：full / region:x:y:w:h / window:target，
+    使 screen:window:*、screen:region:* 之类的授权规则可精确放行或拒绝。
+    """
+    if region is not None and target not in (None, ""):
+        return "", {}, "region 与 target 不能同时提供"
+    if region is not None:
+        if not isinstance(region, dict):
+            return "", {}, "region 必须是对象"
+        vals = {}
+        for key in ("x", "y", "width", "height"):
+            if key not in region:
+                return "", {}, f"region 缺少 {key}"
+            try:
+                vals[key] = int(region[key])
+            except (TypeError, ValueError):
+                return "", {}, f"region.{key} 必须是整数"
+        if vals["width"] <= 0 or vals["height"] <= 0:
+            return "", {}, "region 宽高必须为正整数"
+        scope = "region:{}:{}:{}:{}".format(
+            vals["x"], vals["y"], vals["width"], vals["height"])
+        return scope, {"region": vals}, ""
+    if target not in (None, ""):
+        text = str(target).strip()
+        if not text:
+            return "", {}, "target 不能为空"
+        return f"window:{text}", {"target": text}, ""
+    return "full", {}, ""
+
+
 def observe_allow_rules(env_value: str | None) -> list[str]:
     """桌面感知默认白名单；留空用默认，none 显式全关。"""
     if env_value is None or not str(env_value).strip():
@@ -95,7 +127,7 @@ def _serialize(raw) -> str:
 
 
 async def observe(policy_gate, perceive, source, scope, sensitivity="public",
-                  rules=None) -> ObservationResult:
+                  rules=None, perceive_kwargs: dict | None = None) -> ObservationResult:
     """统一感知准入边界。Agent 与 API 共用;perceive 依赖注入(不 import browser)。
 
  硬约束:先 check_observation 后 perceive——deny 时绝不到达 perceive;放行后的结果
@@ -108,7 +140,7 @@ async def observe(policy_gate, perceive, source, scope, sensitivity="public",
     if not verdict.allowed:
         return ObservationResult(False, source, scope, reason=verdict.reason,
                                  decision_id=verdict.decision_id)
-    raw = await perceive()
+    raw = await perceive(**(perceive_kwargs or {}))
     wrapped = wrap_untrusted(_serialize(raw), source=source)
     return ObservationResult(True, source, scope, wrapped=wrapped, raw=raw,
                              taint=taint_level(source), decision_id=verdict.decision_id)
