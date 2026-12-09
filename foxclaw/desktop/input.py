@@ -4,6 +4,7 @@
 全部同步函数，由 DesktopService 派发到工作线程执行。
 """
 import sys
+import time
 
 _VK_BY_NAME = {
     "enter": 0x0D, "tab": 0x09, "esc": 0x1B, "backspace": 0x08,
@@ -31,8 +32,12 @@ def _unsupported(what: str) -> dict:
             "error": f"{what}暂仅支持 Windows（macOS/Linux 预留）"}
 
 
-def mouse_sync(action: str, x: int = 0, y: int = 0) -> dict:
-    """move / click / right_click / double_click / drag / scroll。"""
+def mouse_sync(action: str, x: int = 0, y: int = 0,
+               x2=None, y2=None) -> dict:
+    """move / click / right_click / double_click / drag / scroll。
+
+    drag 可带 x2/y2 做起点→终点拖动；缺省时保留旧行为(原地按下+松开)。
+    """
     if sys.platform != "win32":
         return _unsupported("键鼠控制")
     import ctypes
@@ -52,8 +57,25 @@ def mouse_sync(action: str, x: int = 0, y: int = 0) -> dict:
         for _ in range(2):
             user32.mouse_event(ML, 0, 0, 0, 0); user32.mouse_event(MU, 0, 0, 0, 0)
     elif action == "drag":
-        user32.SetCursorPos(x, y)
-        user32.mouse_event(ML, 0, 0, 0, 0); user32.mouse_event(MU, 0, 0, 0, 0)
+        if (x2 is None) != (y2 is None):
+            return {"ok": False, "error": "drag 需同时提供 x2/y2,或都不提供"}
+        if x2 is None:
+            user32.SetCursorPos(x, y)
+            user32.mouse_event(ML, 0, 0, 0, 0)
+            user32.mouse_event(MU, 0, 0, 0, 0)
+        else:
+            tx, ty = int(x2), int(y2)
+            user32.SetCursorPos(x, y)
+            user32.mouse_event(ML, 0, 0, 0, 0)
+            span = max(abs(tx - x), abs(ty - y))
+            steps = max(2, min(12, span // 20 + 2))
+            for i in range(1, steps + 1):
+                user32.SetCursorPos(x + (tx - x) * i // steps,
+                                    y + (ty - y) * i // steps)
+                time.sleep(0.01)
+            user32.mouse_event(MU, 0, 0, 0, 0)
+            return {"ok": True, "action": action, "x": x, "y": y,
+                    "x2": tx, "y2": ty}
     elif action == "scroll":
         user32.mouse_event(MW, 0, 0, y, 0)  # y 为滚动增量(±120 一格)
     else:

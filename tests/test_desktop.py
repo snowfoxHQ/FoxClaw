@@ -424,6 +424,35 @@ async def test_observe_ocr_allowed_wraps_and_taints():
     assert r.taint == TAINT_SENSITIVE
 
 
+def test_mouse_drag_start_to_end(monkeypatch):
+    import ctypes
+    import types
+    from foxclaw.desktop import input as inp
+
+    calls = []
+    fake_user32 = types.SimpleNamespace(
+        SetCursorPos=lambda x, y: calls.append(("pos", x, y)),
+        mouse_event=lambda flags, dx, dy, data, extra: calls.append(("event", flags)))
+    monkeypatch.setattr(inp.sys, "platform", "win32")
+    monkeypatch.setattr(ctypes, "windll",
+                        types.SimpleNamespace(user32=fake_user32), raising=False)
+    monkeypatch.setattr(inp.time, "sleep", lambda _: None)
+
+    r = inp.mouse_sync("drag", 10, 20, 110, 120)
+    assert r["ok"] is True and (r["x2"], r["y2"]) == (110, 120)
+    positions = [c for c in calls if c[0] == "pos"]
+    events = [c[1] for c in calls if c[0] == "event"]
+    assert positions[0] == ("pos", 10, 20)
+    assert positions[-1] == ("pos", 110, 120)
+    assert len(positions) >= 4
+    assert events[0] == 0x0002 and events[-1] == 0x0004
+
+    calls.clear()
+    assert inp.mouse_sync("drag", 5, 6)["ok"] is True
+    assert [c[1] for c in calls if c[0] == "event"] == [0x0002, 0x0004]
+    assert inp.mouse_sync("drag", 1, 2, x2=3)["ok"] is False
+
+
 def test_keyboard_common_keys_and_hotkeys(monkeypatch):
     import ctypes
     import types
