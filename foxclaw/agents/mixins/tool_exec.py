@@ -274,13 +274,13 @@ def _invoke_desktop_act(agent, args: dict, _raise, inherited_taint: int = 0) -> 
         # 语义通道探测失败是**能力证据**(ui:locate 找不到元素/ui:click
         # 定位失败),落进 TaskContext 供 Visual 降级裁决;授权拒绝不是探测,不落账。
         if not res.get("denied") and action in ("ui:locate", "ui:click"):
-            _record_probe_evidence(action, res)
+            _record_probe_evidence(agent, action, res)
         return (f"(工具 desktop_act 被权限策略拒绝或失败:"
                 f"{res.get('reason') or res.get('error') or '未知原因'},"
                 f"执行落点:{res.get('execution_backend') or 'blocked'},未执行)")
     # 探测成功同样是证据(ui:locate/ui:tree 类)
     if action in ("ui:locate", "ui:tree"):
-        _record_probe_evidence(action, res)
+        _record_probe_evidence(agent, action, res)
     source = _untrusted_source_for(action)
     if action in _DESKTOP_READ_ACTIONS:
         # 读动作整体是外部数据(既有语义):返回值本身全部包装。
@@ -295,7 +295,7 @@ def _invoke_desktop_act(agent, args: dict, _raise, inherited_taint: int = 0) -> 
     return json.dumps(wrapped, ensure_ascii=False, default=str)
 
 
-def _record_probe_evidence(action: str, res: dict) -> None:
+def _record_probe_evidence(agent, action: str, res: dict) -> None:
     """把语义通道(UIA)探测结果落进当前任务的 TaskContext(fail-safe)。
 
     只认**能力探测结果**(元素找到/找不到),授权拒绝不是探测、绝不落账——
