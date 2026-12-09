@@ -113,9 +113,10 @@
 
 | 配置项 | 说明 | 默认 |
 |--------|------|------|
+| `FOXCLAW_TOOL_USE` | Agent 工具循环；设 `0` 关闭，不支持 tools 的 provider 自动回退 | `1` |
 | `FOXCLAW_DESKTOP_ROOTS` | 允许文件与 Shell 操作的工作目录 | 用户主目录 + 系统临时目录 |
-| `FOXCLAW_OBSERVE_ALLOW` | 屏幕感知白名单，逗号分隔的 `source:scope`（如 `screen:*`、`uia:*`、`ocr:*`）；留空即关闭 | 空（关闭） |
-| `FOXCLAW_DESKTOP_ACT_DENY` | 默认禁止的高危动作列表 | 删除文件、执行 Shell |
+| `FOXCLAW_OBSERVE_ALLOW` | 屏幕感知白名单，逗号分隔的 `source:scope`；留空用内置默认，`none` 全关 | `screen:*`, `windows:*`, `uia:*`, `ocr:*` |
+| `FOXCLAW_DESKTOP_ACT_DENY` | 默认禁止的高危动作列表；留空用内置默认，`none` 显式解除 | 删除文件、执行 Shell |
 | `FOXCLAW_BROWSER_HEADLESS` | 浏览器无头模式；`=0` 显示窗口 | `1` |
 | `FOXCLAW_OBSERVE_DENY` | 屏幕感知黑名单，格式为 `source:scope`，优先级高于白名单 | 空 |
 | `FOXCLAW_DESKTOP_ACT_ASK` / `FOXCLAW_DESKTOP_ACT_DENY` | 电脑操作需确认 / 默认拒绝的动作列表 | 内置默认 |

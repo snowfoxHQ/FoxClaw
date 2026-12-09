@@ -245,13 +245,12 @@ executor =None ,plans =None ,taint_level :int =0 ,taint_threshold :int =0 )->dic
     return result
 
 
-    # 未显式配置 FOXCLAW_DESKTOP_ACT_DENY 时的默认拒绝:任意 shell 与删文件。
-    # 显式设置该变量(哪怕设为 none)即完全由使用者接管。
+    # 未显式配置或留空时默认拒绝任意 shell 与删文件；none 表示显式解除。
 DEFAULT_DESKTOP_DENY =("desktop:shell:*","desktop:file:delete")
 
 
 def desktop_deny_rules (env_value )->list :
-    if env_value is None :
+    if env_value is None or not str (env_value ).strip ():
         return list (DEFAULT_DESKTOP_DENY )
     items =[s .strip ()for s in str (env_value ).split (",")if s .strip ()]
     return []if [s .lower ()for s in items ]==["none"]else items

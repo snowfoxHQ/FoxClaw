@@ -246,7 +246,7 @@ def tool_capability(name: str) -> dict:
 
 
 def tool_use_enabled() -> bool:
-    """是否启用 function-calling 主路径。默认关(behavior-preserving / 可逆):
-    FOXCLAW_TOOL_USE=1 开启后,支持 tools 的 provider 走 LLM 自主工具决策;
-    不支持的 provider 或关闭时,自动回退现有关键词增强链(fallback,不破坏)。"""
-    return os.environ.get("FOXCLAW_TOOL_USE", "0").strip() in ("1", "true", "True", "yes", "on")
+    """是否启用 function-calling 主路径。默认开；设 0 明确关闭。
+    不支持 tools 的 provider 自动回退关键词增强链。"""
+    raw = os.environ.get("FOXCLAW_TOOL_USE", "1").strip().lower()
+    return raw in ("1", "true", "yes", "on")

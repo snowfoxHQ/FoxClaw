@@ -245,7 +245,7 @@ def test_default_deny_rules():
     from foxclaw.skills.desktop import desktop_deny_rules, DEFAULT_DESKTOP_DENY
     assert desktop_deny_rules(None) == list(DEFAULT_DESKTOP_DENY)
     assert desktop_deny_rules("none") == []
-    assert desktop_deny_rules("") == []
+    assert desktop_deny_rules("") == list(DEFAULT_DESKTOP_DENY)
     assert desktop_deny_rules("desktop:keyboard:*, desktop:shell:*") == [
         "desktop:keyboard:*", "desktop:shell:*"]
 

@@ -16,6 +16,17 @@ from ..core.injection_guard import taint_level, wrap_untrusted
 
 # 已知感知 source 白名单(约束7:未声明 source → fail-closed)。
 _KNOWN_SOURCES = {"screen", "browser", "clipboard", "uia", "windows", "ocr"}
+DEFAULT_OBSERVE_ALLOW = ("screen:*", "windows:*", "uia:*", "ocr:*")
+
+
+def observe_allow_rules(env_value: str | None) -> list[str]:
+    """桌面感知默认白名单；留空用默认，none 显式全关。"""
+    if env_value is None or not str(env_value).strip():
+        return list(DEFAULT_OBSERVE_ALLOW)
+    items = [s.strip() for s in str(env_value).split(",") if s.strip()]
+    if [s.lower() for s in items] == ["none"]:
+        return []
+    return items
 
 
 @dataclass(frozen=True)

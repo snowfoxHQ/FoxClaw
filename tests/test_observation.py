@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from foxclaw.kernel.policy_gate import PolicyGate
 from foxclaw.skills import intent as intent_mod
 from foxclaw.skills.intent import ObservationIntent
-from foxclaw.skills.observation import ObservationRules, evaluate_observation
+from foxclaw.skills.observation import ObservationRules, evaluate_observation, observe_allow_rules
 from foxclaw.skills.permission import PermissionRules, evaluate
 
 
@@ -25,6 +25,18 @@ def _skill(sid, side_effect="read"):
     return SimpleNamespace(id=sid, side_effect=side_effect, kind="tool",
                            destructive=False, external=False, read_only=None,
                            trust_level=None, params={})
+
+
+def test_default_observe_allow_is_safe():
+    rules = ObservationRules(allow=observe_allow_rules(None))
+    for source in ("screen", "windows", "uia", "ocr"):
+        obs = SimpleNamespace(source=source, scope="full")
+        assert evaluate_observation(obs, rules).decision == "allow"
+    for source in ("browser", "clipboard"):
+        obs = SimpleNamespace(source=source, scope="full")
+        assert evaluate_observation(obs, rules).decision == "deny"
+    assert observe_allow_rules("") == list(observe_allow_rules(None))
+    assert observe_allow_rules("none") == []
 
 
 def test_scope_limit_window():

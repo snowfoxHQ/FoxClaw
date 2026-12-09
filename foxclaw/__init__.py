@@ -153,7 +153,7 @@ class Foxclaw :
         from .kernel import PolicyGate
         from .skills .permission import PermissionRules ,evaluate as _perm_eval
         from .skills .observation import (ObservationRules ,evaluate_observation ,
-        observe as _observe )
+        observe_allow_rules as _observe_allow_rules ,observe as _observe )
         from .skills .action import browser_act as _browser_act
         from .skills .desktop import desktop_act as _desktop_act
 
@@ -402,9 +402,8 @@ class Foxclaw :
         headless =os .environ .get ("FOXCLAW_BROWSER_HEADLESS","1")!="0")
 
         # 感知统一准入边界:Agent(stage_perceive)与 API(/api/browser/perceive)共用。
-        # 默认空规则 = fail-closed(不感知);FOXCLAW_OBSERVE_ALLOW/DENY 显式开闸/锁定,
-        # 逗号分隔的 `source:scope` fnmatch 模式(与 FOXCLAW_TOOL_DENY/POLICY_DENY 同款)。
-        _obs_allow =[s .strip ()for s in os .environ .get ("FOXCLAW_OBSERVE_ALLOW","").split (",")if s .strip ()]
+        # 默认安全白名单=screen/windows/uia/ocr；FOXCLAW_OBSERVE_ALLOW 可覆盖,none 全关。
+        _obs_allow =_observe_allow_rules (os .environ .get ("FOXCLAW_OBSERVE_ALLOW"))
         _obs_deny =[s .strip ()for s in os .environ .get ("FOXCLAW_OBSERVE_DENY","").split (",")if s .strip ()]
         self .observe =partial (_observe ,self .policy_gate ,self .browser_service .perceive ,
         rules =ObservationRules (allow =_obs_allow ,deny =_obs_deny ))
@@ -437,13 +436,13 @@ class Foxclaw :
         self .capabilities .register ("window_list",self .window_list )
 
         # UI Automation 感知入口：枚举前台窗口可交互元素（source=uia，最高敏感级污点）。
-        # 复用统一 observe 边界，默认空规则 fail-closed；FOXCLAW_OBSERVE_ALLOW=uia:* 开闸。
+        # 复用统一 observe 边界，默认白名单已含 uia:*。
         self .ui_tree =partial (_observe ,self .policy_gate ,self .desktop_service .ui_tree ,
         rules =ObservationRules (allow =_obs_allow ,deny =_obs_deny ))
         self .capabilities .register ("ui_tree",self .ui_tree )
 
         # 屏幕 OCR 感知入口：整屏文字 + 逐词坐标（source=ocr，与 screen 同级最高敏感污点）。
-        # 复用统一 observe 边界，默认空规则 fail-closed；FOXCLAW_OBSERVE_ALLOW=ocr:* 开闸。
+        # 复用统一 observe 边界，默认白名单已含 ocr:*。
         self .ocr =partial (_observe ,self .policy_gate ,self .desktop_service .ocr ,
         rules =ObservationRules (allow =_obs_allow ,deny =_obs_deny ))
         self .capabilities .register ("ocr",self .ocr )

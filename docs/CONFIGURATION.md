@@ -113,9 +113,10 @@ Operations requiring audit never run locally, and unavailability of the governan
 
 | Setting | Description | Default |
 |---------|-------------|---------|
+| `FOXCLAW_TOOL_USE` | Agent tool loop; set `0` to disable, providers without tools fall back automatically | `1` |
 | `FOXCLAW_DESKTOP_ROOTS` | Working directories allowed for file and shell operations | User home + system temp |
-| `FOXCLAW_OBSERVE_ALLOW` | Screen-awareness allowlist, comma-separated `source:scope` (e.g. `screen:*`, `uia:*`, `ocr:*`); blank disables | Blank (off) |
-| `FOXCLAW_DESKTOP_ACT_DENY` | High-risk actions denied by default | Delete files, run shell |
+| `FOXCLAW_OBSERVE_ALLOW` | Screen-awareness allowlist, comma-separated `source:scope`; blank uses defaults, `none` disables all | `screen:*`, `windows:*`, `uia:*`, `ocr:*` |
+| `FOXCLAW_DESKTOP_ACT_DENY` | High-risk actions denied by default; blank uses defaults, `none` explicitly clears | Delete files, run shell |
 | `FOXCLAW_BROWSER_HEADLESS` | Headless browser mode; `=0` shows the window | `1` |
 | `FOXCLAW_OBSERVE_DENY` | Screen-awareness denylist in `source:scope` form, takes precedence over the allowlist | Blank |
 | `FOXCLAW_DESKTOP_ACT_ASK` / `FOXCLAW_DESKTOP_ACT_DENY` | Desktop actions requiring confirmation / denied by default | Built-in defaults |

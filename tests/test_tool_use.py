@@ -44,12 +44,12 @@ def test_registry_default_and_deny():
         os.environ.pop("FOXCLAW_TOOL_DENY", None)
 
 
-def test_tool_use_flag_default_off():
+def test_tool_use_flag_default_on():
     os.environ.pop("FOXCLAW_TOOL_USE", None)
-    assert T.tool_use_enabled() is False, "默认必须关(behavior-preserving)"
-    os.environ["FOXCLAW_TOOL_USE"] = "1"
+    assert T.tool_use_enabled() is True, "默认必须让 Agent 可用桌面工具"
+    os.environ["FOXCLAW_TOOL_USE"] = "0"
     try:
-        assert T.tool_use_enabled() is True
+        assert T.tool_use_enabled() is False
     finally:
         os.environ.pop("FOXCLAW_TOOL_USE", None)
 
