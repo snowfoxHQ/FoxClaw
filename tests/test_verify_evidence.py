@@ -139,6 +139,27 @@ def test_desktop_act_write_unverified() -> None:
     assert "后置条件" in v.reason
 
 
+def test_desktop_act_file_write_carries_file_evidence(tmp_path) -> None:
+    import json
+    p = tmp_path / "result.txt"
+    p.write_text("done", encoding="utf-8")
+    v = vf.verify("desktop_act", {"action": "file:write",
+                                  "args": {"path": str(p), "content": "done"}},
+                  json.dumps({"ok": True, "path": str(p)}), {"read_only": False})
+    assert v.status == vf.VERIFIED
+    assert [e.ref for e in v.evidence] == [str(p)], "JSON 转义路径只计一条规范化证据"
+
+
+def test_desktop_act_denied_is_not_verified_even_if_path_exists(tmp_path) -> None:
+    p = tmp_path / "existing.md"
+    p.write_text("x", encoding="utf-8")
+    v = vf.verify("desktop_act", {"action": "file:write",
+                                  "args": {"path": str(p), "content": "y"}},
+                  '{"ok": false, "denied": true}', {"read_only": False})
+    assert v.status == vf.UNVERIFIED
+    assert "ok:true" in v.reason
+
+
 def test_evidence_only_counts_real_paths(tmp_path) -> None:
     ghost = "C:/definitely/not/here/x.md"
     assert vf.extract_evidence("read_file", f"读了 {ghost}") == []

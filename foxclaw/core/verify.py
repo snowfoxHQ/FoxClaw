@@ -105,16 +105,21 @@ def extract_evidence(source: str, text: str, limit: int = MAX_EVIDENCE) -> list[
         if len(out) >= limit:
             return out
     for p in _paths_in(text):
-        if p in seen:
-            continue
-        try:
-            if not os.path.exists(p):
+        candidates = [p]
+        if "\\\\" in p:
+            candidates = [p.replace("\\\\", "\\"), p]
+        for candidate in candidates:
+            if candidate in seen:
                 continue
-        except Exception:
-            continue
-        seen.add(p)
-        out.append(Evidence("file", p, os.path.basename(p), source))
-        if len(out) >= limit:
+            try:
+                if not os.path.exists(candidate):
+                    continue
+            except Exception:
+                continue
+            seen.add(candidate)
+            out.append(Evidence("file", candidate, os.path.basename(candidate), source))
+            if len(out) >= limit:
+                return out
             break
     return out
 
@@ -124,12 +129,12 @@ def _desktop_act_checker(args: dict | None, text: str) -> tuple[bool, str]:
     后置条件(ok:true + 数据),write 动作按 action 细分(file:* 直接查磁盘)。"""
     from ..skills.desktop import desktop_action_spec
     action = str((args or {}).get("action", ""))
+    t = text or ""
+    if '"ok": true' not in t and '"ok":true' not in t:
+        return False, "操作未返回成功标记(ok:true)"
     if desktop_action_spec(action).side_effect != "read":
         return _desktop_write_postcondition(action, args or {})
-    t = text or ""
-    if '"ok": true' in t or '"ok":true' in t:
-        return True, ""
-    return False, "读操作未返回成功标记(ok:true)"
+    return True, ""
 
 
 def _desktop_write_postcondition(action: str, args: dict) -> tuple[bool, str]:
@@ -162,6 +167,27 @@ def _desktop_write_postcondition(action: str, args: dict) -> tuple[bool, str]:
             return False, f"核验删除目标失败:{type(e).__name__}"
         return True, ""
     return False, "写操作无可观察的后置条件"
+
+
+def _desktop_file_evidence(args: dict | None) -> list[Evidence]:
+    """file:write/append/delete 的后置条件本身就是证据:核验过的落盘路径。"""
+    a = args or {}
+    action = str(a.get("action", ""))
+    if action not in ("file:write", "file:append", "file:delete"):
+        return []
+    inner = a.get("args") if isinstance(a.get("args"), dict) else {}
+    path = str(inner.get("path") or a.get("path") or "")
+    if not path:
+        return []
+    try:
+        exists = os.path.exists(path)
+    except OSError:
+        return []
+    if action == "file:delete" and exists:
+        return []
+    if action in ("file:write", "file:append") and not exists:
+        return []
+    return [Evidence("file", path, os.path.basename(path), "desktop_act")]
 
 
 _CHECKERS: dict[str, Callable[..., tuple[bool, str]]] = {
@@ -198,6 +224,10 @@ def verify(name: str, args: dict | None, text: str,
             passed, why = False, "后置条件检查自身出错"
         if not passed:
             return Verification(UNVERIFIED, reason=why, evidence=ev)
+        if name == "desktop_act":
+            for extra in _desktop_file_evidence(args or {}):
+                if not any(e.ref == extra.ref for e in ev):
+                    ev.append(extra)
         return Verification(VERIFIED, evidence=ev)
 
     read_only = bool((capability or {}).get("read_only"))
