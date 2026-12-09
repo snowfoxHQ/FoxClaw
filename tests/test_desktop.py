@@ -345,8 +345,8 @@ async def test_ui_click_locates_then_clicks(monkeypatch):
     from foxclaw.desktop import service as svc_mod
     seen = {}
 
-    def fake_ui(action, locator, value=""):
-        seen["locate"] = (action, locator)
+    def fake_ui(action, locator, value="", target=""):
+        seen["locate"] = (action, locator, target)
         return {"ok": True, "center": [300, 200]}
 
     def fake_mouse(action, x, y):
@@ -355,9 +355,9 @@ async def test_ui_click_locates_then_clicks(monkeypatch):
 
     monkeypatch.setattr(svc_mod, "ui_action_sync", fake_ui)
     monkeypatch.setattr(svc_mod, "mouse_sync", fake_mouse)
-    r = await DesktopService().act("ui:click", {"locator": {"name": "确定"}})
+    r = await DesktopService().act("ui:click", {"locator": {"name": "确定"}, "target": "记事本"})
     assert r["ok"] is True
-    assert seen["locate"] == ("locate", {"name": "确定"})
+    assert seen["locate"] == ("locate", {"name": "确定"}, "记事本")
     assert seen["click"] == ("click", 300, 200)
 
 
@@ -375,6 +375,72 @@ def test_ui_action_sync_locator_normalize(monkeypatch):
     assert captured["FOXCLAW_UIA_ACTION"] == "invoke"
     assert captured["FOXCLAW_UIA_LOCATOR"] == '{"index": 5}'
     assert captured["FOXCLAW_UIA_VALUE"] == "hi"
+    assert captured["FOXCLAW_UIA_TARGET"] == ""
+
+
+def test_uia_sync_target_env_forwarded(monkeypatch):
+    from foxclaw.desktop import uia
+    calls = []
+
+    def fake_run(script, env_extra, timeout=20):
+        calls.append((script, dict(env_extra)))
+        return {"ok": True}
+
+    monkeypatch.setattr(uia.sys, "platform", "win32")
+    monkeypatch.setattr(uia, "_run_powershell", fake_run)
+    uia.ui_tree_sync("记事本")
+    uia.ui_action_sync("invoke", {"index": 0}, "", 12345)
+    uia.ui_batch_sync([{"action": "invoke", "locator": {"index": 0}}], "记事本")
+    assert [c[1]["FOXCLAW_UIA_TARGET"] for c in calls] == ["记事本", "12345", "记事本"]
+    assert all("FOXCLAW_UIA_TARGET" in c[0] and "FromHandle" in c[0] for c in calls)
+    assert all("Test-UiaRect" in c[0] for c in calls)
+
+
+@pytest.mark.anyio
+async def test_ui_act_target_forwarded(monkeypatch):
+    from foxclaw.desktop import service as svc_mod
+    seen = {}
+
+    def fake_ui(action, locator, value="", target=""):
+        seen[action] = {"locator": locator, "value": value, "target": target}
+        return {"ok": True, "center": [11, 12]}
+
+    def fake_batch(ops, target=""):
+        seen["batch"] = {"ops": ops, "target": target}
+        return {"ok": True}
+
+    def fake_mouse(action, x, y):
+        seen["mouse"] = (action, x, y)
+        return {"ok": True}
+
+    monkeypatch.setattr(svc_mod, "ui_action_sync", fake_ui)
+    monkeypatch.setattr(svc_mod, "ui_batch_sync", fake_batch)
+    monkeypatch.setattr(svc_mod, "mouse_sync", fake_mouse)
+    svc = DesktopService()
+    await svc.act("ui:invoke", {"target": "记事本", "locator": {"index": 2}, "value": "v"})
+    assert seen["invoke"] == {"locator": {"index": 2}, "value": "v", "target": "记事本"}
+    await svc.act("ui:click", {"target": 12345, "locator": {"name": "确定"}})
+    assert seen["locate"]["target"] == 12345
+    assert seen["mouse"] == ("click", 11, 12)
+    ops = [{"action": "invoke", "locator": {"index": 0}}]
+    await svc.act("ui:batch", {"target": "记事本", "ops": ops})
+    assert seen["batch"] == {"ops": ops, "target": "记事本"}
+
+
+@pytest.mark.anyio
+async def test_ui_tree_forwards_target(monkeypatch):
+    from foxclaw.desktop import service as svc_mod
+    seen = {}
+
+    def fake_tree(target=""):
+        seen["target"] = target
+        return {"ok": True}
+
+    monkeypatch.setattr(svc_mod, "uia_available", lambda: True)
+    monkeypatch.setattr(svc_mod, "ui_tree_sync", fake_tree)
+    r = await DesktopService().ui_tree(12345)
+    assert r["ok"] is True
+    assert seen["target"] == 12345
 
 
 @pytest.mark.anyio

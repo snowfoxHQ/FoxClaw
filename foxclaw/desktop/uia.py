@@ -17,19 +17,55 @@ _INTERACTIVE_TYPES = [
     "DataItem", "HeaderItem", "SplitButton", "Document", "DataGrid", "Custom",
 ]
 
-# 两个脚本里共用的「定位前台窗口 + 枚举交互元素」片段。
+# 三个脚本共用的「定位目标窗口」片段：target 走环境变量，避免脚本拼接。
 _FIND_ROOT_PS = r"""
-$walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
-$root = [System.Windows.Automation.AutomationElement]::FocusedElement
-$guard = 0
-while ($root -ne $null -and $guard -lt 32) {
-    if ($root.Current.ControlType -eq [System.Windows.Automation.ControlType]::Window) { break }
-    $root = $walker.GetParent($root)
-    $guard++
+$targetSpec = $env:FOXCLAW_UIA_TARGET
+$root = $null
+if ($targetSpec) {
+    $handle = $null
+    if ($targetSpec -match '^0[xX][0-9a-fA-F]+$') {
+        $handle = [Convert]::ToInt64($targetSpec.Substring(2), 16)
+    } elseif ($targetSpec -match '^\d+$') {
+        $handle = [Convert]::ToInt64($targetSpec, 10)
+    }
+    if ($null -ne $handle) {
+        $root = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$handle)
+    } else {
+        $topWindows = [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
+        foreach ($win in $topWindows) {
+            $winName = [string]$win.Current.Name
+            if ($winName -and $winName.IndexOf($targetSpec, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                $root = $win
+                break
+            }
+        }
+    }
+    $locateError = '无法定位目标窗口'
+} else {
+    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+    $root = [System.Windows.Automation.AutomationElement]::FocusedElement
+    $guard = 0
+    while ($root -ne $null -and $guard -lt 32) {
+        if ($root.Current.ControlType -eq [System.Windows.Automation.ControlType]::Window) { break }
+        $root = $walker.GetParent($root)
+        $guard++
+    }
+    $locateError = '无法定位前台窗口元素'
 }
 """
 
 _INTERACTIVE_PS = "@('" + "','".join(_INTERACTIVE_TYPES) + "')"
+
+# UIA 个别元素的 BoundingRectangle 可能是 Infinity/NaN；直接 [int] 转换会让整批探测失败。
+_RECT_PS = r"""
+function Test-UiaRect($r) {
+    foreach ($n in @($r.X, $r.Y, $r.Width, $r.Height)) {
+        if ([double]::IsNaN($n) -or [double]::IsInfinity($n)) { return $false }
+        if ($n -lt -2147483648 -or $n -gt 2147483647) { return $false }
+    }
+    return $true
+}
+"""
 
 
 def _unsupported() -> dict:
@@ -78,9 +114,10 @@ Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 """ + _FIND_ROOT_PS + r"""
 $interactive = """ + _INTERACTIVE_PS + r"""
+""" + _RECT_PS + r"""
 
 if ($null -eq $root) {
-    [PSCustomObject]@{ ok = $false; error = '无法定位前台窗口元素' } | ConvertTo-Json
+    [PSCustomObject]@{ ok = $false; error = $locateError } | ConvertTo-Json
     return
 }
 
@@ -93,6 +130,7 @@ foreach ($el in $all) {
     if ($interactive -notcontains $ct) { continue }
     if (-not $el.Current.IsEnabled) { continue }
     $r = $el.Current.BoundingRectangle
+    if (-not (Test-UiaRect $r)) { continue }
     $value = ''
     try {
         $vp = [System.Windows.Automation.ValuePattern]$el.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
@@ -125,9 +163,10 @@ if (-not $locatorJson) { $locatorJson = '{}' }
 $locator = $locatorJson | ConvertFrom-Json
 """ + _FIND_ROOT_PS + r"""
 $interactive = """ + _INTERACTIVE_PS + r"""
+""" + _RECT_PS + r"""
 
 if ($null -eq $root) {
-    [PSCustomObject]@{ ok = $false; error = '无法定位前台窗口元素' } | ConvertTo-Json
+    [PSCustomObject]@{ ok = $false; error = $locateError } | ConvertTo-Json
     return
 }
 
@@ -157,12 +196,16 @@ try {
     switch ($action) {
         'locate' {
             $r = $target.Current.BoundingRectangle
-            $result = [PSCustomObject]@{
-                ok = $true; action = 'locate'
-                name = [string]$target.Current.Name
-                type = [string]($target.Current.ControlType.ProgrammaticName -replace '^ControlType\.', '')
-                rect = @([int]$r.X, [int]$r.Y, [int]$r.Width, [int]$r.Height)
-                center = @([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
+            if (-not (Test-UiaRect $r)) {
+                $result = [PSCustomObject]@{ ok = $false; error = '目标元素坐标无效' }
+            } else {
+                $result = [PSCustomObject]@{
+                    ok = $true; action = 'locate'
+                    name = [string]$target.Current.Name
+                    type = [string]($target.Current.ControlType.ProgrammaticName -replace '^ControlType\.', '')
+                    rect = @([int]$r.X, [int]$r.Y, [int]$r.Width, [int]$r.Height)
+                    center = @([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
+                }
             }
         }
         'invoke' {
@@ -203,10 +246,13 @@ $result | ConvertTo-Json
 
 
 def ui_tree_sync(target: str = "") -> dict:
-    """枚举前台窗口的可交互元素树（扁平化 + index）。target 预留，首版聚焦前台。"""
+    """枚举目标窗口的可交互元素树（扁平化 + index）。target 为空时聚焦前台窗口。"""
     if sys.platform != "win32":
         return _unsupported()
-    return _run_powershell(_TREE_PS, {}, timeout=20)
+    return _run_powershell(
+        _TREE_PS,
+        {"FOXCLAW_UIA_TARGET": "" if target is None else str(target)},
+        timeout=20)
 
 
 # 批量执行脚本(UIA 批量):单进程顺序跑 N 个操作,每个独立定位、独立报错,
@@ -222,9 +268,10 @@ if (-not $opsJson) { $opsJson = '[]' }
 $ops = $opsJson | ConvertFrom-Json
 """ + _FIND_ROOT_PS + r"""
 $interactive = """ + _INTERACTIVE_PS + r"""
+""" + _RECT_PS + r"""
 
 if ($null -eq $root) {
-    [PSCustomObject]@{ ok = $false; error = '无法定位前台窗口元素' } | ConvertTo-Json
+    [PSCustomObject]@{ ok = $false; error = $locateError } | ConvertTo-Json
     return
 }
 
@@ -301,10 +348,11 @@ _BATCH_ALLOWED = ("invoke", "set_value", "select", "toggle", "expand", "collapse
 _BATCH_MAX = 20
 
 
-def ui_batch_sync(ops) -> dict:
+def ui_batch_sync(ops, target: str = "") -> dict:
     """批量执行 UIA 操作:单 powershell 进程顺序跑 N 个操作,每个独立定位/报错。
 
     ops: [{"action": "invoke"|"set_value"|...|"locate", "locator": {...}, "value": str}]
+    target 为空时聚焦前台窗口；数字按 handle、字符串按顶层窗口标题子串定位。
     有界(≤20 条);只收白名单动作;失败操作逐条回报,不中断整批(locate 类探测除外)。
     授权语义不变:整批在 desktop_act 边界作为一次动作完成授权与确认。
     """
@@ -329,11 +377,12 @@ def ui_batch_sync(ops) -> dict:
                           f"上限 {_BATCH_MAX} 条)")}
     return _run_powershell(
         _BATCH_PS,
-        {"FOXCLAW_UIA_OPS": json.dumps(clean, ensure_ascii=False)},
+        {"FOXCLAW_UIA_OPS": json.dumps(clean, ensure_ascii=False),
+         "FOXCLAW_UIA_TARGET": "" if target is None else str(target)},
         timeout=30)
 
 
-def ui_action_sync(action: str, locator, value: str = "") -> dict:
+def ui_action_sync(action: str, locator, value: str = "", target: str = "") -> dict:
     """对元素执行 UIA 操作。locator: {"index":N} / {"automation_id":X} / {"name":Y}。"""
     if sys.platform != "win32":
         return _unsupported()
@@ -342,5 +391,6 @@ def ui_action_sync(action: str, locator, value: str = "") -> dict:
         _ACTION_PS,
         {"FOXCLAW_UIA_ACTION": action,
          "FOXCLAW_UIA_LOCATOR": json.dumps(locator, ensure_ascii=False),
-         "FOXCLAW_UIA_VALUE": value},
+         "FOXCLAW_UIA_VALUE": value,
+         "FOXCLAW_UIA_TARGET": "" if target is None else str(target)},
         timeout=15)

@@ -55,7 +55,7 @@ class DesktopService:
         return await self._run(list_windows)
 
     async def ui_tree(self, target: str = "") -> dict:
-        """UI Automation 感知：枚举前台窗口可交互元素（source=uia，走 observe 边界）。"""
+        """UI Automation 感知：枚举目标窗口可交互元素（source=uia，走 observe 边界）。"""
         if not uia_available():
             return {"ok": False, "available": False,
                     "error": "UI Automation 暂仅支持 Windows（macOS/Linux 预留）"}
@@ -138,15 +138,16 @@ class DesktopService:
 
     async def _act_ui(self, sub, a):
         locator = a.get("locator")
+        target = a.get("target", "")
         if sub == "batch":
-            return await self._run(ui_batch_sync, a.get("ops"))
+            return await self._run(ui_batch_sync, a.get("ops"), target)
         if sub == "click":
-            loc = await self._run(ui_action_sync, "locate", locator)
+            loc = await self._run(ui_action_sync, "locate", locator, "", target)
             if not loc.get("ok"):
                 return loc
             cx, cy = loc.get("center", (0, 0))
             return await self._run(mouse_sync, "click", cx, cy)
-        return await self._run(ui_action_sync, sub, locator, a.get("value", ""))
+        return await self._run(ui_action_sync, sub, locator, a.get("value", ""), target)
 
     async def _run(self, fn, *args) -> dict:
         loop = asyncio.get_running_loop()
