@@ -164,11 +164,13 @@ async def chat_stream(req: TaskRequest, request: Request):
 
         def _producer():
             _parts = []
+            _evidence = []
 
             def _on_thinking(delta: str) -> None:
                 loop.call_soon_threadsafe(q.put_nowait, {"thinking": delta})
 
             def _on_evidence(evs: list) -> None:
+                _evidence.extend(evs or [])
                 loop.call_soon_threadsafe(q.put_nowait, {"evidence": evs})
 
             try:
@@ -187,7 +189,8 @@ async def chat_stream(req: TaskRequest, request: Request):
                         _api.os_instance().sessions.append(req.session_id, "user", req.task, attachments=atts)
                         _reply = "".join(_parts)
                         if _reply:
-                            _api.os_instance().sessions.append(req.session_id, "assistant", _reply)
+                            _api.os_instance().sessions.append(
+                                req.session_id, "assistant", _reply, evidence=_evidence)
                     except Exception:
                         pass
                 loop.call_soon_threadsafe(q.put_nowait, None)
@@ -251,13 +254,41 @@ async def task_stream(req: TaskRequest, request: Request):
         loop = asyncio.get_running_loop()
 
         def _producer():
+            _parts = []
+            _evidence = []
+            _last = None
             try:
                 for evt in agent.run_task_stream(req.task, context=req.context,
                                                  stop_event=stop):
+                    if isinstance(evt, dict):
+                        if "evidence" in evt:
+                            _evidence = list(evt.get("evidence") or [])
+                        if "delta" in evt:
+                            _parts.append(str(evt.get("delta") or ""))
+                        if "result" in evt and isinstance(evt.get("result"), dict):
+                            _last = evt["result"]
                     loop.call_soon_threadsafe(q.put_nowait, evt)
             except Exception as e:
                 loop.call_soon_threadsafe(q.put_nowait, {"error": str(e)})
             finally:
+                if req.session_id:
+                    try:
+                        _api.os_instance().sessions.append(req.session_id, "user", req.task)
+                        _reply = "".join(_parts)
+                        if not _reply and isinstance(_last, dict):
+                            _out = _last.get("result")
+                            _reply = (_out if isinstance(_out, str)
+                                      else (json.dumps(_out, ensure_ascii=False) if _out else ""))
+                        if _reply:
+                            _api.os_instance().sessions.append(
+                                req.session_id, "assistant", _reply,
+                                evidence=_evidence or ((_last or {}).get("evidence") or []),
+                                verification=(_last or {}).get("verification"),
+                                task_status=(_last or {}).get("task_status") or "",
+                                finish_gate=(_last or {}).get("finish_gate"),
+                                tool_trace=(_last or {}).get("tool_trace"))
+                    except Exception:
+                        pass
                 loop.call_soon_threadsafe(q.put_nowait, None)
 
         _ctx = contextvars.copy_context()

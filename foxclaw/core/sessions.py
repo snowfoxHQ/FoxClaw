@@ -35,6 +35,71 @@ def derive_title(text: str, limit: int = 24) -> str:
     return (s[:limit] or "新会话")
 
 
+_MAX_TEXT = 400
+_MAX_EVIDENCE = 20
+_MAX_TRACE = 40
+
+
+def _clip(value, limit: int = _MAX_TEXT) -> str:
+    return str(value or "")[:limit]
+
+
+def _evidence_records(items) -> list:
+    out = []
+    for e in (items or [])[:_MAX_EVIDENCE]:
+        if not isinstance(e, dict):
+            continue
+        rec = {"tool": _clip(e.get("tool")), "kind": _clip(e.get("kind")),
+               "status": _clip(e.get("status")), "reason": _clip(e.get("reason")),
+               "evidence": []}
+        for x in (e.get("evidence") or [])[:8]:
+            if isinstance(x, dict):
+                rec["evidence"].append({k: _clip(x.get(k))
+                                        for k in ("kind", "ref", "label", "source")})
+        out.append(rec)
+    return out
+
+
+def _trace_records(items) -> list:
+    out = []
+    for s in (items or [])[:_MAX_TRACE]:
+        if not isinstance(s, dict):
+            continue
+        rec = {"stage": _clip(s.get("stage"), 40), "round": _clip(s.get("round"), 40),
+               "tool": _clip(s.get("tool")), "error": _clip(s.get("error"))}
+        steps = s.get("steps") or []
+        if isinstance(steps, list):
+            rec["steps"] = [
+                {k: _clip(st.get(k)) for k in ("tool", "stage", "verified", "result_status")}
+                for st in steps[:20] if isinstance(st, dict)
+            ]
+        out.append(rec)
+    return out
+
+
+def _verification_record(value) -> dict | None:
+    if not isinstance(value, dict):
+        return None
+    keys = ("passed", "status", "tool_calls", "verified", "unverified", "failed",
+            "nodes", "warns", "max_delta", "last_delta")
+    return {k: value[k] for k in keys if k in value}
+
+
+def _gate_record(value) -> dict | None:
+    if not isinstance(value, dict):
+        return None
+    try:
+        checked = int(value.get("checked") or 0)
+    except (TypeError, ValueError):
+        checked = 0
+    failures = []
+    for f in (value.get("failures") or [])[:10]:
+        if isinstance(f, dict):
+            failures.append({k: _clip(f.get(k)) for k in ("check", "ref", "reason")})
+    return {"status": _clip(value.get("status"), 40),
+            "checked": checked, "failures": failures}
+
+
 class SessionStore:
     """文件式会话存储。所有公开方法线程安全。"""
 
@@ -104,10 +169,17 @@ class SessionStore:
             return self._read(sid)
 
     def append(self, sid: str, role: str, content: str,
-               attachments: builtins.list | None = None) -> bool:
+               attachments: builtins.list | None = None, *,
+               evidence: builtins.list | None = None,
+               verification: dict | None = None,
+               task_status: str = "",
+               finish_gate: dict | None = None,
+               tool_trace: builtins.list | None = None) -> bool:
         """追加一条消息;会话不存在则忽略。首条用户消息会顺带定标题。
-        attachments(可选)= 聊天附件元数据 [{name,size,mime,url}];只落盘轻字段(不存 text,
-        避免会话文件随附件正文膨胀),供「会话历史」回看时渲染附件卡片。"""
+
+        attachments 只落盘轻字段(不存 text);evidence/verification/task_status/
+        finish_gate/tool_trace 是 assistant 轮的可交付结果,随消息一起落盘,刷新后
+        才能把执行过程与证据还原到对应任务。所有列表有上限,避免会话文件膨胀。"""
         if role not in ("user", "assistant") or not content:
             return False
         with self._lock:
@@ -126,6 +198,21 @@ class SessionStore:
                 ]
                 if atts:
                     msg["attachments"] = atts
+            if role == "assistant":
+                ev = _evidence_records(evidence)
+                if ev:
+                    msg["evidence"] = ev
+                ver = _verification_record(verification)
+                if ver:
+                    msg["verification"] = ver
+                if task_status:
+                    msg["task_status"] = _clip(task_status, 40)
+                gate = _gate_record(finish_gate)
+                if gate:
+                    msg["finish_gate"] = gate
+                trace = _trace_records(tool_trace)
+                if trace:
+                    msg["tool_trace"] = trace
             msgs.append(msg)
             if role == "user" and (not d.get("title") or d["title"] == "新会话"):
                 d["title"] = derive_title(content)

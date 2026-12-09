@@ -38,6 +38,33 @@ def test_append_and_title_derivation(store):
     assert d["title"] == "帮我分析本月支出情况"
 
 
+def test_append_delivery_fields_survive_reload(store):
+    """执行证据与终局状态随 assistant 消息落盘,刷新后仍与对应任务绑定。"""
+    s = store.create()
+    evidence = [{"tool": "desktop_act", "status": "unverified",
+                 "reason": "x" * 1000, "evidence": []} for _ in range(25)]
+    trace = [{"stage": "executed", "steps": [
+        {"tool": "desktop_act", "stage": "succeeded", "verified": "unverified"}]}]
+    assert store.append(
+        s["id"], "assistant", "已执行,但未核验",
+        evidence=evidence,
+        verification={"status": "unverified", "passed": False, "unverified": 25},
+        task_status="PARTIAL",
+        finish_gate={"status": "UNKNOWN", "checked": 0,
+                     "failures": [{"check": "file_artifact", "ref": "x", "reason": "y"}]},
+        tool_trace=trace)
+    m = store.get(s["id"])["messages"][-1]
+    assert m["task_status"] == "PARTIAL"
+    assert m["verification"]["status"] == "unverified"
+    assert m["verification"]["passed"] is False
+    assert m["finish_gate"]["status"] == "UNKNOWN" and m["finish_gate"]["checked"] == 0
+    assert len(m["evidence"]) == 20 and len(m["evidence"][0]["reason"]) == 400
+    assert m["tool_trace"][0]["steps"][0]["tool"] == "desktop_act"
+    # 用户轮不携带这些字段,避免把上一次交付状态误挂到新问题上。
+    store.append(s["id"], "user", "下一个问题")
+    assert "task_status" not in store.get(s["id"])["messages"][-1]
+
+
 def test_append_rejects_bad_role_and_missing_session(store):
     s = store.create()
     assert store.append(s["id"], "system", "x") is False

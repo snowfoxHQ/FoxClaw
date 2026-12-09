@@ -71,10 +71,13 @@ def test_chat_stream_evidence_event_contract():
     CognitiveAgent.stream_reply = _fake_stream
     try:
         with TestClient(app) as c:
-            with_tools = c.post("/api/chat/stream", json={"task": "use-tools", "agent_id": "supervisor"})
+            sid = c.post("/api/sessions", json={}).json()["id"]
+            with_tools = c.post("/api/chat/stream", json={
+                "task": "use-tools", "agent_id": "supervisor", "session_id": sid})
             plain = c.post("/api/chat/stream", json={"task": "plain", "agent_id": "supervisor"})
             assert with_tools.status_code == 200 and plain.status_code == 200
             body, plain_body = with_tools.text, plain.text
+            stored = c.get(f"/api/sessions/{sid}").json()
     finally:
         CognitiveAgent.stream_reply = original
 
@@ -92,3 +95,7 @@ def test_chat_stream_evidence_event_contract():
 
     assert "event: evidence" not in plain_body
     assert "纯对话" in plain_body
+
+    assistant = [m for m in stored["messages"] if m["role"] == "assistant"][0]
+    assert [i["tool"] for i in assistant["evidence"]] == ["recall_memory", "send_mail"]
+    assert assistant["evidence"][0]["evidence"][0]["ref"] == "https://example.com/a"

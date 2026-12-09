@@ -26,12 +26,14 @@ def test_task_stream():
     _api._STREAM_LIMITER.tokens = 60.0
 
     with TestClient(app) as c:
+        sid = c.post("/api/sessions", json={}).json()["id"]
         with c.stream("POST", "/api/task/stream",
-                      json={"task": "帮我分析一下本月开销", "agent_id": "office"}) as resp:
+                      json={"task": "帮我分析一下本月开销", "agent_id": "office",
+                            "session_id": sid}) as resp:
             assert resp.status_code == 200, resp.status_code
             tid = resp.headers.get("X-Trace-Id")
             assert tid, "SSE 响应应带内部 X-Trace-Id"
-            stages, deltas, results, errors = [], [], [], []
+            stages, deltas, results, errors, evidences = [], [], [], [], []
             for line in resp.iter_lines():
                 if not line or not line.startswith("data: "):
                     continue
@@ -39,12 +41,21 @@ def test_task_stream():
                 if "stage" in ev: stages.append(ev["stage"])
                 if "delta" in ev: deltas.append(ev["delta"])
                 if "result" in ev: results.append(ev["result"])
+                if "evidence" in ev: evidences.append(ev["evidence"])
                 if "error" in ev: errors.append(ev["error"])
             assert not errors, f"不应有 error 事件: {errors}"
             assert "act" in stages, f"应有 stage 进度事件(含 act): {stages}"
             assert len(deltas) > 0, "应有 act 逐 token delta 事件(证明流式透传经端点打通)"
             assert len(results) == 1, f"应恰有一个最终 result 事件,实得 {len(results)}"
             assert results[0].get("agent") == "office" and "result" in results[0], results[0]
+            if results[0].get("evidence"):
+                assert evidences and evidences[-1] == results[0]["evidence"], \
+                    "编排模式的证据必须作为独立 SSE 事件送出"
+        stored = c.get(f"/api/sessions/{sid}").json()
+        assistant = [m for m in stored["messages"] if m["role"] == "assistant"][0]
+        assert assistant.get("task_status") == results[0]["task_status"]
+        assert assistant.get("verification") == results[0]["verification"]
+        assert assistant.get("tool_trace") == results[0].get("tool_trace")
         detail = c.get(f"/api/traces/{tid}").json()
         assert detail["duration_ms"] is not None, detail
         names = [s["name"] for s in detail["spans"]]
