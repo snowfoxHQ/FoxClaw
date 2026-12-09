@@ -873,12 +873,19 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
             _tool_trace = _col.tool_trace()
             if _tool_trace:
                 ctx.extra["tool_trace"] = _tool_trace
+            _verified = dict(ctx.verified or {})
+            _evidence = _verified.pop("evidence", []) or []
+            _keys = ("passed", "status", "tool_calls", "verified", "unverified",
+                     "failed", "nodes", "warns", "max_delta", "last_delta")
+            _verification = {k: _verified[k] for k in _keys if k in _verified}
             resp = {
                 "result": ctx.result,
                 "session_id": session_id,
                 "agent": self.AGENT_ID,
                 "thought_summary": self.thought_chain.get_summary(self.AGENT_ID),
                 **(ctx.extra or {}),
+                "verification": _verification,
+                "evidence": _evidence,
             }
             _plan = _plan_payload(ctx)
             if _plan:
@@ -1067,6 +1074,8 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
             try:
                 resp = _asyncio.run(self._run_task_core(
                     task, context, stop_event=stop_event, on_stage=_on_stage))
+                if resp.get("evidence"):
+                    bridge.put({"evidence": resp["evidence"]})
                 bridge.put({"result": resp})
             except Exception as e:
                 bridge.put({"error": str(e)})

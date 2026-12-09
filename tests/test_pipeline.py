@@ -56,7 +56,8 @@ def test_default_pipeline():
         f"stage 顺序,实得 {ctx.trace}"
     assert ctx.perceived.get("task_len") == 1, "perceive 记录输入特征"
     assert ctx.plan.get("multi_step") is False and ctx.route.get("target") == "self"
-    assert ctx.verified.get("passed") is True, "verify 汇总校验结果到 ctx.verified"
+    assert ctx.verified.get("passed") is False, "无工具核验证据时不得标 passed"
+    assert ctx.verified.get("status") == "unverified"
     assert ctx.reflect["decision"] == "accept" and ctx.reflect["retries"] == 0
     assert a.exec_count == 1, "默认不重试,_execute 只调一次"
     print(f"  ✓ recall→plan→route→act→verify→reflect 按序;plan={ctx.plan['flow']} "
@@ -82,9 +83,35 @@ def test_verify_stage():
     a = FakeAgent(nodes=nodes)
     ctx = PipelineContext(agent=a, task="V", session_id="s2")
     stage_verify(ctx)
-    assert ctx.verified == {"passed": True, "nodes": 4, "warns": 1,
-                            "max_delta": 0.42, "last_delta": 0.2}, ctx.verified
+    assert ctx.verified["nodes"] == 4 and ctx.verified["warns"] == 1, ctx.verified
+    assert ctx.verified["max_delta"] == 0.42 and ctx.verified["last_delta"] == 0.2
+    assert ctx.verified["passed"] is False and ctx.verified["status"] == "unverified"
+    assert ctx.verified["evidence"] == [] and ctx.verified["verified"] == 0
     print(f"  ✓ verified={ctx.verified}(max_delta=峰值0.42;last_delta=最近0.2,供 reflect 早退)")
+
+
+def test_verify_uses_real_evidence():
+    print("\n【1b2】verify stage:passed 由真实核验结论决定,未核验不得硬编码成功")
+    raw = [
+        {"tool": "desktop_act", "status": "verified", "evidence": []},
+        {"tool": "desktop_act", "status": "unverified",
+         "reason": "无可观察后置条件", "evidence": []},
+    ]
+    a = FakeAgent(nodes=[_Node("PASS", 0.1)])
+    a._evidence_list = list(raw)
+    ctx = PipelineContext(agent=a, task="V2", session_id="s3")
+    stage_verify(ctx)
+    assert ctx.verified["status"] == "unverified", ctx.verified
+    assert ctx.verified["passed"] is False
+    assert ctx.verified["verified"] == 1 and ctx.verified["unverified"] == 1
+    assert ctx.verified["failed"] == 0 and ctx.verified["evidence"] == raw
+    assert a._evidence_list == [], "证据只取走一次,避免下一轮重复展示"
+
+    a2 = FakeAgent()
+    a2._evidence_list = [{"tool": "desktop_act", "status": "verified", "evidence": []}]
+    ctx2 = PipelineContext(agent=a2, task="V3", session_id="s4")
+    stage_verify(ctx2)
+    assert ctx2.verified["passed"] is True and ctx2.verified["status"] == "verified"
 
 
 def test_insertable_stage():

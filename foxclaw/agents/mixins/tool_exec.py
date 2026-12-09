@@ -308,6 +308,12 @@ def _record_probe_evidence(action: str, res: dict) -> None:
     ok = bool(res.get("ok"))
     detail = str(res.get("error") or res.get("name") or res.get("root") or "")
     _chan.record_probe(tc, "semantic", ok, detail)
+    from ._context import _evidence_add
+    _evidence_add(agent, {
+        "tool": "desktop_act", "kind": "uia",
+        "status": "verified" if ok else "unverified",
+        "reason": detail, "evidence": [],
+    })
 
 
 def _register_desktop_pending(action: str, args: dict, res: dict) -> None:

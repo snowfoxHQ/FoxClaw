@@ -445,14 +445,12 @@ async def stage_act (ctx :PipelineContext )->None :
 
 @named_stage ("verify")
 def stage_verify (ctx :PipelineContext )->None :
-    """把本次执行的 Harness 校验**结果**显式化到 ctx.verified(Step 2)。
+    """把本次执行的核验结果显式化到 ctx.verified(Step 2)。
 
-    关键:Harness 校验本就**内联在 _think**(act 期间每个推理节点都过 harness.check),
-    BLOCK 会抛 HarnessBlockedError 中断管线。故本 stage **不新增任何校验/拦截点**——
-    只**读取**本 session 已产生的推理节点,汇总健康度(是否 WARN/最大漂移),使"校验结果"
-    成为一等的管线值,供 Step 3 的 reflect 决策(低置信重试)。行为逐字不变。
-
-    走到本 stage 即代表 act 未被 BLOCK(否则已在 act 抛异常中断)。"""
+    Harness 校验仍内联在 act 的 _think 中,本 stage 不新增拦截点;只读取既有推理
+    节点汇总漂移,并把工具轮真实落账的核验结论汇总为可交付验证态。工具调用成功
+    不等于操作已验证,未核验/失败不得标 passed。
+    """
     a =ctx .agent
     try :
         nodes =a .thought_chain .get_chain (ctx .session_id ,a .AGENT_ID )
@@ -461,8 +459,34 @@ def stage_verify (ctx :PipelineContext )->None :
     warns =sum (1 for n in nodes if getattr (n ,"harness_status","")=="WARN")
     deltas =[n .harness_delta for n in nodes
     if getattr (n ,"harness_delta",None )is not None ]
+    from ..agents.mixins ._context import _evidence_take
+    from ..core .call_status import current_collector
+    try :
+        evs =_evidence_take (a )or []
+    except Exception :
+        evs =[]
+    if not isinstance (evs ,list ):
+        evs =[]
+    statuses =[str (e .get ("status")or "")for e in evs if isinstance (e ,dict )]
+    n_verified =statuses .count ("verified")
+    n_unverified =statuses .count ("unverified")
+    n_failed =statuses .count ("failed")
+    col =current_collector ()
+    tool_calls =0
+    if col is not None :
+        for entry in col .tool_trace ():
+            steps =entry .get ("steps")or []
+            if isinstance (steps ,list ):
+                tool_calls +=sum (1 for s in steps
+                if isinstance (s ,dict )and s .get ("tool"))
     ctx .verified ={
-    "passed":True ,
+    "passed":bool (evs )and n_failed ==0 and n_unverified ==0 ,
+    "status":"failed"if n_failed else ("unverified"if n_unverified or not evs else "verified"),
+    "tool_calls":tool_calls ,
+    "verified":n_verified ,
+    "unverified":n_unverified ,
+    "failed":n_failed ,
+    "evidence":evs ,
     "nodes":len (nodes ),
     "warns":warns ,
     "max_delta":round (max (deltas ),3 )if deltas else 0.0 ,
