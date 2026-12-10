@@ -87,3 +87,8 @@ def reject_message(report: dict) -> str:
     fails = report.get("failures") or []
     detail = ";".join(str(f.get("reason") or "") for f in fails[:5])
     return f"[完成核验] 结构检查未通过({detail}),任务不标记为完成。"
+
+
+def uncertain_message(report: dict) -> str:
+    """工具已执行但无执行证据时的诚实降级原因。"""
+    return "[完成核验] 工具已执行但未提供执行证据,任务不标记为完成。"

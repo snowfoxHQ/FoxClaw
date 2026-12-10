@@ -134,9 +134,10 @@ def test_run_task_core_writes_task_status():
     settled: list = []
     pipe = _Pipe("已处理", states=(cs.REAL,), trace=_exec_steps("verified"))
     resp = asyncio.run(CognitiveAgent._run_task_core(_ns_agent(pipe, settled), "做个预算"))
-    assert resp["task_status"] == cs.COMPLETED
+    assert resp["task_status"] == cs.PARTIAL
     assert resp["tool_trace"][0]["stage"] == "executed"
-    assert settled == [("sess-t1", cs.COMPLETED)]
+    assert "未提供执行证据" in resp["result"]
+    assert settled == [("sess-t1", cs.PARTIAL)]
 
 
 def test_run_task_core_partial_on_degraded_with_fact():

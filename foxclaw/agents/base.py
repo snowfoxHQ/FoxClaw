@@ -943,12 +943,28 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
                 _gate = _fgate.evaluate(_tc)
             except Exception:
                 _gate = None
+            def _append_gate_reason(message: str) -> None:
+                r = resp.get("result")
+                if isinstance(r, str):
+                    resp["result"] = r + "\n" + message
+                elif isinstance(r, dict):
+                    sub = r.get("sub_result")
+                    r["sub_result"] = (sub + "\n" + message) if isinstance(sub, str) else message
+                else:
+                    resp["result"] = message
+
             if _gate is not None:
                 resp["finish_gate"] = _gate
                 if _gate["status"] == _fgate.FAIL and task_status == "COMPLETED":
                     task_status = "FAILED"
-                    if isinstance(resp.get("result"), str):
-                        resp["result"] += "\n" + _fgate.reject_message(_gate)
+                    _append_gate_reason(_fgate.reject_message(_gate))
+                elif (_gate["status"] == _fgate.UNKNOWN
+                      and task_status == "COMPLETED"
+                      and resp.get("tool_trace")
+                      and not resp.get("evidence")
+                      and not resp.get("verification")):
+                    task_status = "PARTIAL"
+                    _append_gate_reason(_fgate.uncertain_message(_gate))
             resp["task_status"] = task_status
             try:  # 终态快照:状态随结算落盘,终态任务归档(不再参与自动续跑)
                 _tc.set_status(task_status)
