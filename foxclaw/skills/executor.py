@@ -5,7 +5,11 @@
 """
 from __future__ import annotations
 
+import json
 import os
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Literal
 
 from .serve_client import ServeClient
@@ -29,6 +33,11 @@ class GovernanceExecutor :
             strict_downgrade =raw_strict in {"1","true","yes"}
         self .strict_downgrade =bool (strict_downgrade )
         self .execution_backend :Literal ["local","serve","auto"]=selected
+        # 运行时模式覆盖只影响新的 route() 决策；in-flight 契约状态不受影响。
+        self ._runtime_mode :str |None =None
+        self ._runtime_updated_at :str |None =None
+        self ._runtime_lock =threading .RLock ()
+        self ._runtime_audit :list [dict ]=[]
         self .svc =ServeClient (serve_url =serve_url ,token =token ,token_file =token_file ,
         health_interval =health_interval ,client =client ,
         start_monitor =start_monitor ,journal =journal )
@@ -61,11 +70,66 @@ class GovernanceExecutor :
     def close (self )->None :
         self .svc .close ()
 
+    # ── 运行时执行模式（§8.3 / §8.11 拍板 3）────────────────────────────
+
+    @staticmethod
+    def _allowed_modes ()->list [str ]:
+        return ["local","serve","auto"]
+
+    def execution_mode (self )->dict :
+        """当前生效模式；source 区分运行时覆盖与启动期 env。"""
+        with self ._runtime_lock :
+            mode =self ._runtime_mode or self .execution_backend
+            source ="runtime"if self ._runtime_mode else "environment"
+            updated_at =self ._runtime_updated_at
+        return {"mode":mode ,"source":source ,
+        "allowed_modes":self ._allowed_modes (),"updated_at":updated_at }
+
+    def switch_execution_mode (self ,*,mode :str ,reason :str ,
+    actor :str ,confirm_actor :str )->dict :
+        """双人确认后切换；失败保持原模式，不产生半切状态。
+
+        允许切回 local：`requires_audit` 技能在 local 下仍由 route() fail-closed。
+        """
+        if mode not in self ._allowed_modes ():
+            raise ValueError ("mode 只能是 local、serve 或 auto")
+        if not actor .strip ()or not confirm_actor .strip ():
+            raise ValueError ("actor 与 confirm_actor 均不得为空")
+        if actor ==confirm_actor :
+            raise ValueError ("运行时切换必须由两个不同主体确认")
+        with self ._runtime_lock :
+            previous =self ._runtime_mode or self .execution_backend
+            effective_at =datetime .now (timezone .utc ).isoformat ()
+            entry ={"actor":actor ,"confirm_actor":confirm_actor ,
+            "previous":previous ,"mode":mode ,"reason":reason ,
+            "effective_at":effective_at }
+            self ._runtime_audit .append (entry )
+            audit_path =os .environ .get ("FOXCLAW_DATA_DIR","" ).strip ()
+            if audit_path :
+                try :
+                    with open (Path (audit_path )/"execution_mode_audit.jsonl" ,
+                    "a" ,encoding ="utf-8")as stream :
+                        stream .write (json .dumps (entry ,ensure_ascii =False )+"\n")
+                except OSError as exc :
+                    # 本地审计写失败不改变业务切换，但保留进程内留痕并向上报告。
+                    entry ["audit_write_error"]=str (exc )
+            self ._runtime_mode =mode
+            self ._runtime_updated_at =effective_at
+        return {"mode":mode ,"previous":previous ,
+        "effective_at":effective_at ,"restart_required":False }
+
+    def execution_mode_audit (self )->list [dict ]:
+        with self ._runtime_lock :
+            return [dict (entry )for entry in self ._runtime_audit ]
+
     def submit (self ,skill ,args :dict ,idempotency_key :str |None =None ):
         return self .svc .submit (skill ,args ,idempotency_key )
 
     def query_contract (self ,contract_id :str ):
         return self .svc .query_contract (contract_id )
+
+    def query_by_idempotency_key (self ,key :str ):
+        return self .svc .query_by_idempotency_key (key )
 
     def confirm_action (self ,contract_id :str ,decision :str ):
         return self .svc .confirm_action (contract_id ,decision )
@@ -117,7 +181,8 @@ class GovernanceExecutor :
 
         未授权的 skill 声明不得改变用户全局执行策略,尤其不能把 serve/auto 钉回 local。
         """
-        global_mode =self .execution_backend
+        with self ._runtime_lock :
+            global_mode =self ._runtime_mode or self .execution_backend
         skill_backend =getattr (skill ,"execution_backend",None )
         authorized =bool (getattr (skill ,"execution_backend_authorized",False ))
         if (skill_backend and not authorized

@@ -101,6 +101,7 @@
 | 配置项 | 说明 | 默认 |
 |--------|------|------|
 | `FOXCLAW_EXECUTION_BACKEND` | 写操作执行模式：`local` 本地、`serve` 受治理、`auto` 自动选择；只读操作始终在本地 | `local` |
+| `FOXCLAW_ADMIN_TOKEN` | `POST /api/execution-mode` 必填，通过 `X-FoxClaw-Admin-Token` 传递；未配置时端点 fail-closed | 空 |
 | `FOXCLAW_SERVE_URL` | 治理服务地址 | 空 |
 | `FOXCLAW_SERVE_TOKEN` | 访问治理服务的凭证，优先级高于 `FOXCLAW_SERVE_TOKEN_FILE` | 空 |
 | `FOXCLAW_SERVE_TOKEN_FILE` | 凭证文件路径，仅在未设置上面的凭证时读取，去除首尾空白 | 空 |

@@ -93,5 +93,34 @@ def test_api():
         print("="*64)
 
 
+def test_execution_mode_endpoint(monkeypatch):
+    """P5-4：运行时切换端点双人确认、管理员 token fail-closed。"""
+    from foxclaw.api import app
+
+    monkeypatch.delenv("FOXCLAW_API_KEY", raising=False)
+    monkeypatch.delenv("FOXCLAW_ADMIN_TOKEN", raising=False)
+    payload = {"mode": "local", "reason": "演练",
+               "actor": "admin:a", "confirm_actor": "admin:b"}
+    with TestClient(app) as client:
+        current = client.get("/api/execution-mode")
+        assert current.status_code == 200
+        assert current.json()["allowed_modes"] == ["local", "serve", "auto"]
+        assert client.post("/api/execution-mode", json=payload).status_code == 403
+
+        monkeypatch.setenv("FOXCLAW_ADMIN_TOKEN", "admin-secret")
+        headers = {"X-FoxClaw-Admin-Token": "admin-secret"}
+        assert client.post("/api/execution-mode", json=payload,
+                           headers={"X-FoxClaw-Admin-Token": "wrong"}).status_code == 403
+        bad = client.post("/api/execution-mode",
+                          json={**payload, "confirm_actor": "admin:a"},
+                          headers=headers)
+        assert bad.status_code == 400
+        switched = client.post("/api/execution-mode", json=payload, headers=headers)
+        assert switched.status_code == 200
+        body = switched.json()
+        assert body["mode"] == "local" and body["restart_required"] is False
+        assert client.get("/api/execution-mode").json()["mode"] == "local"
+
+
 if __name__ == "__main__":
     test_api()

@@ -101,6 +101,7 @@ Write operations can run locally or be handled by a governed execution service:
 | Setting | Description | Default |
 |---------|-------------|---------|
 | `FOXCLAW_EXECUTION_BACKEND` | Write mode: `local`, `serve` (governed), `auto`; read-only operations always run locally | `local` |
+| `FOXCLAW_ADMIN_TOKEN` | Required for `POST /api/execution-mode`; sent as `X-FoxClaw-Admin-Token`. Without it the endpoint fails closed | Blank |
 | `FOXCLAW_SERVE_URL` | Governance service address | Blank |
 | `FOXCLAW_SERVE_TOKEN` | Credential for the governance service; takes precedence over `FOXCLAW_SERVE_TOKEN_FILE` | Blank |
 | `FOXCLAW_SERVE_TOKEN_FILE` | Credential file path; read only when the above is unset, whitespace stripped | Blank |

@@ -1214,3 +1214,111 @@ def test_loop_detector_factory_injected ():
     assert first is adapter ._detector_for ("s1" )
     assert first is not adapter ._detector_for ("s2" )
     assert len (made )==2
+
+
+# ── P5-4：运行时执行模式切换 + 第 8 Tool 反查 ───────────────────────────
+
+
+def test_runtime_mode_switch_requires_two_distinct_principals ():
+    executor ,_ =_executor ("serve")
+    assert executor .execution_mode ()["mode"]=="serve"
+    assert executor .execution_mode ()["source"]=="environment"
+    with pytest .raises (ValueError ,match ="mode"):
+        executor .switch_execution_mode (
+        mode ="bogus" ,reason ="x" ,actor ="admin:a" ,confirm_actor ="admin:b")
+    with pytest .raises (ValueError ,match ="两个不同主体"):
+        executor .switch_execution_mode (
+        mode ="local" ,reason ="x" ,actor ="admin:a" ,confirm_actor ="admin:a")
+    assert executor .execution_mode ()["mode"]=="serve"
+
+    result =executor .switch_execution_mode (
+    mode ="local" ,reason ="演练" ,actor ="admin:a" ,confirm_actor ="admin:b")
+    assert result ["previous"]=="serve"
+    assert result ["restart_required"]is False
+    assert executor .execution_mode ()["source"]=="runtime"
+    assert executor .execution_mode_audit ()[0]["confirm_actor"]=="admin:b"
+
+
+def test_runtime_switch_local_keeps_audit_fail_closed_and_inflight_contract ():
+    executor ,_ =_executor ("serve")
+    skill =SkillSpec (id ="send_report" ,name ="" ,description ="",side_effect ="write")
+    submitted =executor .submit (skill ,{})
+    contract_id =submitted .contract_id
+
+    executor .switch_execution_mode (
+    mode ="local" ,reason ="演练" ,actor ="admin:a" ,confirm_actor ="admin:b")
+    assert executor .route (skill ).backend =="local"
+    audited =_adapter (executor ,requires_audit =True )[1]
+    assert executor .route (audited ).backend =="blocked"
+    # 已提交契约仍在柜台上；切换只影响新的路由决策。
+    assert executor .query_contract (contract_id ).status =="pending"
+
+    executor .switch_execution_mode (
+    mode ="serve" ,reason ="恢复" ,actor ="admin:a" ,confirm_actor ="admin:c")
+    assert executor .route (skill ).backend =="serve"
+
+
+def test_idempotency_lookup_not_found_allows_resubmit_after_uncertainty ():
+    class _LookupServe (FakeServe ):
+        def call_tool (self ,name ,args ):
+            if name =="serve_query_by_idempotency_key":
+                self .calls .append ((name ,dict (args )))
+                return {"structured":{"status":"not_found" ,"reason":"没有这一号计划"}}
+            if name =="serve_submit_action":
+                self .calls .append ((name ,dict (args )))
+                if len ([c for c in self .calls if c [0 ]==name ])==1 :
+                    raise TimeoutError ("first attempt uncertain")
+                return {"structured":dict (self .submit_result )}
+            return super ().call_tool (name ,args )
+
+    fake =_LookupServe ()
+    executor ,_ =_executor ("serve" ,client =fake )
+    looked =executor .query_by_idempotency_key ("recover-key" )
+    assert looked .data ["not_found"]is True
+    assert looked .data ["status"]=="not_found"
+
+    first =executor .submit (SkillSpec (id ="x" ,name ="" ,description =""),
+    {} ,"recover-key")
+    assert first .category ==ServeCategory .UNAVAILABLE
+    retry =executor .submit (SkillSpec (id ="x" ,name ="" ,description =""),
+    {} ,"recover-key")
+    assert retry .status =="pending"
+    assert [n for n ,_ in fake .calls ].count ("serve_query_by_idempotency_key")>=1
+    assert [n for n ,_ in fake .calls ].count ("serve_submit_action")==2
+
+
+def test_idempotency_lookup_found_prevents_blind_resubmit ():
+    class _FoundServe (FakeServe ):
+        def call_tool (self ,name ,args ):
+            if name =="serve_query_by_idempotency_key":
+                self .calls .append ((name ,dict (args )))
+                return {"structured":{"contract_id":"contract-recovered" ,
+                "status":"pending" ,"request_fingerprint":"sha256:abcd"}}
+            if name =="serve_submit_action"and len (
+            [c for c in self .calls if c [0 ]==name ])>=1 :
+                raise AssertionError ("不应重复提交")
+            return super ().call_tool (name ,args )
+
+    fake =_FoundServe (fail_tools ={"serve_submit_action"})
+    executor ,_ =_executor ("serve" ,client =fake )
+    skill =SkillSpec (id ="x" ,name ="" ,description ="")
+    first =executor .submit (skill ,{})
+    retry =executor .submit (skill ,{} ,idempotency_key =first .idempotency_key )
+    assert retry .contract_id =="contract-recovered"
+    assert retry .data ["request_fingerprint_truncated"]=="sha256:abcd"
+
+
+def test_admin_token_guard_fails_closed_without_explicit_configuration (monkeypatch ):
+    from fastapi import HTTPException
+    from foxclaw .api .routes .system import _require_admin_token
+
+    env ="FOXCLAW_ADMIN_TOKEN"
+    monkeypatch .delenv (env ,raising =False )
+    with pytest .raises (HTTPException )as missing :
+        _require_admin_token ("anything" )
+    assert missing .value .status_code ==403
+    monkeypatch .setenv (env ,"admin-secret" )
+    with pytest .raises (HTTPException )as wrong :
+        _require_admin_token ("wrong" )
+    assert wrong .value .status_code ==403
+    assert _require_admin_token ("admin-secret" )is None

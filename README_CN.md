@@ -169,6 +169,8 @@ FoxClaw 可以操作电脑，但不会因为具备操作能力就默认获得执
 
 凭证绑定技能不会发送到治理服务；需要审计的操作不会绕过治理限制。配置方法见下方配置指南。
 
+运行时可通过 `GET/POST /api/execution-mode` 查询/切换模式。`POST` 需配置 `FOXCLAW_ADMIN_TOKEN` 并提供 `X-FoxClaw-Admin-Token`，且 `actor` 与 `confirm_actor` 必须是两个不同主体；切换无需重启，也不影响已提交契约。需要审计的技能在 `local` 模式下仍 fail-closed。
+
 ### 当前限制
 
 - UI Automation 批量操作仅支持 Windows。

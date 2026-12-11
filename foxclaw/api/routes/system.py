@@ -7,7 +7,7 @@
 import os
 from typing import Optional
 
-from fastapi import HTTPException
+from fastapi import Header, HTTPException
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
@@ -79,6 +79,46 @@ async def get_system_info():
         "serve_health": _api.os_instance().execution_executor.health,
         "recent_degradation": _api.os_instance().execution_executor.recent_degradation,
     }
+
+
+def _require_admin_token(x_admin_token: str | None) -> None:
+    """运行时切换是写操作：必须显式配置管理员 token，否则 fail-closed。"""
+    import hmac
+
+    configured = os.environ.get("FOXCLAW_ADMIN_TOKEN", "").strip()
+    if not configured or not x_admin_token:
+        raise HTTPException(403, "未配置管理员会话凭证，拒绝切换执行模式")
+    if not hmac.compare_digest(configured, x_admin_token):
+        raise HTTPException(403, "管理员会话凭证无效")
+
+
+class ExecutionModePayload(BaseModel):
+    mode: str
+    reason: str
+    actor: str
+    confirm_actor: str
+
+
+@app.get("/api/execution-mode")
+async def get_execution_mode():
+    """查询当前生效执行模式（只读）。"""
+    return _api.os_instance().execution_executor.execution_mode()
+
+
+@app.post("/api/execution-mode")
+async def set_execution_mode(
+    p: ExecutionModePayload,
+    x_admin_token: str | None = Header(default=None, alias="X-FoxClaw-Admin-Token"),
+):
+    """双人确认后运行时切换；只影响新的 route() 决策，不重启、不扰动 in-flight。"""
+    _require_admin_token(x_admin_token)
+    try:
+        return _api.os_instance().execution_executor.switch_execution_mode(
+            mode=p.mode, reason=p.reason, actor=p.actor,
+            confirm_actor=p.confirm_actor,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
 
 
 class ModelSwitchPayload(BaseModel):

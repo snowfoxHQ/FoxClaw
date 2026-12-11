@@ -207,10 +207,25 @@ class ServeClient :
             known_contract_id =self ._known_contracts .get (key )
             previously_uncertain =key in self ._uncertain_keys
         if previously_uncertain and not known_contract_id :
-            return ServeResult (
-            "unknown_outcome",ServeCategory .UNAVAILABLE ,
-            message ="上次提交结果不确定且没有契约号可查询；未再次提交",
-            idempotency_key =key )
+            # 重提前先用第 8 Tool 反查，避免 idempotency_conflict；
+            # not_found 是正常结果，允许继续提交。
+            try :
+                existing =self .query_by_idempotency_key (key )
+                if not existing .data .get ("not_found",True ):
+                    with self ._known_lock :
+                        self ._known_contracts [key ]=str (
+                        existing .data .get ("contract_id")or "")
+                        self ._uncertain_keys .discard (key )
+                    return ServeResult (existing .status ,existing .category ,
+                    existing .data ,existing .message ,key )
+            except Exception as exc :
+                return ServeResult (
+                "unknown_outcome",ServeCategory .UNAVAILABLE ,
+                message =f"幂等键反查失败({type (exc ).__name__ })；未盲目重提",
+                idempotency_key =key )
+            # not_found：允许正常提交，不当成错误阻断。
+            with self ._known_lock :
+                self ._uncertain_keys .discard (key )
         if known_contract_id :
             try :
                 previous =self .query_contract (known_contract_id )
@@ -267,6 +282,21 @@ class ServeClient :
         status =str (data .get ("status")or "unknown")
         return ServeResult (status ,self ._category (status ),data ,
         str (data .get ("reason")or ""))
+
+    def query_by_idempotency_key (self ,key :str )->ServeResult :
+        """第 8 Tool：重提前反查幂等键。
+
+        跨租户与不存在统一为 not_found；调用方据此正常提交，不得当成错误阻断。
+        """
+        data =self ._call ("serve_query_by_idempotency_key",
+        {"idempotency_key":key })
+        status =str (data .get ("status")or "unknown")
+        normalized ={"contract_id":data .get ("contract_id")or None ,
+        "status":status ,
+        "request_fingerprint_truncated":data .get ("request_fingerprint")or None ,
+        "not_found":status in {"not_found","unauthenticated","rejected"}}
+        return ServeResult (status ,self ._category (status ),normalized ,
+        str (data .get ("reason")or ""),key )
 
     def confirm_action (self ,contract_id :str ,decision :str )->ServeResult :
         data =self ._call ("serve_confirm_action",{

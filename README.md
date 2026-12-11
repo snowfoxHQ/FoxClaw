@@ -44,6 +44,8 @@ Write operations can run locally or be handled by a governed execution service; 
 
 Credential-bound skills are never sent to the governance service, and audited operations never bypass governance limits. See the configuration guide for setup.
 
+Runtime switching is available via `GET/POST /api/execution-mode`. `POST` requires `FOXCLAW_ADMIN_TOKEN` (`X-FoxClaw-Admin-Token`) plus two distinct principals (`actor` and `confirm_actor`); it does not restart the process or disturb in-flight contracts. Audited skills still fail closed in `local` mode.
+
 See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for the specific settings.
 
 UI Automation batch operations are currently Windows-only; screenshots, file operations and shell commands work on Windows, macOS and Linux. Confirmation replies over messaging channels are not wired yet — the web UI has confirmation cards, so a desktop write started from a channel stays pending.
