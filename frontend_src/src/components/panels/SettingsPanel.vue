@@ -6,7 +6,7 @@ import { currentLabel, loadModels, modelOptions, selectModel } from '../../store
 import { setModule } from '../../stores/app.js'
 import { setMode, chat, say } from '../../stores/chat.js'
 import { profile, loadProfile, saveNickname } from '../../stores/profile.js'
-import { loadSystemInfo, system } from '../../stores/system.js'
+import { loadExecutionMode, loadSystemInfo, switchExecutionMode, system } from '../../stores/system.js'
 import { i18n, LOCALES, setLocale, t } from '../../lib/i18n.js'
 
 const info = typeof __APP_INFO__ === 'undefined' ? null : __APP_INFO__
@@ -21,6 +21,13 @@ const age = computed(() => {
 const open = ref('') // '' | 'model' | 'keys' —— 一次只展开一组,行数不会失控
 const up = ref(null) // null=探测中 | true | false
 const err = ref('')
+
+const modeOpen = ref('')
+const modeTarget = ref('local')
+const modeReason = ref('')
+const modeActor = ref('')
+const modeConfirmActor = ref('')
+const modeAdminToken = ref('')
 
 const cur = computed(() => currentLabel())
 const options = computed(() => modelOptions())
@@ -40,6 +47,7 @@ const nickDraft = ref('')
 onMounted(() => {
   loadModels()
   loadSystemInfo()
+  loadExecutionMode()
   loadProfile().then(() => { nickDraft.value = profile.nickname })
   probe()
 })
@@ -91,6 +99,7 @@ async function probe() {
 async function refresh() {
   await loadModels(true).catch(() => {})
   loadSystemInfo(true)      // 更新状态也刷一次(后端 24h 缓存内不会真的外呼)
+  loadExecutionMode(true)
   probe()
 }
 
@@ -106,6 +115,40 @@ async function pick(o) {
   } catch (e) {
     err.value = e.message
     say(t('settings.errSwitch', { msg: e.message }), 4000)
+  }
+}
+
+const execMode = computed(() => system.executionMode || null)
+const execModeLabel = computed(() => execMode.value?.mode || t('common.loading'))
+const execModeSource = computed(() => execMode.value?.source === 'runtime' ? t('settings.modeSourceRuntime') : t('settings.modeSourceEnv'))
+const execModes = computed(() => execMode.value?.allowed_modes || ['local', 'serve', 'auto'])
+const serveHealthLabel = computed(() => {
+  const h = system.serveHealth
+  if (!h) return t('common.notSet')
+  return h.status || h.state || JSON.stringify(h)
+})
+
+async function applyMode() {
+  if (!modeReason.value.trim() || !modeActor.value.trim() || !modeConfirmActor.value.trim() || !modeAdminToken.value.trim()) {
+    say(t('settings.modeNeedFields'), 4000)
+    return
+  }
+  if (modeActor.value.trim() === modeConfirmActor.value.trim()) {
+    say(t('settings.modeNeedTwoActors'), 4000)
+    return
+  }
+  try {
+    const r = await switchExecutionMode({
+      mode: modeTarget.value,
+      reason: modeReason.value.trim(),
+      actor: modeActor.value.trim(),
+      confirm_actor: modeConfirmActor.value.trim(),
+    }, modeAdminToken.value.trim())
+    modeAdminToken.value = ''
+    modeOpen.value = ''
+    say(t('settings.modeApplied', { mode: r?.mode || modeTarget.value }))
+  } catch (e) {
+    say(t('settings.modeSwitchFailed', { msg: e.message }), 5000)
   }
 }
 
@@ -234,6 +277,38 @@ const icon = (n) => ICONS[n] || ICONS.gear
     <div class="card">
       <div class="grp">{{ t('settings.groupSystem') }}</div>
 
+      <button class="row" :aria-expanded="modeOpen === 'exec'" @click="modeOpen = modeOpen === 'exec' ? '' : 'exec'">
+        <span class="ic"><svg viewBox="0 0 24 24"><path v-for="(d, i) in icon('gauge')" :key="i" :d="d" /></svg></span>
+        <span class="m">
+          <b>{{ t('settings.execMode') }}</b>
+          <span>{{ execModeSource }} · {{ t('settings.serveHealth') }}: {{ serveHealthLabel }}</span>
+        </span>
+        <span class="hint">{{ execModeLabel }}</span>
+        <span class="chev" :class="{ open: modeOpen === 'exec' }">›</span>
+      </button>
+
+      <div v-if="modeOpen === 'exec'" class="sub">
+        <div class="seg">
+          <button
+            v-for="m in execModes"
+            :key="m"
+            :class="{ on: modeTarget === m }"
+            @click="modeTarget = m"
+          >{{ m }}</button>
+        </div>
+        <div class="mode-fields">
+          <input v-model="modeReason" class="nick-in" maxlength="160" :placeholder="t('settings.modeReasonPh')" />
+          <input v-model="modeActor" class="nick-in" maxlength="40" :placeholder="t('settings.modeActorPh')" />
+          <input v-model="modeConfirmActor" class="nick-in" maxlength="40" :placeholder="t('settings.modeConfirmPh')" />
+          <input v-model="modeAdminToken" class="nick-in" type="password" maxlength="200" :placeholder="t('settings.modeTokenPh')" />
+          <button class="mode-apply" :disabled="system.modeLoading" @click="applyMode">
+            {{ system.modeLoading ? t('common.loading') : t('settings.modeApply') }}
+          </button>
+        </div>
+        <p class="tip">{{ t('settings.modeNote') }}</p>
+        <p v-if="system.modeError" class="tip err">{{ system.modeError }}</p>
+      </div>
+
       <button class="row" :title="up ? t('settings.reprobe') : t('settings.retry')" @click="probe">
         <span class="ic"><svg viewBox="0 0 24 24"><path v-for="(d, i) in icon('server')" :key="i" :d="d" /></svg></span>
         <span class="m">
@@ -338,6 +413,15 @@ const icon = (n) => ICONS[n] || ICONS.gear
   background: var(--green);
 }
 .nick-save:disabled { opacity: 0.45; }
+
+.mode-fields { display: grid; gap: 6px; padding: 6px 0 2px; }
+.mode-fields .nick-in { width: 100%; }
+.mode-apply {
+  padding: 6px 11px; border-radius: 7px;
+  font-size: 12px; font-weight: 600; color: #fff;
+  background: var(--green);
+}
+.mode-apply:disabled { opacity: 0.45; }
 
 .kv { display: flex; align-items: center; gap: 10px; padding: 4px 8px; }
 .kv kbd {

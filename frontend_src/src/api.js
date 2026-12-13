@@ -35,10 +35,10 @@ export async function getJSON(path, init) {
   return r.json()
 }
 
-export async function postJSON(path, body) {
+export async function postJSON(path, body, headers = {}) {
   return getJSON(path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...headers },
     body: JSON.stringify(body),
   })
 }
