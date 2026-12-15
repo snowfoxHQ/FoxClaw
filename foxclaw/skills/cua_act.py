@@ -1,28 +1,61 @@
-"""双轨桌面操控入口：有 CUA 模型走模型链路，没有就原样走标准链路。
+"""双轨桌面操控入口：无 CUA 模型走标准链路，有模型走「候选动作 + 两阶段确认」链路。
 
-- 标准链路：调用方给出 (fallback_action, fallback_args)，经 desktop_act 安全边界执行。
-- CUA 链路：engine.active() 且门控 ANSWER 时，由 Qwen-CUA 给候选视觉动作，
-  每条候选动作**仍逐条经过同一个 desktop_act**（PolicyGate/nonce/通道守卫/双模路由），
-  引擎不获得任何绕过授权的能力。
-- 任一模型缺失、探针失败、门控 WAIT、候选为空、模型异常 → 无条件回退标准链路。
-
-本模块不改变 desktop_act 本身的任何行为，因此不使用 CUA 时现有操控零变化。
+硬约束：用户确认 A 只能执行 A。CUA 候选动作与调用方的 fallback 动作不同，
+不能复用 fallback 的 confirm_nonce（那会 action_mismatch 导致候选永远执行不了）。
+改为两阶段：
+  阶段一 propose → 逐条过同一个 desktop_act(confirmed=False) 取得「绑定该候选
+    action+args」的 nonce，作为 pending_actions 返回（写动作不执行）；
+  阶段二回传 pending_actions → 逐条用各自 nonce 过同一个 desktop_act 重放执行，
+    跳过 propose，避免模型非确定性导致确认的动作与实际动作不一致。
+引擎只产出候选，不获得绕过 PolicyGate/nonce/通道守卫/双模路由/审计的能力。
 """
 from __future__ import annotations
+
+
+def _context_kwargs(act_kwargs: dict) -> dict:
+    """剥离调用方的确认状态（属于 fallback 动作），保留会话/污点等上下文。"""
+    return {k: v for k, v in act_kwargs.items()
+            if k not in ("confirmed", "confirm_nonce")}
 
 
 async def cua_act(desktop_act_fn, engine, fallback_action: str,
                   fallback_args: dict | None = None, *, frame_b64: str = "",
                   task_goal: str = "", history: list | None = None,
+                  pending_actions: list | None = None,
                   **act_kwargs) -> dict:
-    """双轨执行。返回 dict 含 routed='cua'|'standard' 便于可观测。
+    """双轨执行，返回 routed='cua'|'standard' 与 status 便于可观测。
 
     desktop_act_fn: 已装配的安全边界能力（与标准链路完全同一个函数）。
     engine: CuaEngine 或 None（None = 无模型，直接标准链路）。
+    pending_actions: 阶段一回传的候选确认清单 [{action,args,confirm_nonce,...}]；
+      提供即进入阶段二重放，不再调用 propose。
     """
     fallback_args = fallback_args or {}
-    routed = "standard"
+    context = _context_kwargs(act_kwargs)
 
+    # ── 阶段二：用每条候选自身的 nonce 重放（确认与动作严格一一绑定）──
+    if pending_actions:
+        results = []
+        for item in pending_actions:
+            if not isinstance(item, dict):
+                continue
+            action = str(item.get("action", "")).strip()
+            args = item.get("args") or {}
+            if not isinstance(args, dict):
+                args = {}
+            nonce = str(item.get("confirm_nonce", "") or "")
+            r = await desktop_act_fn(action, args, confirmed=True,
+                                     confirm_nonce=nonce, **context)
+            if not isinstance(r, dict):
+                r = {"ok": True, "data": r}
+            results.append({"action": action, "result": r})
+            if (r.get("denied") or r.get("level") in ("deny", "confirm", "blocked")
+                    or r.get("ok") is False):
+                return {"routed": "cua", "ok": False, "status": "replay_stopped",
+                        "reason": "候选动作确认未通过或执行失败", "results": results}
+        return {"routed": "cua", "ok": True, "status": "executed", "results": results}
+
+    # ── 阶段一 / 标准链路 ──
     if engine is not None:
         try:
             active = engine.active()
@@ -34,25 +67,43 @@ async def cua_act(desktop_act_fn, engine, fallback_action: str,
             except Exception:
                 proposal = None
             if proposal is not None and proposal.approved and proposal.actions:
-                results = []
+                pending, results = [], []
                 for action, args in proposal.actions:
-                    r = await desktop_act_fn(action, args, **act_kwargs)
+                    # 强制未确认：候选的 nonce 必须由候选动作自己签发
+                    r = await desktop_act_fn(action, args, confirmed=False,
+                                             confirm_nonce="", **context)
                     if not isinstance(r, dict):
                         r = {"ok": True, "data": r}
-                    results.append({"action": action, "result": r})
-                    # 授权被拒/需确认/被守卫拦下：如实上抛，不擅自换动作重跑。
-                    if (r.get("denied") or r.get("level") in ("deny", "confirm", "blocked")
+                    if r.get("confirm_nonce"):
+                        pending.append({
+                            "action": action, "args": args,
+                            "confirm_nonce": r["confirm_nonce"],
+                            "confirm_expires_at": r.get("confirm_expires_at"),
+                            "decision_id": r.get("decision_id"),
+                        })
+                        continue
+                    if (r.get("denied") or r.get("level") in ("deny", "blocked")
                             or r.get("ok") is False):
                         return {"routed": "cua", "ok": False,
+                                "status": "propose_blocked",
                                 "source": proposal.source, "reason": proposal.reason,
-                                "results": results}
-                return {"routed": "cua", "ok": True, "source": proposal.source,
-                        "reason": proposal.reason, "results": results}
+                                "results": results + [{"action": action, "result": r}]}
+                    results.append({"action": action, "result": r})
+                if pending:
+                    return {"routed": "cua", "ok": False,
+                            "status": "confirm_required", "source": proposal.source,
+                            "reason": proposal.reason,
+                            "confirm_nonce": pending[0]["confirm_nonce"],
+                            "pending_actions": pending, "executed": results}
+                return {"routed": "cua", "ok": True, "status": "executed",
+                        "source": proposal.source, "reason": proposal.reason,
+                        "results": results}
 
+    # ── 无模型 / 未激活 / WAIT / 空候选 / 异常 → 标准链路（行为逐字不变）──
     r = await desktop_act_fn(fallback_action, fallback_args, **act_kwargs)
     if not isinstance(r, dict):
         r = {"ok": True, "data": r}
-    out = {"routed": routed, "ok": bool(r.get("ok", True)), "result": r}
+    out = {"routed": "standard", "ok": bool(r.get("ok", True)), "result": r}
     if engine is not None:
         out["cua_active"] = False
     return out

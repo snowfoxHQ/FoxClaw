@@ -22,6 +22,8 @@ class CuaActPayload(DesktopActPayload):
     frame: str = ""
     task: str = ""
     history: list = []
+    # 阶段二：回传阶段一签发的候选确认清单，逐条用各自 nonce 重放，跳过 propose。
+    pending_actions: list = []
 
 
 @app.get("/api/desktop/status")
@@ -94,6 +96,7 @@ async def desktop_cua_act(p: CuaActPayload):
     """
     return await _api.os_instance().cua_act(
         p.action, p.args, frame_b64=p.frame, task_goal=p.task, history=p.history,
+        pending_actions=p.pending_actions,
         confirmed=p.confirmed, confirm_nonce=p.confirm_nonce, session=p.session)
 
 

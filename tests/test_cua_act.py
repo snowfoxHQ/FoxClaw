@@ -1,4 +1,4 @@
-"""CUA 双轨桌面操控：模型缺失/失败回退标准链路，模型可用仍过同一安全边界。"""
+"""CUA 双轨桌面操控：模型缺失/失败回退标准链路，有模型走两阶段确认闭环。"""
 import pytest
 
 from foxclaw.desktop.cua import CuaConfig, CuaEngine, GateEvent, CuaProposal
@@ -67,34 +67,116 @@ async def test_wait_or_empty_proposal_goes_standard():
         assert act.calls == [("mouse:click", {"x": 9}, {})]
 
 
-async def test_approved_proposal_routes_cua_and_uses_same_boundary():
-    act = FakeDesktopAct()
-    proposal = CuaProposal(actions=[("mouse:click", {"x": 5, "y": 6}),
-                                    ("keyboard:type", {"text": "hi"})],
+async def test_phase1_requests_confirm_without_executing():
+    """阶段一：写动作候选拿 nonce 并返回 confirm_required，确认状态被剥离。"""
+    class ConfirmAct(FakeDesktopAct):
+        async def __call__(self, action, args, **kwargs):
+            self.calls.append((action, args, kwargs))
+            return {"ok": False, "level": "confirm", "confirm_nonce": "cand-nonce",
+                    "decision_id": "d-c"}
+
+    act = ConfirmAct()
+    proposal = CuaProposal(actions=[("mouse:click", {"x": 5, "y": 6})],
                            approved=True, source="cua")
-    out = await cua_act(act, FakeEngine(proposal=proposal), "mouse:click", {"x": 1},
-                        confirmed=True, confirm_nonce="n1", session="s1")
-    assert out["routed"] == "cua" and out["ok"] is True
-    assert [c[0] for c in act.calls] == ["mouse:click", "keyboard:type"]
-    # 确认语义原样透传到每一条候选动作的安全边界
-    assert all(c[2]["confirm_nonce"] == "n1" and c[2]["session"] == "s1"
-               for c in act.calls)
+    out = await cua_act(act, FakeEngine(proposal=proposal), "window:focus", {"target": "x"},
+                        confirmed=True, confirm_nonce="fallback-nonce")
+    assert out["routed"] == "cua" and out["status"] == "confirm_required"
+    assert out["pending_actions"][0]["confirm_nonce"] == "cand-nonce"
+    # 阶段一强制 confirmed=False / 空 nonce（剥离 fallback 的确认状态）
+    assert act.calls and act.calls[0][0] == "mouse:click"
+    assert act.calls[0][2]["confirmed"] is False
+    assert act.calls[0][2]["confirm_nonce"] == ""
 
 
-async def test_denied_candidate_stops_without_fallback_replay():
+async def test_phase2_replays_each_action_with_own_nonce():
+    """阶段二：每条候选用自身 nonce 重放，跳过 propose（不再请求引擎）。"""
+    class CountingEngine(FakeEngine):
+        def __init__(self, proposal):
+            super().__init__(proposal=proposal)
+            self.propose_calls = 0
+
+        def propose(self, frame, task, history):
+            self.propose_calls += 1
+            return super().propose(frame, task, history)
+
+    act = FakeDesktopAct()
+    eng = CountingEngine(CuaProposal(actions=[("mouse:click", {"x": 5})], approved=True))
+    pending = [{"action": "mouse:click", "args": {"x": 5}, "confirm_nonce": "own-nonce"}]
+    out = await cua_act(act, eng, "window:focus", {"target": "x"},
+                        confirmed=True, pending_actions=pending, session="s1")
+    assert out["routed"] == "cua" and out["status"] == "executed" and out["ok"] is True
+    assert eng.propose_calls == 0  # 阶段二不重新 propose
+    assert act.calls[0][0] == "mouse:click"
+    assert act.calls[0][2]["confirm_nonce"] == "own-nonce"  # 用候选自身 nonce，非 fallback
+    assert act.calls[0][2]["session"] == "s1"
+
+
+async def test_phase2_stops_on_denied_without_replay():
     class DenyAct(FakeDesktopAct):
         async def __call__(self, action, args, **kwargs):
             self.calls.append((action, args, kwargs))
-            if action == "mouse:click":
-                return {"ok": False, "denied": True, "level": "deny", "reason": "blocked"}
-            return {"ok": True}
+            return {"ok": False, "denied": True, "level": "deny", "reason": "blocked"}
 
     act = DenyAct()
-    proposal = CuaProposal(actions=[("mouse:click", {"x": 5}),
-                                    ("keyboard:type", {"text": "hi"})], approved=True)
-    out = await cua_act(act, FakeEngine(proposal=proposal), "window:focus", {"target": "x"})
+    pending = [{"action": "mouse:click", "args": {"x": 5}, "confirm_nonce": "n"},
+               {"action": "keyboard:type", "args": {"text": "hi"}, "confirm_nonce": "n2"}]
+    out = await cua_act(act, FakeEngine(), "window:focus", {}, pending_actions=pending)
     assert out["routed"] == "cua" and out["ok"] is False
-    assert [c[0] for c in act.calls] == ["mouse:click"]  # 未换动作重跑、未回退
+    assert [c[0] for c in act.calls] == ["mouse:click"]  # 未换动作重跑、未续跑第二条
+
+
+# ── 真实组件端到端：确认绑定候选动作，链路真正可执行 ──
+
+@pytest.fixture
+def real_boundary():
+    """用真实 PolicyGate + ConfirmationBroker + desktop_act 装配安全边界。"""
+    from foxclaw.kernel.policy_gate import PolicyGate
+    from foxclaw.core.confirm_nonce import ConfirmationBroker
+    from foxclaw.skills.permission import evaluate as perm_evaluate
+    from foxclaw.skills.desktop import desktop_act as real_desktop_act
+
+    gate = PolicyGate(action_evaluator=perm_evaluate)
+    broker = ConfirmationBroker()
+    executed = []
+
+    async def act(action, args):
+        executed.append((action, args))
+        return {"ok": True}
+
+    async def boundary(action, args, **kwargs):
+        return await real_desktop_act(gate, act, action, args,
+                                      confirms=broker, **kwargs)
+
+    return boundary, executed
+
+
+async def test_real_two_phase_confirm_executes_candidate(real_boundary):
+    """真实例证：用户确认候选动作后，该候选在真实安全边界下真正执行。"""
+    boundary, executed = real_boundary
+    proposal = CuaProposal(actions=[("mouse:click", {"x": 5, "y": 6})],
+                           approved=True, source="cua")
+    eng = FakeEngine(proposal=proposal)
+
+    # 阶段一：得到绑定候选动作 mouse:click 的 nonce，未执行
+    p1 = await cua_act(boundary, eng, "window:focus", {"target": "x"}, session="s1")
+    assert p1["status"] == "confirm_required" and executed == []
+    pending = p1["pending_actions"]
+    assert pending[0]["action"] == "mouse:click" and pending[0]["confirm_nonce"]
+
+    # 阶段二：用该 nonce 重放 → 真实边界 consume 通过 → 执行
+    p2 = await cua_act(boundary, eng, "window:focus", {"target": "x"},
+                       confirmed=True, session="s1", pending_actions=pending)
+    assert p2["routed"] == "cua" and p2["ok"] is True
+    assert executed == [("mouse:click", {"x": 5, "y": 6})]
+
+
+async def test_real_wrong_nonce_does_not_execute(real_boundary):
+    """真实例证：候选 nonce 不匹配时，写动作不执行（fail-closed）。"""
+    boundary, executed = real_boundary
+    pending = [{"action": "mouse:click", "args": {"x": 5}, "confirm_nonce": "bogus"}]
+    out = await cua_act(boundary, FakeEngine(), "window:focus", {},
+                        confirmed=True, session="s1", pending_actions=pending)
+    assert out["ok"] is False and executed == []
 
 
 # ── 引擎自身：配置缺失零请求，协议异常一律 WAIT ──
