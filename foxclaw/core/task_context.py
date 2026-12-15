@@ -37,7 +37,8 @@ _FIELDS = {"task_id", "goal", "constraints", "acceptance_criteria", "current_foc
            "completed", "pending", "discovered_facts", "unresolved_conflicts",
            "artifacts", "last_verified_state", "status", "schema_version",
            "created_at", "updated_at", "resumed_from",
-           "channel_plan", "channel_probes", "shared_blackboard"}
+           "channel_plan", "channel_probes", "shared_blackboard",
+           "gate_events", "candidate_terminal"}
 
 
 def _clip(text, limit) -> str:
@@ -80,6 +81,8 @@ class TaskContext:
             "channel_plan": self._norm_plan(d.get("channel_plan")),
             "channel_probes": _bounded(d.get("channel_probes") or []),
             "shared_blackboard": self._norm_blackboard(d.get("shared_blackboard")),
+            "gate_events": self._norm_gate_events(d.get("gate_events")),
+            "candidate_terminal": _clip(d.get("candidate_terminal"), 128),
         }
 
     @staticmethod
@@ -102,6 +105,19 @@ class TaskContext:
             out.append({"key": _clip(e.get("key"), 128),
                         "value": TaskContext._clip_value(e.get("value")),
                         "source": _clip(e.get("source"), 128),
+                        "ts": float(e.get("ts") or time.time())})
+        return out
+
+    @staticmethod
+    def _norm_gate_events(raw) -> list:
+        out = []
+        for e in (raw or [])[:_LIST_LIMIT]:
+            if not isinstance(e, dict):
+                continue
+            out.append({"check": _clip(e.get("check"), 64),
+                        "ref": _clip(e.get("ref"), _FACT),
+                        "reason": _clip(e.get("reason"), _FACT),
+                        "status": _clip(e.get("status"), 16),
                         "ts": float(e.get("ts") or time.time())})
         return out
 
@@ -207,6 +223,14 @@ class TaskContext:
     def shared_blackboard(self) -> list:
         return copy.deepcopy(self._data["shared_blackboard"])
 
+    @property
+    def gate_events(self) -> list:
+        return copy.deepcopy(self._data["gate_events"])
+
+    @property
+    def candidate_terminal(self) -> str:
+        return self._data["candidate_terminal"]
+
     def read_blackboard(self, key: str | None = None) -> list:
         entries = self.shared_blackboard
         if key is None:
@@ -266,6 +290,20 @@ class TaskContext:
                  "source": _clip(source, 128), "ts": time.time()}
         self._data["shared_blackboard"] = _bounded(
             self._data["shared_blackboard"] + [entry])
+        self._touch()
+        return copy.deepcopy(entry)
+
+    def set_candidate_terminal(self, value: str):
+        """记录模型/门控给出的终态候选,仅供审计,绝不改变 status。"""
+        self._data["candidate_terminal"] = _clip(value, 128)
+        self._touch()
+
+    def add_gate_event(self, check: str, ref: str = "", reason: str = "",
+                       status: str = "FAIL", ts: float | None = None) -> dict:
+        entry = {"check": _clip(check, 64), "ref": _clip(ref, _FACT),
+                 "reason": _clip(reason, _FACT), "status": _clip(status, 16),
+                 "ts": float(ts or time.time())}
+        self._data["gate_events"] = _bounded(self._data["gate_events"] + [entry])
         self._touch()
         return copy.deepcopy(entry)
 

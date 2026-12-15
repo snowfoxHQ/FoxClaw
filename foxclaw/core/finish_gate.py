@@ -18,12 +18,43 @@ from __future__ import annotations
 
 import os
 import time
+from dataclasses import dataclass, field
 
 PASS = "PASS"
 FAIL = "FAIL"
 UNKNOWN = "UNKNOWN"
 
 MAX_FAILURES = 20
+
+
+@dataclass
+class GateEvent:
+    check: str
+    ref: str = ""
+    reason: str = ""
+    status: str = FAIL
+    ts: float = field(default_factory=time.time)
+
+    def to_dict(self) -> dict:
+        return {"check": self.check, "ref": self.ref, "reason": self.reason,
+                "status": self.status, "ts": self.ts}
+
+
+def events_from_report(report: dict) -> list[dict]:
+    """把 verify 报告结构化为可落账事件;不改变 evaluate 的返回契约。"""
+    if not isinstance(report, dict):
+        return []
+    ts = float(report.get("at") or time.time())
+    out = []
+    for failure in report.get("failures") or []:
+        if not isinstance(failure, dict):
+            continue
+        out.append(GateEvent(
+            check=str(failure.get("check") or "unknown"),
+            ref=str(failure.get("ref") or ""),
+            reason=str(failure.get("reason") or ""),
+            status=FAIL, ts=ts).to_dict())
+    return out
 
 
 def evaluate(tc) -> dict:

@@ -19,11 +19,12 @@ class ChannelDispatcher:
     """渠道闭环:把入站消息路由到主管,回复发回原渠道。"""
 
     def __init__(self, supervisor, registry: ChannelRegistry | None = None,
-                 idempotency=None):
+                 idempotency=None, confirm_handler=None):
         """
         supervisor: 主管 Agent(有 async run_task 方法)
         registry:   渠道注册表(用于回复时找到对应适配器)
         idempotency: 幂等守卫(防消息重发被处理两次);None 则自动创建
+        confirm_handler: 可选确认回复处理器;None 时渠道行为与改动前完全一致
         """
         self.supervisor = supervisor
         self.registry = registry or ChannelRegistry()
@@ -32,6 +33,7 @@ class ChannelDispatcher:
             from ..core.idempotency import IdempotencyGuard
             idempotency = IdempotencyGuard(ttl_seconds=3600)
         self.idempotency = idempotency
+        self.confirm_handler = confirm_handler
 
     def register_channel(self, adapter: ChannelAdapter):
         """注册渠道,并把它的 on_message 接到本调度器。"""
@@ -95,6 +97,12 @@ class ChannelDispatcher:
         from ..core import presence as _presence
         _presence.touch(context["session_id"])
         context["attended"] = _presence.attended(context["session_id"])
+        if self.confirm_handler is not None and context["sender_trusted"]:
+            confirm_result = self.confirm_handler(msg, context)
+            if confirm_result is not None:
+                return await self._reply(msg, context, confirm_result,
+                                         confirmation=True)
+
         text = msg.text
         if not context["sender_trusted"]:
             from ..core.injection_guard import wrap_untrusted
@@ -106,17 +114,24 @@ class ChannelDispatcher:
         except Exception as e:
             result = {"error": f"主管处理失败: {e}"}
 
+        return await self._reply(msg, context, result)
+
+    async def _reply(self, msg, context: dict, result: dict,
+                     confirmation: bool = False) -> dict:
         reply_text = self._extract_reply(result)
         if not reply_text:
             return {"handled": True, "replied": False, "reason": "无回复内容"}
-
         adapter = self.registry.get(msg.channel)
         if adapter is None:
             return {"handled": True, "replied": False, "reason": f"渠道 {msg.channel} 未注册"}
         send_result = adapter.reply(msg, reply_text)
-        return {"handled": True, "replied": send_result.ok,
-                "error": send_result.error or None,
-                "session": context["session_id"]}
+        out = {"handled": True, "replied": send_result.ok,
+               "error": send_result.error or None,
+               "session": context["session_id"]}
+        if confirmation:
+            out["confirmation"] = result.get("confirmation")
+            out["confirmed"] = bool(result.get("confirmed"))
+        return out
 
     @staticmethod
     def _sender_trusted(msg) -> bool:

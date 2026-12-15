@@ -952,6 +952,12 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
                 _gate = _fgate.evaluate(_tc)
             except Exception:
                 _gate = None
+            if _gate is not None and _tc is not None:
+                try:
+                    for ev in _fgate.events_from_report(_gate):
+                        _tc.add_gate_event(**ev)
+                except Exception:
+                    pass
             def _append_gate_reason(message: str) -> None:
                 r = resp.get("result")
                 if isinstance(r, str):
