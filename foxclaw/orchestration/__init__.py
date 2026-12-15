@@ -49,6 +49,28 @@ class GlobalSituation:
     def to_dict(self) -> dict:
         return asdict(self)
 
+    def to_compact(self) -> dict:
+        def clip(value, depth: int = 0):
+            if isinstance(value, str):
+                return value[:160]
+            if depth >= 1:
+                return value
+            if isinstance(value, dict):
+                return {str(k)[:64]: clip(v, depth + 1)
+                        for k, v in list(value.items())[:12]}
+            if isinstance(value, list):
+                return [clip(v, depth + 1) for v in value[:12]]
+            return value
+
+        domains = {}
+        for name in ("finance", "learning", "itinerary"):
+            domains[name] = clip(getattr(self, name) or {})
+        alerts = []
+        for a in self.alerts[:10]:
+            alerts.append({k: clip(a.get(k)) for k in ("severity", "message", "agent", "code")
+                           if k in a} if isinstance(a, dict) else clip(a))
+        return {"domains": domains, "alerts": alerts, "timestamp": self.timestamp}
+
 
 class Orchestrator:
     """主管编排引擎:汇总态势 + 路由跨 Agent 请求到目标守门人。

@@ -12,10 +12,10 @@ from .. import app
 
 
 @app.get("/api/orchestration/situation")
-async def global_situation():
-    """主管全局态势:三内核状态汇总 + 跨域告警(驾驶舱视图)。"""
+async def global_situation(compact: bool = False):
+    """主管全局态势:默认全量;compact=1 返回有界压缩视图。"""
     try:
-        return _api.os_instance().supervisor.global_situation()
+        return _api.os_instance().supervisor.global_situation(compact=compact)
     except Exception as e:
         raise HTTPException(500, f"态势汇总失败: {e}")
 

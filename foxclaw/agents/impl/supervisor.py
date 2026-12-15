@@ -51,8 +51,8 @@ class SupervisorAgent(CognitiveAgent):
         """挂载编排引擎:全局态势 + 跨 Agent 请求路由。"""
         self.orch = orchestrator
 
-    def global_situation(self) -> dict:
-        """主管的驾驶舱视图:汇总三个内核状态。"""
+    def global_situation(self, compact: bool = False) -> dict:
+        """主管的驾驶舱视图:默认全量,compact=True 走有界压缩视图。"""
         orch = getattr(self, "orch", None)
         if orch is None:
             return {"error": "编排引擎未挂载"}
@@ -62,7 +62,7 @@ class SupervisorAgent(CognitiveAgent):
                     f"(财务/学习/行程)",
             node_type="reflection", conf=0.9,
         )
-        return sit.to_dict()
+        return sit.to_compact() if compact else sit.to_dict()
 
     def cross_request(self, from_agent: str, to_agent: str,
                       request_type: str, payload: dict, reason: str = "") -> dict:
@@ -407,6 +407,8 @@ class SupervisorAgent(CognitiveAgent):
           · 每个子任务带超时(计算上的"租约"):某分支卡死不拖垮整批。
         """
         from ...core.steering_queue import SteeringQueue
+        from ...core.execution_context import _active_tc
+        from ...core.shared_blackboard import SharedBlackboard
         if not hasattr(self, "_steering_queue"):
             self._steering_queue = SteeringQueue(lease_seconds=120)
         q = self._steering_queue
@@ -414,6 +416,9 @@ class SupervisorAgent(CognitiveAgent):
         pm: Any = getattr(self, "_process_manager", None)
         bus = getattr(self, "_system_bus", None)
         timeout = float(context.get("parallel_timeout", 120))
+        bb_tc = _active_tc.get()
+        blackboard = (SharedBlackboard(getattr(self, "hmr", None), bb_tc, self.AGENT_ID)
+                      if bb_tc is not None else None)
 
         agents_involved = sorted({ag for _, ag in step_routes})
         self._think(
@@ -440,8 +445,11 @@ class SupervisorAgent(CognitiveAgent):
                 if proc:
                     pm.mark_running(proc.process_id)
                 try:
+                    child_ctx = {**context, "_no_emit": True}
+                    if bb_tc is not None:
+                        child_ctx["_shared_blackboard"] = bb_tc.read_blackboard()
                     sub = await asyncio.wait_for(
-                        subagents[ag].run_task(subtask, {**context, "_no_emit": True}),
+                        subagents[ag].run_task(subtask, child_ctx),
                         timeout=timeout)
                     out = sub.get("result", "")
                     if isinstance(out, dict):
@@ -480,6 +488,15 @@ class SupervisorAgent(CognitiveAgent):
             q.ack(it.item_id, it.lease_id)
         steps_out.sort(key=lambda s: s["idx"])
 
+        if blackboard is not None:
+            for s in steps_out:
+                if not s.get("blocked") and not s.get("failed"):
+                    blackboard.publish(
+                        f"parallel.{s['idx']}",
+                        {"agent": s["agent"], "subtask": s["subtask"],
+                         "output": s["output"]},
+                        source=self.AGENT_ID)
+
         any_blocked = any(s.get("blocked") for s in steps_out)
         any_failed = any(s.get("failed") for s in steps_out)
         self._think(
@@ -510,6 +527,7 @@ class SupervisorAgent(CognitiveAgent):
                      "wall_ms": wall_ms, "steps": [s["subtask"] for s in steps_out]},
             "session_id": session_id,
             "agent": self.AGENT_ID,
+            "blackboard_entries": len(bb_tc.read_blackboard()) if bb_tc is not None else 0,
             "thought_summary": self.thought_chain.get_summary(self.AGENT_ID),
         }
 

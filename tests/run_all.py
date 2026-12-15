@@ -142,6 +142,8 @@ TESTS = [
      "财务账本(记账/对账)"),
     ("test_finance_persist.py",
      "财务持久化"),
+    ("test_frontier_common.py",
+     "前沿 Agent 共同架构(共享黑板/态势压缩/正确性元指标)"),
     ("test_g1_python_numeric.py",
      "Python 数值判定"),
     ("test_g1_supervisor_stages.py",

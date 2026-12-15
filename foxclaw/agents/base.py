@@ -14,6 +14,7 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 from ..core.thought_chain import ThoughtChain, ThoughtNode
+from ..core.metrics import METRICS
 from ..harness.harness import Harness, HarnessResult
 
 if TYPE_CHECKING:
@@ -887,6 +888,14 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
                 "verification": _verification,
                 "evidence": _evidence,
             }
+            _summary = resp.get("thought_summary")
+            if isinstance(_summary, dict):
+                try:
+                    METRICS.record_agent_correctness(
+                        self.AGENT_ID, _summary.get("block_rate", 0),
+                        _summary.get("avg_confidence", 0))
+                except Exception:
+                    pass
             _plan = _plan_payload(ctx)
             if _plan:
                 resp["plan"] = _plan

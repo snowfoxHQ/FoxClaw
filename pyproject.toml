@@ -205,6 +205,7 @@ python_files = [
     "test_finance.py",
     "test_finance_ledger.py",
     "test_finance_persist.py",
+    "test_frontier_common.py",
     "test_g1_python_numeric.py",
     "test_g1_supervisor_stages.py",
     "test_gateway.py",

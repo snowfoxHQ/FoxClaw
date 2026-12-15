@@ -37,7 +37,7 @@ _FIELDS = {"task_id", "goal", "constraints", "acceptance_criteria", "current_foc
            "completed", "pending", "discovered_facts", "unresolved_conflicts",
            "artifacts", "last_verified_state", "status", "schema_version",
            "created_at", "updated_at", "resumed_from",
-           "channel_plan", "channel_probes"}
+           "channel_plan", "channel_probes", "shared_blackboard"}
 
 
 def _clip(text, limit) -> str:
@@ -79,7 +79,31 @@ class TaskContext:
             # + 能力探测证据(只认探测结果,授权结果绝不进这里,见 channel_policy)。
             "channel_plan": self._norm_plan(d.get("channel_plan")),
             "channel_probes": _bounded(d.get("channel_probes") or []),
+            "shared_blackboard": self._norm_blackboard(d.get("shared_blackboard")),
         }
+
+    @staticmethod
+    def _clip_value(value):
+        if isinstance(value, str):
+            return value[:_FACT]
+        if isinstance(value, dict):
+            return {str(k)[:64]: TaskContext._clip_value(v)
+                    for k, v in list(value.items())[:20]}
+        if isinstance(value, list):
+            return [TaskContext._clip_value(v) for v in value[:20]]
+        return value
+
+    @staticmethod
+    def _norm_blackboard(raw) -> list:
+        out = []
+        for e in (raw or [])[:_LIST_LIMIT]:
+            if not isinstance(e, dict):
+                continue
+            out.append({"key": _clip(e.get("key"), 128),
+                        "value": TaskContext._clip_value(e.get("value")),
+                        "source": _clip(e.get("source"), 128),
+                        "ts": float(e.get("ts") or time.time())})
+        return out
 
     @staticmethod
     def _norm_plan(raw) -> dict:
@@ -179,6 +203,16 @@ class TaskContext:
     def acceptance_criteria(self) -> list:
         return copy.deepcopy(self._data["acceptance_criteria"])
 
+    @property
+    def shared_blackboard(self) -> list:
+        return copy.deepcopy(self._data["shared_blackboard"])
+
+    def read_blackboard(self, key: str | None = None) -> list:
+        entries = self.shared_blackboard
+        if key is None:
+            return entries
+        return [e for e in entries if e.get("key") == key]
+
     # ---------- 窄更新 API(进度类) ----------
 
     def _touch(self):
@@ -225,6 +259,15 @@ class TaskContext:
             + [{"channel": channel, "ok": bool(ok), "detail": _clip(detail, 200),
                 "ts": time.time()}])
         self._touch()
+
+    def publish_blackboard(self, key: str, value, source: str = "") -> dict:
+        entry = {"key": _clip(key, 128),
+                 "value": self._clip_value(value),
+                 "source": _clip(source, 128), "ts": time.time()}
+        self._data["shared_blackboard"] = _bounded(
+            self._data["shared_blackboard"] + [entry])
+        self._touch()
+        return copy.deepcopy(entry)
 
     def record_conflict(self, description: str, evidence: str = ""):
         """冲突不擅自消歧:保留双方证据,交由上层决策(用户指令优先于模型推测)。"""

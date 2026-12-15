@@ -31,6 +31,7 @@ class MetricsCollector:
         self._lock = threading.RLock()
         self._ep: dict = defaultdict(_Stat)
         self._llm: dict = defaultdict(_Stat)
+        self._agent: dict = {}
         self._start = time.time()
 
     def record_request(self, endpoint: str, status: int, ms: float):
@@ -49,6 +50,15 @@ class MetricsCollector:
                 s.errors += 1
             s.samples.append(ms)
 
+    def record_agent_correctness(self, agent_id: str, block_rate: float,
+                                 avg_confidence: float):
+        with self._lock:
+            s = self._agent.setdefault(
+                agent_id or "?", {"count": 0, "blocked": 0.0, "confidence": 0.0})
+            s["count"] += 1
+            s["blocked"] += max(0.0, min(1.0, float(block_rate or 0)))
+            s["confidence"] += max(0.0, min(1.0, float(avg_confidence or 0)))
+
     @staticmethod
     def _stat_dict(s: _Stat) -> dict:
         vals = sorted(s.samples)
@@ -66,6 +76,12 @@ class MetricsCollector:
                 "uptime_s": round(time.time() - self._start, 1),
                 "endpoints": {k: self._stat_dict(v) for k, v in self._ep.items()},
                 "llm": {k: self._stat_dict(v) for k, v in self._llm.items()},
+                "agents": {
+                    k: {"count": v["count"],
+                        "block_rate": round(v["blocked"] / v["count"], 4),
+                        "avg_confidence": round(v["confidence"] / v["count"], 4)}
+                    for k, v in self._agent.items() if v["count"]
+                },
             }
 
     def prometheus_text(self) -> str:
@@ -82,6 +98,11 @@ class MetricsCollector:
             out.append(f'foxclaw_llm_calls_total{{{lbl}}} {s["count"]}')
             out.append(f'foxclaw_llm_errors_total{{{lbl}}} {s["errors"]}')
             out.append(f'foxclaw_llm_latency_p95_ms{{{lbl}}} {s["p95_ms"]}')
+        for a, s in snap["agents"].items():
+            lbl = 'agent="%s"' % a.replace('"', "'")
+            out.append(f'foxclaw_agent_tasks_total{{{lbl}}} {s["count"]}')
+            out.append(f'foxclaw_agent_block_rate{{{lbl}}} {s["block_rate"]}')
+            out.append(f'foxclaw_agent_avg_confidence{{{lbl}}} {s["avg_confidence"]}')
         return "\n".join(out) + "\n"
 
 
