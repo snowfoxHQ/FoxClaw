@@ -13,12 +13,57 @@ permission.py + lifecycle.py;contract 复用 SkillResult。
 """
 from __future__ import annotations
 import asyncio
+import hashlib
+import hmac
 import inspect
+import json
 import re
+import secrets
 from dataclasses import dataclass ,field
 from typing import Optional
 
 from ..planning import planner as P
+
+_RESUME_SIGN_KEY =secrets .token_bytes (32 )
+
+
+def _binding_subject (value )->str :
+    return str (value or "").strip ()or "local"
+
+
+def _resume_mac (state :dict ,request_subject ="" )->str :
+    body ={k :v for k ,v in (state or {}).items ()if k !="_resume_binding"}
+    payload =json .dumps ({"subject":_binding_subject (request_subject ),"state":body },
+    sort_keys =True ,separators =(",",":"),ensure_ascii =False ,default =str )
+    return hmac .new (_RESUME_SIGN_KEY ,payload .encode ("utf-8"),hashlib .sha256 ).hexdigest ()
+
+
+def attach_resume_binding (state :dict ,request_subject ="" )->dict :
+    """给待确认状态附服务端签名,绑定请求主体与全部字段(防伪造/篡改)。"""
+    out ={k :v for k ,v in dict (state ).items ()if k !="_resume_binding"}
+    out ["_resume_binding"]=_resume_mac (out ,request_subject )
+    return out
+
+
+def resume_binding_error (state ,request_subject ="" )->str :
+    if not isinstance (state ,dict ):
+        return "恢复状态格式无效"
+    mac =state .get ("_resume_binding")
+    if not isinstance (mac ,str )or not mac :
+        return "缺少服务端恢复签名(可能为伪造或过期)"
+    if not hmac .compare_digest (mac ,_resume_mac (state ,request_subject )):
+        return "恢复签名不匹配(主体或内容被改动)"
+    return ""
+
+
+def resume_state_valid (state ,request_subject ="" )->bool :
+    return resume_binding_error (state ,request_subject )==""
+
+
+def verified_resume_task_id (state ,request_subject ="" )->str :
+    if not isinstance (state ,dict )or resume_binding_error (state ,request_subject ):
+        return ""
+    return str (state .get ("task_id")or "")
 
 
 @dataclass
@@ -257,7 +302,7 @@ adapter =None )->str :
 
 
 def compose (plan_obj :Plan ,registry ,adapter ,confirmed :bool =False ,
-resume_state :dict |None =None )->CompositionResult :
+resume_state :dict |None =None ,request_subject :str ="")->CompositionResult :
     """skill-composition:按计划顺序执行各 skill。
 
     结束态三种:
@@ -273,6 +318,15 @@ resume_state :dict |None =None )->CompositionResult :
     res =CompositionResult (mode =plan_obj .flow_type )
     upstream ={}
     executed =[]
+
+    if resume_state :
+        _bind_error =resume_binding_error (resume_state ,request_subject )
+        if _bind_error :
+            _at =str ((resume_state or {}).get ("resume_at")or "resume ")
+            res .failed .append (_at )
+            res .final_output ={"error":f"恢复绑定校验失败: {_bind_error }",
+            "failed_at":_at }
+            return res
 
     resume_at =None
     resume_task_id =resume_state .get ("resume_at")if resume_state else None
@@ -381,7 +435,7 @@ resume_state :dict |None =None )->CompositionResult :
             executed .append ((sid ,out .output ))
             res .completed_steps .append ((t .id ,sid ,out .output ))
         elif out .status in ("needs_confirmation","needs_approval"):
-            res .pending_confirmation ={
+            pending ={
             "task_id":t .id ,
             "skill_id":sid ,
             "stage":i ,
@@ -393,7 +447,7 @@ resume_state :dict |None =None )->CompositionResult :
             "confirm_expires_at":getattr (out ,"confirm_expires_at",0.0 )or 0.0 ,
             }
             if out .contract_id :
-                res .pending_confirmation .update ({
+                pending .update ({
                 "kind":"serve","contract_id":out .contract_id ,
                 "execution_backend":out .execution_backend ,
                 "idempotency_key":out .idempotency_key ,
@@ -405,10 +459,13 @@ resume_state :dict |None =None )->CompositionResult :
                 except Exception :
                     bound =False
                 if not bound :
+                    res .pending_confirmation =attach_resume_binding (
+                    pending ,request_subject )
                     res .failed .append (t .id )
                     res .final_output ={"error":"Serve 待确认三元组落盘失败,拒绝续跑",
                     "failed_at":t .id ,"contract_id":out .contract_id }
                     return res
+            res .pending_confirmation =attach_resume_binding (pending ,request_subject )
             res .final_output ={
             "pending":True ,
             "at":t .id ,
@@ -464,7 +521,8 @@ class AHSPipeline :
         self .adapter =adapter
 
     def run (self ,task :str ,confirmed :bool =False ,
-    resume_state :dict |None =None ,confirm_nonce :str ="")->PipelineResult :
+    resume_state :dict |None =None ,confirm_nonce :str ="",
+    request_subject :str ="")->PipelineResult :
         """同步执行。resume_state 用于从待确认状态断点续跑
         (传上次返回的 pending_confirmation;确认后调 run(task, confirmed=True, resume_state=...))。
 
@@ -480,7 +538,8 @@ class AHSPipeline :
         p =plan (task ,self .registry )
 
         c =compose (p ,self .registry ,self .adapter ,
-        confirmed =confirmed ,resume_state =resume_state )
+        confirmed =confirmed ,resume_state =resume_state ,
+        request_subject =request_subject )
 
         self .adapter .hooks .fire ("session_end","",{"task":task })
 
@@ -518,7 +577,7 @@ class AHSPipeline :
 
     async def run_async (self ,task :str ,confirmed :bool =False ,
     resume_state :dict |None =None ,
-    confirm_nonce :str ="")->PipelineResult :
+    confirm_nonce :str ="",request_subject :str ="")->PipelineResult :
         """异步入口:把同步 run 放到线程池,避免阻塞事件循环。
 
         内部用 asyncio.to_thread 包装,故 run 里的同步 IO(MCP/Web API/本地 handler)
@@ -527,4 +586,4 @@ class AHSPipeline :
         子线程异常原样抛回 await 处——两者都是想要的行为。
         """
         return await asyncio .to_thread (self .run ,task ,confirmed ,resume_state ,
-        confirm_nonce )
+        confirm_nonce ,request_subject =request_subject )

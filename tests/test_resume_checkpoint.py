@@ -448,7 +448,8 @@ class _LeaseLostPipe:
                 "UPDATE resume_claims SET expires_at=0 "
                 "WHERE task_id=? AND lease_token=?",
                 (self.task_id, self.claims["a"].lease_token))
-        b = self.recovery.claim_resume(self.task_id, "owner-b", ttl=60.0)
+        b = self.recovery.claim_resume(self.task_id, "owner-b", ttl=60.0,
+                                       subject="local")
         assert b.acquired
         self.claims["b"] = b.claim
         on_stage("act", ctx)
@@ -459,11 +460,12 @@ def test_stage_boundary_detects_lease_loss_without_fallback(tmp_path) -> None:
     log = tmp_path / "task.jsonl"
     rec = RestartRecovery(str(log), fsync=False, claim_ttl=60.0)
     tid = "t-expire"
+    rec.task_started(tid, "恢复任务", subject="local")
     claims: dict = {}
     original_claim = rec.claim_resume
 
-    def _capture(task_id, owner_id, ttl=None):
-        result = original_claim(task_id, owner_id, ttl)
+    def _capture(task_id, owner_id, ttl=None, subject=""):
+        result = original_claim(task_id, owner_id, ttl, subject=subject)
         if result.acquired:
             claims.setdefault("a", result.claim)
         return result
@@ -482,10 +484,11 @@ def test_stage_boundary_detects_lease_loss_without_fallback(tmp_path) -> None:
     assert settled == [("sess-r2", "FAILED")]
 
     a, b = claims["a"], claims["b"]
-    assert not rec.verify_resume_claim(tid, a.lease_token)
-    assert rec.verify_resume_claim(tid, b.lease_token)
-    assert not rec.release_resume_claim(tid, a.lease_token, "released")
-    assert rec.verify_resume_claim(tid, b.lease_token)
+    assert not rec.verify_resume_claim(tid, a.lease_token, subject="local")
+    assert rec.verify_resume_claim(tid, b.lease_token, subject="local")
+    assert not rec.release_resume_claim(tid, a.lease_token, "released",
+                                        subject="local")
+    assert rec.verify_resume_claim(tid, b.lease_token, subject="local")
     assert "recovery.resume_claim_expired" in [e["topic"]
                                                 for e in rec.recent_events()]
 
@@ -513,3 +516,128 @@ def test_recovery_status_http_exposes_claims_without_token(tmp_path) -> None:
         _api.set_os_instance(previous)
         if previous_key is not None:
             os.environ["FOXCLAW_API_KEY"] = previous_key
+
+
+# ---------- R4-03:恢复与执行键归属 ----------
+
+def test_resume_rejects_missing_and_cross_subject_task(tmp_path) -> None:
+    rec = RestartRecovery(str(tmp_path / "r403.jsonl"), fsync=False)
+    rec.task_started("t-a", "主体 A 的任务", subject="key:a")
+    rec.task_started("t-legacy", "旧记录无主体")
+    missing = asyncio.run(CognitiveAgent._run_task_core(
+        _claim_only_agent(rec), "任务",
+        {"_resume_task_id": "t-missing", "_request_subject": "key:a"}))
+    assert missing["error"] == "resume_task_not_found"
+    assert missing["resume_status"] == "not_found"
+    cross = asyncio.run(CognitiveAgent._run_task_core(
+        _claim_only_agent(rec), "任务",
+        {"_resume_task_id": "t-a", "_request_subject": "key:b"}))
+    assert cross["error"] == "resume_owner_mismatch"
+    assert cross["resume_status"] == "owner_mismatch"
+    legacy = asyncio.run(CognitiveAgent._run_task_core(
+        _claim_only_agent(rec), "任务",
+        {"_resume_task_id": "t-legacy", "_request_subject": "local"}))
+    assert legacy["error"] == "resume_owner_mismatch"
+    assert rec.active_claims() == []
+    assert "recovery.resume_denied" in [e["topic"] for e in rec.recent_events()]
+
+
+def test_claim_store_binds_subject_for_every_operation(tmp_path) -> None:
+    store = ResumeClaimStore(str(tmp_path / "claims.db"), default_ttl=60.0)
+    a = store.claim("t-sub", "owner-a", subject="key:a")
+    assert a.acquired and a.claim.subject == "key:a"
+    assert store.verify("t-sub", a.claim.lease_token, subject="key:a")
+    assert not store.verify("t-sub", a.claim.lease_token, subject="key:b")
+    assert not store.heartbeat("t-sub", a.claim.lease_token, ttl=60.0,
+                              subject="key:b")
+    assert not store.release("t-sub", a.claim.lease_token, "released",
+                             subject="key:b")
+    assert store.release("t-sub", a.claim.lease_token, "released", subject="key:a")
+    b = store.claim("t-sub", "owner-b", subject="key:b")
+    assert not b.acquired and b.reason == "subject_mismatch"
+    assert not store.claim("t-sub", "owner-c", subject="").acquired
+
+
+def test_step_key_is_scoped_by_task_lineage() -> None:
+    k_a = tool_exec._step_key("recall_memory", {"q": "x"}, "t-a")
+    k_b = tool_exec._step_key("recall_memory", {"q": "x"}, "t-b")
+    assert k_a != k_b
+    assert k_a != tool_exec._step_key("recall_memory", {"q": "x"})
+
+    executed: list = []
+
+    def _fake_batch(agent, calls, states=None):
+        executed.extend(calls)
+        return [f"新结果:{c['name']}" for c in calls]
+
+    old = tool_exec._run_tools_batch
+    tool_exec._run_tools_batch = _fake_batch
+    call = {"name": "recall_memory", "args": {"q": "x"}}
+    cache = {k_a: {"name": "recall_memory", "result": "【召回的相关记忆】A"}}
+    tok_steps = _context._resume_steps.set(cache)
+    tok_scope = _context._task_scope.set("t-b")
+    try:
+        agent = types.SimpleNamespace(_recovery=_Rec(), _session_id="t-b")
+        agent._check_resume_claim = lambda phase, heartbeat=False: None
+        out = tool_exec._run_tool_calls(agent, [call])
+        assert executed == [call]
+        assert "A" not in out[0]
+    finally:
+        _context._task_scope.reset(tok_scope)
+        _context._resume_steps.reset(tok_steps)
+        tool_exec._run_tools_batch = old
+
+
+def test_forged_and_cross_subject_resume_state_rejected() -> None:
+    from foxclaw.skills import SkillRegistry, SkillSpec, SkillAdapter
+    from foxclaw.skills.pipeline import (
+        attach_resume_binding, compose, plan, verified_resume_task_id,
+    )
+
+    calls = {"send": 0}
+
+    def _send(to=""):
+        calls["send"] += 1
+        return {"sent": to}
+
+    reg = SkillRegistry()
+    reg.register(SkillSpec(
+        id="create_event", name="创建日程", description="创建日程",
+        kind="local", triggers=["创建", "日程"], side_effect="read",
+        handler=lambda title="": {"created": title}, params={"title": "str"}))
+    reg.register(SkillSpec(
+        id="send_email", name="发邮件", description="发邮件",
+        kind="local", triggers=["发送", "邮件"], side_effect="send",
+        destructive=True, handler=_send, params={"to": "str"}))
+    adp = SkillAdapter(reg)
+    p = plan("创建日程 然后 发送邮件", reg)
+    first = compose(p, reg, adp, confirmed=False, request_subject="key:a")
+    assert first.is_pending
+    pending = first.pending_confirmation
+    assert pending["_resume_binding"]
+    assert verified_resume_task_id(pending, "key:a") == pending["task_id"]
+    assert verified_resume_task_id(pending, "key:b") == ""
+    assert verified_resume_task_id(
+        {k: v for k, v in pending.items() if k != "_resume_binding"}, "key:a") == ""
+
+    tampered = {**pending, "args": {"to": "attacker@example.com"}}
+    wrong_subject = compose(p, reg, adp, confirmed=True, resume_state=pending,
+                            request_subject="key:b")
+    assert wrong_subject.is_failed and not wrong_subject.is_pending
+    assert "恢复绑定校验失败" in wrong_subject.final_output["error"]
+    forged = compose(p, reg, adp, confirmed=True,
+                     resume_state={"completed_steps": [], "resume_at": "T1"},
+                     request_subject="key:a")
+    assert forged.is_failed
+    tamper_res = compose(p, reg, adp, confirmed=True, resume_state=tampered,
+                         request_subject="key:a")
+    assert tamper_res.is_failed
+    assert calls["send"] == 0
+
+    signed_other = attach_resume_binding(
+        {k: v for k, v in pending.items() if k != "_resume_binding"}, "key:a")
+    assert verified_resume_task_id(signed_other, "key:b") == ""
+    ok = compose(p, reg, adp, confirmed=True, resume_state=pending,
+                 request_subject="key:a")
+    assert not ok.is_failed and not ok.is_pending
+    assert calls["send"] == 1

@@ -13,7 +13,7 @@ import os
 import threading
 import time
 
-from ._context import _active_tc, _taint_get, _taint_raise, _untrusted_get
+from ._context import _active_tc, _taint_get, _taint_raise, _untrusted_get, _task_scope
 from ...core import settings
 from ...core.injection_guard import redact_obj, redact_secrets
 from ...skills.observation import screen_capture_request
@@ -518,14 +518,24 @@ def _run_tools_batch(agent, calls: list, states: list | None = None) -> list:
 _STEP_RESULT_MAX = 4000
 
 
-def _step_key(name: str, args: dict) -> str:
-    """步骤指纹:同名 + 同参(与字典序无关)= 同一步。续跑靠它匹配「这步之前做过」。"""
+def _step_scope() -> str:
+    """步骤指纹的任务归属维度:任务谱系根 id(续跑沿用原始 task_id)。"""
+    try:
+        return str(_task_scope.get() or "")
+    except Exception:
+        return ""
+
+
+def _step_key(name: str, args: dict, scope: str = "") -> str:
+    """步骤指纹:同名 + 同参(与字典序无关)+ 任务归属 = 同一步。"""
     import hashlib
     import json
+    scope = str(scope or "")
+    payload_obj = {"scope": scope, "args": args or {}} if scope else (args or {})
     try:
-        payload = json.dumps(args or {}, sort_keys=True, ensure_ascii=False, default=str)
+        payload = json.dumps(payload_obj, sort_keys=True, ensure_ascii=False, default=str)
     except Exception:
-        payload = repr(args)
+        payload = repr(payload_obj)
     return f"{name}:{hashlib.sha256(payload.encode('utf-8')).hexdigest()[:16]}"
 
 
@@ -588,11 +598,13 @@ def _record_step(agent, call: dict, result: str,
         return
     try:
         text = redact_secrets(result or "")
+        scope = _step_scope()
         rec.record_step(tid, {
             "kind": "tool",
             "name": call.get("name", ""),
             "result_status": result_status,
-            "key": _step_key(call.get("name", ""), call.get("args") or {}),
+            "task_scope": scope,
+            "key": _step_key(call.get("name", ""), call.get("args") or {}, scope),
             "args": redact_obj(call.get("args") or {}),
             "result": text[:_STEP_RESULT_MAX],
             "truncated": len(result or "") > _STEP_RESULT_MAX,
@@ -689,10 +701,11 @@ def _run_tool_calls(agent, calls: list, states: list | None = None) -> list:
     from ._context import _resume_steps
     _guard_resume_claim(agent, "tool_batch")
     cache = _resume_steps.get() or {}
+    scope = _step_scope()
     out: list = [None] * len(calls)
     todo: list = []
     for i, c in enumerate(calls):
-        hit = cache.get(_step_key(c.get("name", ""), c.get("args") or {}))
+        hit = cache.get(_step_key(c.get("name", ""), c.get("args") or {}, scope))
         if isinstance(hit, dict) and isinstance(hit.get("result"), str):
             out[i] = (f"(断点续跑:{c.get('name', '')} 这一步此前已完成,"
                       f"以下为上次的结果,不必重做)\n{hit['result']}")

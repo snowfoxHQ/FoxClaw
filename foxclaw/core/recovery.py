@@ -87,6 +87,7 @@ class TaskRecord:
     boot_id: str = ""
     retryable: bool = False
     start_count: int = 1
+    subject: str = ""
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -101,11 +102,13 @@ class ResumeClaim:
     expires_at: float
     created_at: float
     updated_at: float
+    subject: str = ""
 
     def to_dict(self, include_token: bool = False) -> dict:
         out = {"task_id": self.task_id, "owner_id": self.owner_id,
                "status": self.status, "expires_at": self.expires_at,
-               "created_at": self.created_at, "updated_at": self.updated_at}
+               "created_at": self.created_at, "updated_at": self.updated_at,
+               "subject": self.subject}
         if include_token:
             out["lease_token"] = self.lease_token
         return out
@@ -140,24 +143,32 @@ class ResumeClaimStore:
                     status TEXT NOT NULL,
                     expires_at REAL NOT NULL,
                     created_at REAL NOT NULL,
-                    updated_at REAL NOT NULL
+                    updated_at REAL NOT NULL,
+                    subject TEXT NOT NULL DEFAULT ''
                 )
             """)
+            cols = {r[1] for r in conn.execute(
+                "PRAGMA table_info(resume_claims)").fetchall()}
+            if "subject" not in cols:
+                conn.execute("ALTER TABLE resume_claims ADD COLUMN "
+                             "subject TEXT NOT NULL DEFAULT ''")
 
     @staticmethod
     def _row_to_claim(row) -> ResumeClaim:
         return ResumeClaim(task_id=row[0], owner_id=row[1], lease_token=row[2],
                            status=row[3], expires_at=row[4],
-                           created_at=row[5], updated_at=row[6])
+                           created_at=row[5], updated_at=row[6],
+                           subject=row[7] if len(row) > 7 else "")
 
     def claim(self, task_id: str, owner_id: str,
-              ttl: float | None = None) -> ClaimResult:
-        """原子认领。仅当无 active 租约或旧租约已过期时写入成功。
+              ttl: float | None = None, subject: str = "") -> ClaimResult:
+        """原子认领。仅当无 active 租约或旧租约已过期且主体一致时写入成功。
 
         数据库繁忙/事务异常一律抛出,由调用方 fail-closed,不降级为无 claim 执行。
         """
         tid = str(task_id or "").strip()
         owner = str(owner_id or "").strip()
+        subj = str(subject or "").strip()
         if not tid or not owner:
             return ClaimResult(False, reason="missing task_id or owner_id")
         ttl_value = float(ttl if ttl is not None else self.default_ttl)
@@ -167,73 +178,80 @@ class ResumeClaimStore:
         sql = """
             INSERT INTO resume_claims
                 (task_id, owner_id, lease_token, status,
-                 expires_at, created_at, updated_at)
-            VALUES (?, ?, ?, 'active', ?, ?, ?)
+                 expires_at, created_at, updated_at, subject)
+            VALUES (?, ?, ?, 'active', ?, ?, ?, ?)
             ON CONFLICT(task_id) DO UPDATE SET
                 owner_id=excluded.owner_id,
                 lease_token=excluded.lease_token,
                 status='active',
                 expires_at=excluded.expires_at,
                 created_at=excluded.created_at,
-                updated_at=excluded.updated_at
-            WHERE resume_claims.status != 'active'
-               OR resume_claims.expires_at <= ?
+                updated_at=excluded.updated_at,
+                subject=excluded.subject
+            WHERE resume_claims.subject = excluded.subject
+              AND (resume_claims.status != 'active'
+                   OR resume_claims.expires_at <= ?)
         """
         with self._conn() as conn:
-            cur = conn.execute(sql, (tid, owner, token, expires, now, now, now))
+            cur = conn.execute(sql, (tid, owner, token, expires, now, now, subj, now))
             if cur.rowcount == 1:
                 return ClaimResult(True, ResumeClaim(
                     task_id=tid, owner_id=owner, lease_token=token,
                     status="active", expires_at=expires,
-                    created_at=now, updated_at=now))
+                    created_at=now, updated_at=now, subject=subj))
             row = conn.execute(
                 "SELECT task_id, owner_id, lease_token, status, expires_at, "
-                "created_at, updated_at FROM resume_claims WHERE task_id=?",
+                "created_at, updated_at, subject FROM resume_claims WHERE task_id=?",
                 (tid,)).fetchone()
         if row is None:
             return ClaimResult(False, reason="claim_not_available")
         claim = self._row_to_claim(row)
+        if claim.subject != subj:
+            return ClaimResult(False, reason="subject_mismatch")
         active = claim.status == "active" and claim.expires_at > now
         reason = ("active_claim_owned_by_other" if active
                   else "claim_not_available")
         return ClaimResult(False, reason=reason)
 
-    def verify(self, task_id: str, lease_token: str) -> bool:
+    def verify(self, task_id: str, lease_token: str, subject: str = "") -> bool:
         with self._conn() as conn:
             row = conn.execute(
                 "SELECT 1 FROM resume_claims WHERE task_id=? AND lease_token=? "
-                "AND status='active' AND expires_at > ?",
-                (str(task_id or ""), str(lease_token or ""), time.time())).fetchone()
+                "AND status='active' AND expires_at > ? AND subject=?",
+                (str(task_id or ""), str(lease_token or ""), time.time(),
+                 str(subject or "").strip())).fetchone()
         return row is not None
 
     def heartbeat(self, task_id: str, lease_token: str,
-                  ttl: float | None = None) -> bool:
+                  ttl: float | None = None, subject: str = "") -> bool:
         now = time.time()
         expires = now + float(ttl if ttl is not None else self.default_ttl)
         with self._conn() as conn:
             cur = conn.execute(
                 "UPDATE resume_claims SET expires_at=?, updated_at=? "
                 "WHERE task_id=? AND lease_token=? AND status='active' "
-                "AND expires_at > ?",
-                (expires, now, str(task_id or ""), str(lease_token or ""), now))
+                "AND expires_at > ? AND subject=?",
+                (expires, now, str(task_id or ""), str(lease_token or ""), now,
+                 str(subject or "").strip()))
         return cur.rowcount == 1
 
-    def release(self, task_id: str, lease_token: str, outcome: str) -> bool:
+    def release(self, task_id: str, lease_token: str, outcome: str,
+                subject: str = "") -> bool:
         status = outcome if outcome in ("released", "failed", "expired") else "released"
         with self._conn() as conn:
             cur = conn.execute(
                 "UPDATE resume_claims SET status=?, updated_at=?, expires_at=0 "
                 "WHERE task_id=? AND lease_token=? AND status='active' "
-                "AND expires_at > ?",
+                "AND expires_at > ? AND subject=?",
                 (status, time.time(), str(task_id or ""),
-                 str(lease_token or ""), time.time()))
+                 str(lease_token or ""), time.time(), str(subject or "").strip()))
         return cur.rowcount == 1
 
     def active_claims(self) -> list:
         with self._conn() as conn:
             rows = conn.execute(
                 "SELECT task_id, owner_id, lease_token, status, expires_at, "
-                "created_at, updated_at FROM resume_claims "
+                "created_at, updated_at, subject FROM resume_claims "
                 "WHERE status='active' AND expires_at > ? ORDER BY task_id",
                 (time.time(),)).fetchall()
         return [self._row_to_claim(r).to_dict() for r in rows]
@@ -272,12 +290,12 @@ class RestartRecovery:
 
     def task_started(self, task_id: str, description: str,
                      session_id: str = "", channel: str = "",
-                     retryable: bool = False) -> TaskRecord:
+                     retryable: bool = False, subject: str = "") -> TaskRecord:
         rec = TaskRecord(
             task_id=task_id, description=description[:200],
             pid=self.current_pid, started=time.time(),
             session_id=session_id, channel=channel, boot_id=self.boot_id,
-            retryable=retryable)
+            retryable=retryable, subject=str(subject or "").strip()[:128])
         self._active[task_id] = rec
         self._append({"event": "start", **rec.to_dict()})
         return rec
@@ -422,7 +440,7 @@ class RestartRecovery:
                 status="in_progress", session_id=ev.get("session_id", ""),
                 channel=ev.get("channel", ""), boot_id=ev.get("boot_id", ""),
                 retryable=ev.get("retryable", False),
-                start_count=start_count)
+                start_count=start_count, subject=ev.get("subject", ""))
         elif kind in ("finish", "interrupted") and tid in records:
             records[tid].status = ("interrupted" if kind == "interrupted"
                                    else ev.get("status", "done"))
@@ -607,20 +625,33 @@ class RestartRecovery:
             out.append(replace(rec, status="interrupted"))
         return out
 
-    def claim_resume(self, task_id: str, owner_id: str,
-                     ttl: float | None = None) -> ClaimResult:
-        return self.claim_store.claim(task_id, owner_id, ttl)
+    def has_task(self, task_id: str) -> bool:
+        """该 task_id 是否有真实的任务开始记录(防伪造恢复)。"""
+        tid = str(task_id or "").strip()
+        return bool(tid) and tid in self._replay()
 
-    def verify_resume_claim(self, task_id: str, lease_token: str) -> bool:
-        return self.claim_store.verify(task_id, lease_token)
+    def task_subject_of(self, task_id: str) -> str:
+        """回放日志取该任务记录的主体归属;不存在或旧记录无主体返回空串。"""
+        rec = self._replay().get(str(task_id or "").strip())
+        return str(getattr(rec, "subject", "") or "") if rec is not None else ""
+
+    def claim_resume(self, task_id: str, owner_id: str,
+                     ttl: float | None = None, subject: str = "") -> ClaimResult:
+        return self.claim_store.claim(task_id, owner_id, ttl, subject=subject)
+
+    def verify_resume_claim(self, task_id: str, lease_token: str,
+                            subject: str = "") -> bool:
+        return self.claim_store.verify(task_id, lease_token, subject=subject)
 
     def heartbeat_resume_claim(self, task_id: str, lease_token: str,
-                               ttl: float | None = None) -> bool:
-        return self.claim_store.heartbeat(task_id, lease_token, ttl)
+                               ttl: float | None = None,
+                               subject: str = "") -> bool:
+        return self.claim_store.heartbeat(task_id, lease_token, ttl, subject=subject)
 
     def release_resume_claim(self, task_id: str, lease_token: str,
-                             outcome: str) -> bool:
-        return self.claim_store.release(task_id, lease_token, outcome)
+                             outcome: str, subject: str = "") -> bool:
+        return self.claim_store.release(task_id, lease_token, outcome,
+                                        subject=subject)
 
     def active_claims(self) -> list:
         return self.claim_store.active_claims()

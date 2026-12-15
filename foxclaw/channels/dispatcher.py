@@ -89,6 +89,7 @@ class ChannelDispatcher:
             "sender_id": msg.sender_id,
             "sender_name": msg.sender_name,
             "is_group": msg.is_group,
+            "_request_subject": f"channel:{msg.channel}:{msg.sender_id}",
         }
         context["sender_trusted"] = self._sender_trusted(msg)
         context["untrusted_source"] = not context["sender_trusted"]

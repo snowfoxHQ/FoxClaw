@@ -17,6 +17,7 @@ from pydantic import BaseModel
 import foxclaw.api as _api
 from .. import app
 from .. import _idempotency as _api_idem
+from ..middleware import request_subject
 from ...mcp_server import _RateLimiter as _RL
 from ...core import settings
 
@@ -50,9 +51,11 @@ async def run_task(req: TaskRequest, request: Request):
       同一线程池,故无嵌套线程池死锁;
     · harness 累积态已在 harness.py 用 RLock 保护(嵌入在锁外,故并行不受锁影响)。"""
     def _work():
+        ctx = dict(req.context or {})
+        ctx["_request_subject"] = request_subject(request)
         return _api.os_instance().scheduler.run(
             lambda: asyncio.run(_api.os_instance().run(req.task, req.agent_id,
-                                                      context=req.context)),
+                                                      context=ctx)),
             agent_id=req.agent_id, task=req.task)
 
     async def _execute():
@@ -244,6 +247,8 @@ async def task_stream(req: TaskRequest, request: Request):
     if agent is None:
         print(f"[Foxclaw API] ⚠ /api/task/stream 收到未知 agent_id={req.agent_id},回落 supervisor")
         agent = _api.os_instance().supervisor
+    stream_ctx = dict(req.context or {})
+    stream_ctx["_request_subject"] = request_subject(request)
 
     async def async_sse():
         if not _STREAM_SEM.acquire(blocking=False):
@@ -258,7 +263,7 @@ async def task_stream(req: TaskRequest, request: Request):
             _evidence = []
             _last = None
             try:
-                for evt in agent.run_task_stream(req.task, context=req.context,
+                for evt in agent.run_task_stream(req.task, context=stream_ctx,
                                                  stop_event=stop):
                     if isinstance(evt, dict):
                         if "evidence" in evt:

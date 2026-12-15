@@ -161,9 +161,10 @@ class TaskContext:
         if not isinstance(prev_state, dict) or not prev_state.get("task_id"):
             raise ValueError("恢复快照无效")
         prev_task_id = _clip(prev_state.get("task_id"), 128)
+        lineage_root = _clip(prev_state.get("resumed_from"), 128) or prev_task_id
         data = dict(prev_state)
         data["task_id"] = _clip(new_task_id, 128)
-        data["resumed_from"] = prev_task_id
+        data["resumed_from"] = lineage_root
         data["status"] = STATUS_IN_PROGRESS
         data["current_focus"] = ""
         data["created_at"] = time.time()

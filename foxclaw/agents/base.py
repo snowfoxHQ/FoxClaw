@@ -9,6 +9,7 @@ CognitiveAgent — 认知增强 Agent 基类
 """
 
 import contextvars
+import inspect
 import threading
 import uuid
 from typing import TYPE_CHECKING, Any
@@ -43,6 +44,7 @@ from .mixins._context import (
     _reasoning_inject,
     _resume_steps,
     _resume_claim,
+    _task_scope,
     ResumeClaimLostError,
     HarnessBlockedError,
 )
@@ -58,11 +60,51 @@ __all__ = [
     "CognitiveAgent", "HarnessBlockedError", "KERNEL_PROMPT",
     "_suppress_memory", "_act_stream", "_taint_get", "_taint_raise", "_taint_reset",
     "_resume_status_of", "_count_resumed_hits",
+    "_task_subject", "_resume_owner_error",
 ]
 
 _RESUME_FAILURE_KEYS = ("cache_load_failed", "context_load_failed",
                         "context_resume_failed", "recovery_unavailable",
                         "claim_failed", "claim_rejected", "claim_expired")
+
+
+def _task_subject(context: dict | None) -> str:
+    """请求主体归属:HTTP 路由注入 _request_subject;本机直调回退 local。"""
+    return str((context or {}).get("_request_subject") or "").strip() or "local"
+
+
+def _accepts_keyword(fn, name: str) -> bool:
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+    return name in params or any(p.kind is p.VAR_KEYWORD for p in params.values())
+
+
+def _resume_owner_error(rec, task_id: str, subject: str) -> tuple:
+    """R4-03 恢复前校验任务存在且主体归属一致 → (error, status, reason)。"""
+    if rec is None:
+        return "", "", ""
+    has_task = getattr(rec, "has_task", None)
+    if callable(has_task):
+        try:
+            exists = bool(has_task(task_id))
+        except Exception:
+            exists = False
+        if not exists:
+            return ("resume_task_not_found", "not_found",
+                    "恢复目标任务不存在或没有开始记录")
+    getter = getattr(rec, "task_subject_of", None)
+    if callable(getter):
+        try:
+            recorded = str(getter(task_id) or "")
+        except Exception:
+            recorded = ""
+        if recorded != (subject or "local"):
+            detail = ("任务缺少主体归属记录" if not recorded
+                      else "恢复主体与任务归属不一致")
+            return "resume_owner_mismatch", "owner_mismatch", detail
+    return "", "", ""
 
 
 def _resume_status_of(requested: bool, cache: dict, hits: int, diag: dict) -> str:
@@ -569,9 +611,12 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
         if rec is None:
             return
         try:
-            rec.task_started(task_id=session_id, description=task,
-                             session_id=session_id,
-                             channel=(context or {}).get("channel", ""))
+            kwargs = dict(task_id=session_id, description=task,
+                          session_id=session_id,
+                          channel=(context or {}).get("channel", ""))
+            if _accepts_keyword(rec.task_started, "subject"):
+                kwargs["subject"] = _task_subject(context)
+            rec.task_started(**kwargs)
         except Exception:
             pass
 
@@ -677,9 +722,14 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
         method_name = "heartbeat_resume_claim" if heartbeat else "verify_resume_claim"
         method = getattr(rec, method_name, None)
         ok = False
+        subj = str(claim.get("subject") or "")
         if callable(method):
             try:
-                ok = bool(method(claim["task_id"], claim["lease_token"]))
+                if _accepts_keyword(method, "subject"):
+                    ok = bool(method(claim["task_id"], claim["lease_token"],
+                                     subject=subj))
+                else:
+                    ok = bool(method(claim["task_id"], claim["lease_token"]))
             except Exception:
                 ok = False
         if not ok:
@@ -749,12 +799,27 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
         context = context or {}
         _resume_tid = str(context.get("_resume_task_id") or "").strip()
         _resume_diag: dict = {}
+        _subject = _task_subject(context)
         _rec = getattr(self, "_recovery", None)
         _claim = None
         _claim_tok = None
+        _claim_subject = ""
         _release_outcome = "failed"
 
         if _resume_tid:
+            _err, _status, _reason = _resume_owner_error(_rec, _resume_tid, _subject)
+            if _err:
+                self._emit_recovery_process("recovery.resume_denied", {
+                    "task_id": _resume_tid,
+                    "session_id": str(context.get("_session_id") or ""),
+                    "status": _status,
+                    "reason": _reason[:200],
+                })
+                return {"error": _err,
+                        "resume_status": _status,
+                        "resumed_from": _resume_tid,
+                        "resume_error": _reason[:300],
+                        "agent": self.AGENT_ID}
             self._emit_recovery_process("recovery.resume_claim", {
                 "task_id": _resume_tid,
                 "session_id": str(context.get("_session_id") or ""),
@@ -765,7 +830,11 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
                 if _rec is None:
                     raise RuntimeError("recovery not attached")
                 _owner = f"{self.AGENT_ID}:{uuid.uuid4().hex[:16]}"
-                _result = _rec.claim_resume(_resume_tid, _owner)
+                if _accepts_keyword(_rec.claim_resume, "subject"):
+                    _result = _rec.claim_resume(_resume_tid, _owner,
+                                                subject=_subject)
+                else:
+                    _result = _rec.claim_resume(_resume_tid, _owner)
                 if not _result.acquired:
                     _reason = _result.reason or "claim rejected"
                     _resume_diag["claim_rejected"] = _reason
@@ -778,9 +847,13 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
                             "resume_error": _reason[:300],
                             "agent": self.AGENT_ID}
                 _claim = _result.claim
+                if _claim is None:
+                    raise RuntimeError("claim result missing claim")
+                _claim_subject = str(getattr(_claim, "subject", "") or _subject)
                 _claim_tok = _resume_claim.set({
                     "task_id": _claim.task_id, "owner_id": _claim.owner_id,
-                    "lease_token": _claim.lease_token})
+                    "lease_token": _claim.lease_token,
+                    "subject": _claim_subject})
                 self._emit_recovery_process("recovery.resume_claim_acquired", {
                     "task_id": _claim.task_id, "owner_id": _claim.owner_id,
                     "expires_at": _claim.expires_at})
@@ -834,6 +907,8 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
             context.get("_channel_plan"), dict) else None
         _tc = self._task_context_start(session_id, task, _constraints, _resume_tid,
                                        channel_plan=_chan_plan, diag=_resume_diag)
+        _scope_val = _tc.resumed_from or _resume_tid or _tc.task_id
+        _scope_tok = _task_scope.set(_scope_val)
         if _resume_tid and _resume_status_of(True, _resume_cache, 0, _resume_diag) == "failed":
             self._emit_recovery_process("recovery.resume_failed", {
                 "task_id": _resume_tid,
@@ -1037,8 +1112,13 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
         finally:
             if _claim is not None:
                 try:
-                    _released = _rec.release_resume_claim(
-                        _claim.task_id, _claim.lease_token, _release_outcome)
+                    if _accepts_keyword(_rec.release_resume_claim, "subject"):
+                        _released = _rec.release_resume_claim(
+                            _claim.task_id, _claim.lease_token, _release_outcome,
+                            subject=_claim_subject)
+                    else:
+                        _released = _rec.release_resume_claim(
+                            _claim.task_id, _claim.lease_token, _release_outcome)
                     self._emit_recovery_process(
                         "recovery.resume_claim_released" if _released
                         else "recovery.resume_claim_expired", {
@@ -1058,6 +1138,8 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
                 _resume_steps.reset(_resume_tok)
             if _tc_tok is not None:
                 _active_tc.reset(_tc_tok)
+            if _scope_tok is not None:
+                _task_scope.reset(_scope_tok)
 
     def run_task_stream(self, task: str, context: dict | None = None, stop_event=None):
         """流式任务执行(D1):**同步 generator**,逐 stage 吐进度 + act 逐 token 出字 + 最终结果。

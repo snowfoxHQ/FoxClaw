@@ -24,6 +24,9 @@ _resume_steps: contextvars.ContextVar = contextvars.ContextVar(
 _resume_claim: contextvars.ContextVar = contextvars.ContextVar(
     "foxclaw_resume_claim", default=None)
 
+_task_scope: contextvars.ContextVar = contextvars.ContextVar(
+    "foxclaw_task_scope", default="")
+
 class ResumeClaimLostError(RuntimeError):
     """恢复执行期间租约失效:必须中止,不得回退为新任务。"""
 

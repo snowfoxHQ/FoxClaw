@@ -14,6 +14,7 @@ from pydantic import BaseModel
 import foxclaw .api as _api
 from ..import app
 from ..import _idempotency as _api_idem
+from ..middleware import request_subject
 
 
 class AHSRunPayload (BaseModel ):
@@ -398,13 +399,18 @@ async def ahs_run (payload :AHSRunPayload ,request :Request ):
     缺/错/过期 → 仍返回 pending_confirmation 并换发新码,不会执行。"""
     async def _execute ():
         from foxclaw .skills import set_loop_session ,reset_loop_session
-        sid =(payload .resume_state or {}).get ("task_id")or f"ahs_{uuid .uuid4 ().hex [:8 ]}"
+        from foxclaw .skills .pipeline import verified_resume_task_id
+        subject =request_subject (request )
+        verified_tid =(verified_resume_task_id (payload .resume_state ,subject )
+        if payload .resume_state else "")
+        sid =verified_tid or f"ahs_{uuid .uuid4 ().hex [:8 ]}"
         token =set_loop_session (sid )
         try :
             res =await _api .os_instance ().ahs_pipeline .run_async (
             payload .task ,confirmed =payload .confirmed ,
             resume_state =payload .resume_state ,
-            confirm_nonce =payload .confirm_nonce )
+            confirm_nonce =payload .confirm_nonce ,
+            request_subject =subject )
             return {
             "task":res .task ,"route":res .route ,"plan":res .plan ,
             "composition":res .composition ,"success":res .success ,
