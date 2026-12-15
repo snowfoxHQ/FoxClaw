@@ -236,6 +236,8 @@ TESTS = [
      "CUA 双轨桌面操控(模型缺失/门控WAIT/异常回退标准链路,候选仍过同一安全边界)"),
     ("test_cua_backends.py",
      "CUA 可插拔后端(统一动作空间/风险路由/失败分类/注册表)"),
+    ("test_cua_mask_evidence_reveal.py",
+     "CUA 敏感区域遮罩/API 审计留痕/RevealActuator 揭示原语"),
     ("test_action_taint_propagation.py",
      "观察污点贯通三处授权裁决与 worker 线程继承"),
     ("test_batch_plan_lock.py",

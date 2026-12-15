@@ -184,6 +184,7 @@ python_files = [
     "test_context_compaction_wiring.py",
     "test_cua_act.py",
     "test_cua_backends.py",
+    "test_cua_mask_evidence_reveal.py",
     "test_desktop.py",
     "test_desktop_scope.py",
     "test_dispatch.py",

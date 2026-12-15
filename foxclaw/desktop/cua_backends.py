@@ -18,7 +18,6 @@ VISUAL_ACTIONS = frozenset({
     "keyboard:type", "keyboard:press", "keyboard:hotkey",
     "window:focus", "window:close", "window:minimize", "window:maximize", "window:restore",
     "ui:invoke", "ui:set_value", "ui:select", "ui:toggle", "ui:expand", "ui:collapse", "ui:click",
-    "reveal:scroll", "reveal:hover", "reveal:expand", "reveal:wait",
 })
 CLI_ACTIONS = frozenset({"shell:run", "file:read", "file:write"})
 
