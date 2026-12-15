@@ -209,12 +209,14 @@ class LearningRuntime:
                 count += 1
         return count
 
-    def review(self, item_id: str, grade: int) -> dict:
-        """复习一个知识点,提交回忆质量评分(0~5),更新掌握度。"""
+    def review(self, item_id: str, grade: int, signals: dict | None = None) -> dict:
+        """复习一个知识点;行为信号只旁路记录,不参与 SM-2 裁决。"""
         self._ensure_hkc_loaded()
         state = self.review_states.get(item_id)
         if not state:
             return {"error": "未知知识点"}
+        if signals:
+            state.signals.update({str(k): v for k, v in signals.items() if str(k)})
         self.sr.review(state, grade)
         self._save()
         return state.to_dict()

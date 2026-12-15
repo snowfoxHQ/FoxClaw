@@ -28,6 +28,8 @@ class Waypoint:
     city: str = ""
     note: str = ""
     id: str = field(default_factory=lambda: f"wp_{uuid.uuid4().hex[:10]}")
+    visited: bool = False
+    actual_arrival: Optional[str] = None
 
     @property
     def has_coord(self) -> bool:

@@ -5,6 +5,7 @@ Foxclaw 行程子系统 — Itinerary Runtime
 """
 
 import csv
+from datetime import datetime
 from pathlib import Path
 
 from .models import ItineraryVerdict, Waypoint
@@ -71,6 +72,29 @@ class ItineraryRuntime:
             "gatekeeper_verdicts": [v.to_dict() for v in verdicts],
             "map_data": self._to_map_data(opt),
         }
+
+    def mark_visited(self, waypoint_id: str,
+                     actual_arrival: str | None = None) -> dict | None:
+        """记录已访问点与真实到达时间;不改写已有点位的历史值。"""
+        wp = next((w for w in self.waypoints if w.id == waypoint_id), None)
+        if wp is None:
+            return None
+        wp.visited = True
+        wp.actual_arrival = actual_arrival or datetime.now().isoformat()
+        return wp.to_dict()
+
+    def replan(self, mode: str = "driving") -> dict:
+        """基于未访问点重新规划;已访问点与真实到达时间保留。"""
+        original = self.waypoints
+        remaining = [w for w in original if not w.visited]
+        self.waypoints = remaining
+        try:
+            result = self.plan(mode=mode)
+        finally:
+            self.waypoints = original
+        result["visited_count"] = len(original) - len(remaining)
+        result["remaining_waypoint_ids"] = [w.id for w in remaining]
+        return result
 
     def _gatekeeper(self, conflicts, clusters, dens) -> list:
         verdicts = []

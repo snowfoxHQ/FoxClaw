@@ -29,6 +29,7 @@ class ParsedDocument:
     title:    str
     source:   str           # 文件路径或 URL
     doc_type: str           # PDF | MARKDOWN | WEB | TXT
+    modality: str = "TEXT"  # TEXT | IMAGE | AUDIO | VIDEO (见 hkc_core Modality)
     chapters: list[Chapter] = field(default_factory=list)
     metadata: dict          = field(default_factory=dict)
 

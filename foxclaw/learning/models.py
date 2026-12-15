@@ -42,6 +42,7 @@ class ReviewState:
     last_review: Optional[str] = None
     total_reviews: int = 0
     lapses: int = 0
+    signals: dict = field(default_factory=dict)
 
     @property
     def mastery(self) -> float:

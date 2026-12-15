@@ -63,6 +63,7 @@ class ReconciliationResult:
     unmatched_external: list = field(default_factory=list)
     amount_mismatch: list = field(default_factory=list)
     audit_log: list = field(default_factory=list)
+    attributions: list = field(default_factory=list)
 
     def summary(self) -> dict:
         total = (len(self.matched) + len(self.unmatched_internal)
@@ -87,6 +88,7 @@ class ReconciliationResult:
             "unmatched_external": self.unmatched_external,
             "amount_mismatch": self.amount_mismatch,
             "audit_log": self.audit_log,
+            "attributions": self.attributions,
         }
 
 
@@ -141,6 +143,12 @@ class Reconciler:
                 res.audit_log.append(
                     f"[未匹配·内部] 「{t.entity} ¥{abs(t.amount):.0f}」"
                     f"({t_date}) 在外部流水中无对应,疑漏记或重复记录")
+                res.attributions.append({
+                    "kind": "unmatched_internal",
+                    "claim": f"「{t.entity}」可能漏记外部流水或系统重复记录",
+                    "support": {"internal_id": t.id, "date": t_date},
+                    "falsifier": "若下一账期外部流水出现同商户同金额,则重复记录假设不成立",
+                })
                 continue
 
             j, mtype = best
@@ -154,6 +162,12 @@ class Reconciler:
                 res.audit_log.append(
                     f"[金额不符] 「{t.entity}」系统¥{abs(t.amount):.0f} vs "
                     f"外部¥{abs(ext.amount):.0f},差¥{abs(diff):.0f}(疑手续费/汇率/错记)")
+                res.attributions.append({
+                    "kind": "amount_mismatch",
+                    "claim": f"「{t.entity}」金额差异疑为手续费/汇率/错记",
+                    "support": {"internal_id": t.id, "external_ref": ext.ref},
+                    "falsifier": "若下一账期同 ref 以系统金额出现,则手续费假设不成立",
+                })
             else:
                 res.matched.append({
                     "internal": self._txn_brief(t), "external": ext.to_dict(),
@@ -167,6 +181,12 @@ class Reconciler:
                 res.audit_log.append(
                     f"[未匹配·外部] 外部流水「{ext.entity} ¥{abs(ext.amount):.0f}」"
                     f"({_date_only(ext.date)}) 系统未记录,疑漏记交易或盗刷")
+                res.attributions.append({
+                    "kind": "unmatched_external",
+                    "claim": f"外部流水「{ext.entity}」可能系统漏记或非本人交易",
+                    "support": {"external_ref": ext.ref, "date": _date_only(ext.date)},
+                    "falsifier": "若用户补充对应凭证证明为已知交易,则漏记假设不成立",
+                })
         return res
 
     @staticmethod

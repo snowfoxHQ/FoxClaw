@@ -144,6 +144,8 @@ TESTS = [
      "财务持久化"),
     ("test_frontier_common.py",
      "前沿 Agent 共同架构(共享黑板/态势压缩/正确性元指标)"),
+    ("test_frontier_domains.py",
+     "前沿 Agent 领域增量(行为信号/归因/重规划/契约/模态)"),
     ("test_g1_python_numeric.py",
      "Python 数值判定"),
     ("test_g1_supervisor_stages.py",

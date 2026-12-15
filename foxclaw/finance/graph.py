@@ -16,6 +16,20 @@ from dataclasses import dataclass, field
 
 
 @dataclass
+class CausalAttribution:
+    claim: str
+    support_txn_ids: list
+    counterfactual: dict
+    falsifier: str
+    confidence: float
+
+    def to_dict(self) -> dict:
+        return {"claim": self.claim, "support_txn_ids": self.support_txn_ids,
+                "counterfactual": self.counterfactual, "falsifier": self.falsifier,
+                "confidence": self.confidence}
+
+
+@dataclass
 class GraphNode:
     node_id: str
     node_type: str
@@ -122,8 +136,8 @@ class FinancialDataGraph:
         ranked = sorted(by_entity.items(), key=lambda x: -x[1])[:top]
         return [{"entity": name, "amount": round(amt, 2)} for name, amt in ranked]
 
-    def trace_overspend(self, category: str) -> dict:
-        """追溯某分类超支的成因 —— 图的核心价值:回答'谁造成了超支'。"""
+    def trace_overspend(self, category: str, with_attribution: bool = False) -> dict:
+        """追溯某分类超支的成因;归因默认关,开启时附可证伪条件。"""
         cat_id = f"cat:{category}"
         bud_id = f"bud:{category}"
         if cat_id not in self.nodes:
@@ -145,6 +159,24 @@ class FinancialDataGraph:
             result["primary_driver"] = (
                 f"{top['entity']} 贡献了 ¥{top['amount']:.0f}"
                 f"({top['amount']/spent*100:.0f}%)" if spent else top["entity"])
+            if with_attribution:
+                support = []
+                for t in self.transactions_of(cat_id):
+                    for e in self._adj.get(t.node_id, []):
+                        if (e.rel == "paid_to"
+                                and self.nodes[e.dst].label == top["entity"]):
+                            support.append(t.node_id)
+                remaining = round(spent - top["amount"], 2)
+                still_over = bool(limit is not None and remaining > limit)
+                share = round(top["amount"] / spent, 4) if spent else 0.0
+                result["attribution"] = CausalAttribution(
+                    claim=f"{top['entity']} 是 {category} 超支的主要贡献者",
+                    support_txn_ids=support,
+                    counterfactual={"without_primary_spent": remaining,
+                                    "still_over": still_over},
+                    falsifier="移除该贡献者后仍超预算,则'主要成因'不成立",
+                    confidence=round(share * (0.3 if still_over else 1.0), 4),
+                ).to_dict()
         return result
 
     def account_exposure(self) -> list:

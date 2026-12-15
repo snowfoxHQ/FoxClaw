@@ -22,6 +22,13 @@ class EntityType(str, Enum):
     PLACE        = "Place"
 
 
+class Modality(str, Enum):
+    TEXT     = "TEXT"
+    IMAGE    = "IMAGE"
+    AUDIO    = "AUDIO"
+    VIDEO    = "VIDEO"
+
+
 class ClaimStatus(str, Enum):
     PENDING    = "pending"     # 证据不足，暂不结论
     ACTIVE     = "active"      # 置信度 > 0.7，无冲突

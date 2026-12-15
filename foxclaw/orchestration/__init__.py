@@ -72,6 +72,20 @@ class GlobalSituation:
         return {"domains": domains, "alerts": alerts, "timestamp": self.timestamp}
 
 
+@dataclass
+class NegotiatedContract:
+    req_id: str
+    from_agent: str
+    to_agent: str
+    agreed_payload: dict
+    final_verdict: str
+    rounds: int
+    created_at: str = field(default_factory=lambda: datetime.now().isoformat())
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
 class Orchestrator:
     """主管编排引擎:汇总态势 + 路由跨 Agent 请求到目标守门人。
 
@@ -185,5 +199,14 @@ class Orchestrator:
             req.payload = revised
         return req
 
+    def contract_of(self, req: CrossAgentRequest) -> NegotiatedContract | None:
+        """只读派生终局契约;未批准/待确认的请求不生成契约。"""
+        if req.status != "approved" or not req.negotiation:
+            return None
+        return NegotiatedContract(
+            req_id=req.id, from_agent=req.from_agent, to_agent=req.to_agent,
+            agreed_payload=dict(req.payload), final_verdict=req.verdict,
+            rounds=len(req.negotiation))
 
-__all__ = ["CrossAgentRequest", "GlobalSituation", "Orchestrator"]
+
+__all__ = ["CrossAgentRequest", "GlobalSituation", "NegotiatedContract", "Orchestrator"]

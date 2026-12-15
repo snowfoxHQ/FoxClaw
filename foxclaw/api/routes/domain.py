@@ -132,13 +132,14 @@ async def finance_graph(max_nodes: int = 200):
 
 
 @app.get("/api/finance/trace")
-async def finance_trace(category: str):
-    """追溯某分类超支的成因,返回贡献排序与审计口径。"""
+async def finance_trace(category: str, with_attribution: bool = False):
+    """追溯某分类超支的成因;with_attribution=1 附可证伪归因。"""
     if not category.strip():
         raise HTTPException(400, "category 不能为空")
     rt = _api.os_instance().finance_runtime
     try:
-        return rt.trace_category(category.strip())
+        return rt.trace_category(category.strip(),
+                                 with_attribution=with_attribution)
     except Exception as e:
         raise HTTPException(500, f"财务成因追溯失败: {e}")
 

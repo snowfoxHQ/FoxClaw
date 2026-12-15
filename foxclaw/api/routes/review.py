@@ -26,7 +26,7 @@ _CARD_TYPES = {"Concept", "Fact", "Claim", "Entity"}
 _SCAN_LIMIT = 50000
 
 _STATE_FIELDS = ("repetitions", "interval", "ease_factor", "due_date",
-                 "last_review", "total_reviews", "lapses")
+                 "last_review", "total_reviews", "lapses", "signals")
 
 
 def _store():
@@ -233,6 +233,7 @@ async def review_queue(limit: int = 20, fresh_limit: int = 10):
 class GradeIn(BaseModel):
     ku_id: str
     grade: int
+    signals: dict | None = None
 
 
 @app.post("/api/review/grade")
@@ -251,6 +252,9 @@ async def review_grade(body: GradeIn):
 
         def _apply(extra: dict) -> dict:
             state = _state_from(extra, body.ku_id)
+            if body.signals:
+                state.signals.update({str(k): v for k, v in body.signals.items()
+                                      if str(k)})
             _SR.review(state, body.grade)
             extra["review"] = asdict(state)
             graded.append(state)

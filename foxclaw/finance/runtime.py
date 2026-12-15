@@ -476,9 +476,11 @@ class FinanceRuntime:
         g.build(self.transactions, self.budgets)
         return g
 
-    def trace_category(self, category: str) -> dict:
-        """关系查询:追溯某分类的消费成因(谁造成的、花在谁身上)。"""
-        return self.graph().trace_overspend(category)
+    def trace_category(self, category: str,
+                       with_attribution: bool = False) -> dict:
+        """关系查询:追溯消费成因;with_attribution 附可证伪归因。"""
+        return self.graph().trace_overspend(
+            category, with_attribution=with_attribution)
 
     def reconcile(self, external_records: list, tolerance_days: int = 3) -> dict:
         """对账:把系统交易与外部流水(银行/支付宝账单)交叉核对。
