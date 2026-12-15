@@ -65,6 +65,27 @@ def test_domain_import():
         assert r.status_code == 200 and r.json()["imported"] == 0, r.text
         print("[5] 未支持格式→400;空数据→imported 0 OK")
 
+        r = c.get("/api/finance/graph", params={"max_nodes": 50})
+        assert r.status_code == 200, r.text
+        graph = r.json()
+        assert isinstance(graph.get("nodes"), list) and isinstance(graph.get("edges"), list), graph
+        assert isinstance(graph.get("stats"), dict) and graph["stats"].get("nodes", 0) > 0, graph
+
+        r = c.get("/api/finance/trace", params={"category": "food"})
+        assert r.status_code == 200, r.text
+        trace = r.json()
+        assert trace.get("found") is True and isinstance(trace.get("top_contributors"), list), trace
+
+        r = c.post("/api/finance/reconcile", json={
+            "external_records": [{"amount": -999, "entity": "ghost", "date": "2026-01-01"}],
+            "tolerance_days": 3,
+        })
+        assert r.status_code == 200, r.text
+        rec = r.json()
+        assert len(rec.get("unmatched_external", [])) == 1, rec
+        assert rec["summary"].get("needs_attention", 0) >= 1, rec
+        print("[6] finance graph/trace/reconcile 端点 OK")
+
     print("\nOS 领域导入(csv/xlsx/json)验证通过")
 
 

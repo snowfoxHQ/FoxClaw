@@ -81,6 +81,11 @@ class FxPayload(BaseModel):
     rate: float
 
 
+class ReconcilePayload(BaseModel):
+    external_records: list
+    tolerance_days: int = 3
+
+
 @app.post("/api/finance/record")
 async def finance_record(p: RecordPayload):
     """一句话记账:「今天买了一件衣服花了 105 块」/「明天交房租 3000」。"""
@@ -114,6 +119,38 @@ async def finance_set_fx(p: FxPayload):
         return _api.os_instance().finance_runtime.fx.set_rate(p.currency, p.rate)
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+@app.get("/api/finance/graph")
+async def finance_graph(max_nodes: int = 200):
+    """财务数据图(交易/分类/商户/账户/预算)导出,截断上界防止全图暴露。"""
+    rt = _api.os_instance().finance_runtime
+    try:
+        return rt.graph().to_dict(max_nodes=max(1, min(max_nodes, 500)))
+    except Exception as e:
+        raise HTTPException(500, f"财务数据图导出失败: {e}")
+
+
+@app.get("/api/finance/trace")
+async def finance_trace(category: str):
+    """追溯某分类超支的成因,返回贡献排序与审计口径。"""
+    if not category.strip():
+        raise HTTPException(400, "category 不能为空")
+    rt = _api.os_instance().finance_runtime
+    try:
+        return rt.trace_category(category.strip())
+    except Exception as e:
+        raise HTTPException(500, f"财务成因追溯失败: {e}")
+
+
+@app.post("/api/finance/reconcile")
+async def finance_reconcile(p: ReconcilePayload):
+    """外部流水对账;只读比对,不回写账本或触发资金动作。"""
+    rt = _api.os_instance().finance_runtime
+    try:
+        return rt.reconcile(p.external_records, p.tolerance_days)
+    except Exception as e:
+        raise HTTPException(400, f"对账失败: {e}")
 
 
 @app.get("/api/learning/analysis")
