@@ -17,6 +17,13 @@ class DesktopActPayload(BaseModel):
     session: str = ""
 
 
+class CuaActPayload(DesktopActPayload):
+    """双轨入口：action/args 是标准回退动作；有模型且门控通过时由 CUA 候选动作替换。"""
+    frame: str = ""
+    task: str = ""
+    history: list = []
+
+
 @app.get("/api/desktop/status")
 async def desktop_status():
     """桌面操控子系统能力状态（available/windows_supported）。"""
@@ -76,6 +83,18 @@ async def desktop_act(p: DesktopActPayload):
     return await _api.os_instance().desktop_act(p.action, p.args, confirmed=p.confirmed,
                                                 confirm_nonce=p.confirm_nonce,
                                                 session=p.session)
+
+
+@app.post("/api/desktop/cua")
+async def desktop_cua_act(p: CuaActPayload):
+    """双轨桌面操作。两个模型都配置且门控通过 → CUA 候选动作（仍逐条过安全边界）；
+    否则回退 p.action/p.args 走与 /api/desktop/act 完全相同的标准链路。
+
+    响应 routed='cua'|'standard' 标明走了哪条轨；未配置模型时零网络请求。
+    """
+    return await _api.os_instance().cua_act(
+        p.action, p.args, frame_b64=p.frame, task_goal=p.task, history=p.history,
+        confirmed=p.confirmed, confirm_nonce=p.confirm_nonce, session=p.session)
 
 
 def _perceive_resp(r) -> dict:
