@@ -475,9 +475,19 @@ class Foxclaw :
         # 两阶段确认/安全边界完全复用，下游 cua_act 不需要改。
         self .cua_registry =None
         if os .environ .get ("FOXCLAW_CUA_BACKEND","0").strip ()in ("1","true","yes","on"):
+            import json as _json
             from .desktop .cua_api_backends import default_registry
             from .desktop .cua_backend_engine import BackendEngine
-            self .cua_registry =default_registry (self .router .complete )
+            _mask_regions =[]
+            try :
+                _mask_regions =_json .loads (
+                    os .environ .get ("FOXCLAW_CUA_MASK_REGIONS","")or "[]")or []
+                if not isinstance (_mask_regions ,list ):
+                    _mask_regions =[]
+            except Exception :
+                _mask_regions =[]
+            self .cua_registry =default_registry (
+                self .router .complete ,sensitive_regions =_mask_regions )
             self .cua_engine =BackendEngine (
                 self .cua_registry ,auditor =self .governance_auditor ,
                 strongest_name ="claude-cua")

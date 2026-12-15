@@ -48,6 +48,17 @@ Runtime switching is available via `GET/POST /api/execution-mode`. `POST` requir
 
 See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for the specific settings.
 
+### Computer-use backends (optional)
+
+FoxClaw can pair screen perception with a computer-use model that proposes GUI actions. The model only **suggests** actions — every action still goes through the same permission and confirmation boundary as a manual desktop command, and high-risk actions always require your confirmation.
+
+- **Local backend** (default when enabled): a local GUI model runs on your machine; no screenshot leaves the device.
+- **Cloud backends** (opt-in): Claude, GPT and Gemini can be used as stronger proposers. Risky tasks (payments, deletion, order submission) are routed to the strongest available backend with mandatory confirmation; routine tasks (scroll, search, read) prefer the local backend to save cost.
+
+**Your data, your choice:** cloud backends are **off by default**. They are enabled only if you explicitly set `FOXCLAW_CUA_BACKEND=1` and `FOXCLAW_CUA_ALLOW_CLOUD=1`. When enabled, screenshots of your screen are sent to the selected provider's API (Claude → Anthropic, GPT → OpenAI, Gemini → Google) in the configured region. Before sending, you can mask sensitive screen areas by listing their pixel rectangles in `FOXCLAW_CUA_MASK_REGIONS` (JSON array of `{"x","y","width","height"}`); if masking fails, nothing is sent. With the switches off, FoxClaw never sends screenshots to any third party. Every cloud call is recorded in the audit trail with the backend and a hash of what was sent.
+
+To enable, set the two flags above; the backend is then chosen automatically by task risk (strongest for high-risk, local for routine). Requests go through the `/api/desktop/cua` endpoint. See [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+
 UI Automation batch operations are currently Windows-only; screenshots, file operations and shell commands work on Windows, macOS and Linux. Confirmation replies over messaging channels are not wired yet — the web UI has confirmation cards, so a desktop write started from a channel stays pending.
 
 ## Requirements
