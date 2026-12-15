@@ -82,4 +82,4 @@ def test_classify_version_drift_leaves_trace():
 def test_cua_action_immutable_and_defaults():
     a = CuaAction("mouse:click")
     assert a.args == {} and a.channel == "gui"
-    assert normalize_actions([{"action": "reveal:scroll", "args": {"dy": 3}}])[0].args == {"dy": 3}
+    assert normalize_actions([{"action": "mouse:scroll", "args": {"dy": 3}}])[0].args == {"dy": 3}

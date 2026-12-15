@@ -1,0 +1,105 @@
+"""具体 CUA 后端 + 后端驱动引擎：opt-in 外发、遮罩、路由、审计、两阶段兼容。"""
+import base64
+import io
+
+from foxclaw.desktop.cua_backends import BackendRegistry, TIER_LOCAL, TIER_STRONGEST
+from foxclaw.desktop.cua_api_backends import build_backend, default_registry
+from foxclaw.desktop.cua_backend_engine import BackendEngine
+
+
+def _png() -> str:
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (10, 10), (9, 9, 9)).save(buf, format="PNG")
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+class Caller:
+    def __init__(self, reply='[{"action":"click","x":1,"y":2}]'):
+        self.reply = reply
+        self.calls = []
+
+    def __call__(self, system, messages, images=None):
+        self.calls.append((system, messages, images))
+        return self.reply
+
+
+def test_local_backend_no_cloud_needed():
+    b = build_backend("local", Caller(), allow_cloud=False)
+    acts = b.decide(_png(), "打开设置")
+    assert [a.type for a in acts] == ["mouse:click"]
+    assert b.meta.local and b.meta.tier == TIER_LOCAL
+
+
+def test_closed_backend_refuses_when_not_opted_in():
+    b = build_backend("claude-cua", Caller(), allow_cloud=False)
+    acts = b.decide(_png(), "打开设置")
+    assert acts == []
+    caller = b._caller
+    assert caller.calls == []  # 未外发：根本没调用模型
+
+
+def test_closed_backend_opt_in_sends_masked_and_auditable(monkeypatch):
+    caller = Caller('[{"action":"type","text":"ok"}]')
+    regions = [{"x": 0, "y": 0, "width": 10, "height": 10}]
+    b = build_backend("gpt-cua", caller, allow_cloud=True, sensitive_regions=regions)
+    acts = b.decide(_png(), "查询天气")
+    assert [a.type for a in acts] == ["keyboard:type"]
+    assert len(caller.calls) == 1
+    sent = caller.calls[0][2][0]["data"]  # 实际发给模型的图
+    from PIL import Image
+    img = Image.open(io.BytesIO(base64.b64decode(sent))).convert("RGB")
+    assert img.getpixel((5, 5)) == (0, 0, 0)  # 遮罩生效后才发送
+
+
+def test_unknown_backend_fail_closed():
+    assert build_backend("nope", Caller()) is None
+
+
+def test_default_registry_cloud_off_has_only_local(monkeypatch):
+    monkeypatch.delenv("FOXCLAW_CUA_ALLOW_CLOUD", raising=False)
+    reg = default_registry(Caller(), allow_cloud=False)
+    assert reg.names() == ["local"]
+
+
+def test_default_registry_cloud_on_includes_closed():
+    reg = default_registry(Caller(), allow_cloud=True)
+    assert "local" in reg.names() and "claude-cua" in reg.names()
+
+
+class Auditor:
+    def __init__(self):
+        self.records = []
+
+    def record(self, **kw):
+        self.records.append(kw)
+        return "did-1"
+
+
+def test_backend_engine_route_high_risk_to_strongest_with_audit():
+    reg = BackendRegistry()
+    reg.register(build_backend("local", Caller('[{"action":"scroll","dy":1}]'), allow_cloud=False))
+    reg.register(build_backend("claude-cua", Caller('[{"action":"click","x":1}]'), allow_cloud=True))
+    aud = Auditor()
+    eng = BackendEngine(reg, auditor=aud, strongest_name="claude-cua")
+    p = eng.propose(_png(), "请帮我付款并下单")
+    assert p.approved is True and p.source == "claude-cua"
+    assert "force_hitl=True" in p.reason
+    assert any(r.get("action") == "cua_api_call" for r in aud.records)
+
+
+def test_backend_engine_low_risk_prefers_local():
+    reg = BackendRegistry()
+    reg.register(build_backend("local", Caller('[{"action":"scroll","dy":1}]'), allow_cloud=False))
+    reg.register(build_backend("claude-cua", Caller('[{"action":"click","x":1}]'), allow_cloud=True))
+    eng = BackendEngine(reg, strongest_name="claude-cua")
+    p = eng.propose(_png(), "滚动查找价格")
+    assert p.source == "local" and p.actions[0][0] == "mouse:scroll"
+
+
+def test_backend_engine_no_action_is_not_approved():
+    reg = BackendRegistry()
+    reg.register(build_backend("local", Caller("not json"), allow_cloud=False))
+    eng = BackendEngine(reg)
+    p = eng.propose(_png(), "打开设置")
+    assert p.approved is False

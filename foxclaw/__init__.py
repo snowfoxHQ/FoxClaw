@@ -470,6 +470,17 @@ class Foxclaw :
         from .skills .cua_act import cua_act as _cua_act
         _cua_cfg =CuaConfig .from_env ()
         self .cua_engine =(CuaEngine (_cua_cfg )if _cua_cfg .configured else None )
+        # 可插拔后端模式(FOXCLAW_CUA_BACKEND=1):用 BackendEngine 替换 HTTP 引擎，
+        # 后端注册表默认只含本地 Qwen；闭源后端需 FOXCLAW_CUA_ALLOW_CLOUD=1 显式 opt-in。
+        # 两阶段确认/安全边界完全复用，下游 cua_act 不需要改。
+        self .cua_registry =None
+        if os .environ .get ("FOXCLAW_CUA_BACKEND","0").strip ()in ("1","true","yes","on"):
+            from .desktop .cua_api_backends import default_registry
+            from .desktop .cua_backend_engine import BackendEngine
+            self .cua_registry =default_registry (self .router .complete )
+            self .cua_engine =BackendEngine (
+                self .cua_registry ,auditor =self .governance_auditor ,
+                strongest_name ="claude-cua")
         self .cua_act =partial (_cua_act ,self .desktop_act ,self .cua_engine )
         self .capabilities .register ("cua_act",self .cua_act )
 
