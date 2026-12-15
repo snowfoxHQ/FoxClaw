@@ -211,19 +211,25 @@ class ServeClient :
             # not_found 是正常结果，允许继续提交。
             try :
                 existing =self .query_by_idempotency_key (key )
-                if not existing .data .get ("not_found",True ):
+                contract_id =str (existing .data .get ("contract_id")or "")
+                if existing .data .get ("not_found")is True :
+                    pass
+                elif contract_id :
                     with self ._known_lock :
-                        self ._known_contracts [key ]=str (
-                        existing .data .get ("contract_id")or "")
+                        self ._known_contracts [key ]=contract_id
                         self ._uncertain_keys .discard (key )
                     return ServeResult (existing .status ,existing .category ,
                     existing .data ,existing .message ,key )
+                else :
+                    return ServeResult (existing .status ,existing .category ,
+                    existing .data ,existing .message or "幂等键反查结果不确定；未盲目重提" ,
+                    key )
             except Exception as exc :
                 return ServeResult (
                 "unknown_outcome",ServeCategory .UNAVAILABLE ,
                 message =f"幂等键反查失败({type (exc ).__name__ })；未盲目重提",
                 idempotency_key =key )
-            # not_found：允许正常提交，不当成错误阻断。
+            # 只有服务端明确返回 not_found：允许正常提交，不当成错误阻断。
             with self ._known_lock :
                 self ._uncertain_keys .discard (key )
         if known_contract_id :
@@ -286,7 +292,8 @@ class ServeClient :
     def query_by_idempotency_key (self ,key :str )->ServeResult :
         """第 8 Tool：重提前反查幂等键。
 
-        跨租户与不存在统一为 not_found；调用方据此正常提交，不得当成错误阻断。
+        仅服务端明确返回 not_found 才标记为可重提；unauthenticated / rejected
+        等不能证明键不存在，不得据此盲目重提。
         """
         data =self ._call ("serve_query_by_idempotency_key",
         {"idempotency_key":key })
@@ -294,7 +301,7 @@ class ServeClient :
         normalized ={"contract_id":data .get ("contract_id")or None ,
         "status":status ,
         "request_fingerprint_truncated":data .get ("request_fingerprint")or None ,
-        "not_found":status in {"not_found","unauthenticated","rejected"}}
+        "not_found":status == "not_found"}
         return ServeResult (status ,self ._category (status ),normalized ,
         str (data .get ("reason")or ""),key )
 

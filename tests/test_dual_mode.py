@@ -766,6 +766,151 @@ def test_optional_snowserve_streamable_http_integration ():
     asyncio .run (run ())
 
 
+def test_cross_repo_snowserve_streamable_http_idempotency_end_to_end ():
+    pytest .importorskip ("snowserve")
+    import threading
+    import time as _time
+    import uvicorn
+    from mcp .server .auth .settings import AuthSettings
+    from snowserve .contracts import (
+    AuthenticatedIdentity ,ClientDelegatedWorld ,Grant ,InMemoryEvidenceStore ,
+    PendingStore ,StaticTokenIdentityResolver ,Tenant ,TenancyRegistry ,
+    )
+    from snowserve .contracts .governance_mcp import build_governance_mcp
+    from foxclaw .skills import mcp_client
+
+    token ="foxclaw-e2e-idempotency-token"
+    tenant_id ="tenant-e2e"
+    principal ="user:submitter"
+    now ={"value":1_800_000_000.0 }
+    tenant =Tenant (
+    tenant_id =tenant_id ,principal =principal ,world =ClientDelegatedWorld (),
+    grant =Grant (principal =principal ,
+    intents =frozenset ({"device.light.set_state"}),
+    targets =frozenset ({"grp:hall-east-spots"}),max_write_steps =4 ),
+    store =PendingStore (),evidence =InMemoryEvidenceStore (),
+    )
+    server_app =build_governance_mcp (
+    registry =TenancyRegistry ({tenant_id :tenant }),
+    identity_resolver =StaticTokenIdentityResolver ({token :AuthenticatedIdentity (
+    tenant_id ,principal )}),
+    auth_settings =AuthSettings (
+    issuer_url ="https://issuer.example",
+    resource_server_url ="http://localhost:8000",
+    required_scopes =["governance"]),
+    grant_keys ={"grant-key":b"\x7a"*32 },current_grant_key_id ="grant-key",
+    sleeper =lambda _seconds :None ,wall_clock =lambda :now ["value"],
+    )
+    app =server_app .streamable_http_app ()
+    config =uvicorn .Config (app ,host ="127.0.0.1",port =0 ,log_level ="error")
+    uvicorn_server =uvicorn .Server (config )
+    thread =threading .Thread (target =uvicorn_server .run ,daemon =True )
+    thread .start ()
+    try :
+        deadline =_time .time ()+10
+        while not uvicorn_server .started and thread .is_alive ()and _time .time ()<deadline :
+            _time .sleep (0.01 )
+        assert uvicorn_server .started ,"SnowServe 测试服务未能启动"
+        port =uvicorn_server .servers [0 ].sockets [0 ].getsockname ()[1]
+        url =f"http://127.0.0.1:{port}/mcp"
+
+        def new_executor (client =None ):
+            return GovernanceExecutor (
+            backend ="serve" ,serve_url =url ,token =token ,client =client ,
+            start_monitor =False )
+
+        skill =SkillSpec (id ="把东侧灯调到 80%" ,name ="" ,description ="",
+        side_effect ="write")
+
+        # 重复提交命中服务端幂等记录；授权过期后重复提交返回刷新后的 expired。
+        first_executor =new_executor ()
+        assert first_executor .probe ()["status"]=="ok"
+        assert first_executor .executor_mode =="client"
+        submitted =first_executor .submit (skill ,{} ,"e2e-key-1")
+        assert submitted .status =="pending"
+        contract_id =submitted .contract_id
+        dup =new_executor ().submit (skill ,{} ,"e2e-key-1")
+        assert dup .status =="deduped"and dup .contract_id ==contract_id
+        approved =first_executor .confirm_action (contract_id ,"approve")
+        assert approved .status =="authorized"
+        now ["value"]+=301
+        expired =new_executor ().submit (skill ,{} ,"e2e-key-1")
+        assert expired .contract_id ==contract_id
+        assert expired .status =="expired"
+
+        # 已领取且未回报的客户端计划过期后，重复提交刷新为 execution_unknown。
+        executing_submit =new_executor ().submit (skill ,{} ,"e2e-key-2")
+        executing_id =executing_submit .contract_id
+        assert new_executor ().confirm_action (
+        executing_id ,"approve").status =="authorized"
+        claimed =new_executor ().claim_execution (
+        executing_id ,idempotency_key ="e2e-key-2")
+        assert claimed .status =="executing"
+        now ["value"]+=301
+        unknown =new_executor ().submit (skill ,{} ,"e2e-key-2")
+        assert unknown .contract_id ==executing_id
+        assert unknown .status =="execution_unknown"
+        looked =new_executor ().query_by_idempotency_key ("e2e-key-2")
+        assert looked .status =="execution_unknown"
+        assert looked .data ["not_found"]is False
+
+        # claim/report 幂等：本地 journal 与服务端重复调用都不产生二次执行。
+        report_executor =new_executor ()
+        report_id =report_executor .submit (skill ,{} ,"e2e-key-3").contract_id
+        assert report_executor .confirm_action (report_id ,"approve").status =="authorized"
+        claim_once =report_executor .claim_execution (
+        report_id ,idempotency_key ="e2e-key-3")
+        assert claim_once .status =="executing"
+        grant =claim_once .data ["execution_grant"]
+        steps =claim_once .data ["steps"]
+        assert report_executor .claim_execution (
+        report_id ).status =="already_claimed"
+        assert new_executor ().claim_execution (
+        report_id ).status =="already_claimed"
+        evidence ={"action_sequence":steps ,
+        "before_snapshot":{"brightness_pct":20 },
+        "after_snapshot":{"brightness_pct":80 },
+        "screenshot":{"sha256":"a"*64 ,"ref":"evidence://capture/1"}}
+        reported =report_executor .report_execution (
+        report_id ,grant ,"succeeded" ,evidence )
+        assert reported .status =="succeeded"
+        assert report_executor .report_execution (
+        report_id ,grant ,"succeeded" ,evidence ).status =="already_reported"
+        server_repeat =report_executor .svc ._call ("serve_report_execution",{
+        "contract_id":report_id ,"grant":grant ,"outcome":"succeeded" ,
+        "evidence":evidence ,})
+        assert server_repeat ["status"]=="already_reported"
+
+        # 真实传输丢失首个提交响应后，客户端只反查不盲目重提。
+        class _DropFirstSubmitResponse :
+            def __init__ (self ):
+                self .dropped =False
+                self .calls =[]
+
+            def call_tool (self ,tool ,args ):
+                self .calls .append ((tool ,dict (args )))
+                result =mcp_client .call_streamable_http_tool (
+                url ,{"Authorization":f"Bearer {token }"},tool ,args )
+                if tool =="serve_submit_action"and not self .dropped :
+                    self .dropped =True
+                    raise TimeoutError ("response lost after server accepted")
+                return result
+
+        wrapper =_DropFirstSubmitResponse ()
+        uncertain_executor =new_executor (client =wrapper )
+        first_uncertain =uncertain_executor .submit (skill ,{} ,"e2e-key-4")
+        assert first_uncertain .category ==ServeCategory .UNAVAILABLE
+        recovered =uncertain_executor .submit (skill ,{} ,"e2e-key-4")
+        assert recovered .status =="pending"
+        assert recovered .contract_id
+        assert [n for n ,_ in wrapper .calls ].count ("serve_submit_action")==1
+        assert [n for n ,_ in wrapper .calls ].count ("serve_query_by_idempotency_key")==1
+        assert report_executor .query_by_idempotency_key ("e2e-key-4").status =="pending"
+    finally :
+        uvicorn_server .should_exit =True
+        thread .join (timeout =5 )
+
+
     # ── client_delegated 认领执行闭环(claim → 本地精确执行 → report) ──
 
 
@@ -1294,18 +1439,51 @@ def test_idempotency_lookup_found_prevents_blind_resubmit ():
                 self .calls .append ((name ,dict (args )))
                 return {"structured":{"contract_id":"contract-recovered" ,
                 "status":"pending" ,"request_fingerprint":"sha256:abcd"}}
-            if name =="serve_submit_action"and len (
-            [c for c in self .calls if c [0 ]==name ])>=1 :
-                raise AssertionError ("不应重复提交")
+            if name =="serve_submit_action":
+                if any (c [0 ]=="serve_submit_action"for c in self .calls ):
+                    raise AssertionError ("不应重复提交")
+                self .calls .append ((name ,dict (args )))
+                raise TimeoutError ("first attempt uncertain")
             return super ().call_tool (name ,args )
 
-    fake =_FoundServe (fail_tools ={"serve_submit_action"})
+    fake =_FoundServe ()
     executor ,_ =_executor ("serve" ,client =fake )
     skill =SkillSpec (id ="x" ,name ="" ,description ="")
     first =executor .submit (skill ,{})
     retry =executor .submit (skill ,{} ,idempotency_key =first .idempotency_key )
     assert retry .contract_id =="contract-recovered"
     assert retry .data ["request_fingerprint_truncated"]=="sha256:abcd"
+    assert [n for n ,_ in fake .calls ].count ("serve_submit_action")==1
+
+
+@pytest .mark .parametrize ("status",["unauthenticated","rejected","unknown"])
+def test_idempotency_lookup_inconclusive_does_not_resubmit_or_forget_uncertainty (status ):
+    class _LookupServe (FakeServe ):
+        def call_tool (self ,name ,args ):
+            if name =="serve_query_by_idempotency_key":
+                self .calls .append ((name ,dict (args )))
+                return {"structured":{"status":status ,"reason":"无法确认"}}
+            if name =="serve_submit_action":
+                self .calls .append ((name ,dict (args )))
+                raise TimeoutError ("first attempt uncertain")
+            return super ().call_tool (name ,args )
+
+    fake =_LookupServe ()
+    executor ,_ =_executor ("serve" ,client =fake )
+    looked =executor .query_by_idempotency_key ("recover-key" )
+    assert looked .data ["not_found"]is False
+    assert looked .status ==status
+
+    skill =SkillSpec (id ="x" ,name ="" ,description ="")
+    first =executor .submit (skill ,{} ,"recover-key")
+    assert first .category ==ServeCategory .UNAVAILABLE
+    second =executor .submit (skill ,{} ,"recover-key")
+    assert second .status ==status
+    assert [n for n ,_ in fake .calls ].count ("serve_submit_action")==1
+    third =executor .submit (skill ,{} ,"recover-key")
+    assert third .status ==status
+    assert [n for n ,_ in fake .calls ].count ("serve_submit_action")==1
+    assert [n for n ,_ in fake .calls ].count ("serve_query_by_idempotency_key")>=3
 
 
 def test_admin_token_guard_fails_closed_without_explicit_configuration (monkeypatch ):
