@@ -64,7 +64,8 @@ class SharedWriteAuditSink:
             with self._lock:
                 if self._last_hash is None:
                     self._last_hash = audit_chain.tail_hash(self.path)
-                rec = audit_chain.link(rec, self._last_hash)
+                rec = audit_chain.link(
+                    rec, self._last_hash, key=audit_chain.chain_key())
                 with open(self.path, "a", encoding="utf-8") as f:
                     f.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
                 self._last_hash = rec["hash"]
@@ -89,6 +90,10 @@ class SharedWriteAuditSink:
     def verify(self) -> tuple:
         """校验落盘链 → (ok, 条数, 问题)。"""
         return audit_chain.verify(self.path)
+
+    def verify_detailed(self) -> dict:
+        """结构化校验结果(legacy 前缀/链尾/HMAC 验签状态)。"""
+        return audit_chain.verify_detailed(self.path)
 
 
 def attach(spine, data_dir):

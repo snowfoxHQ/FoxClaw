@@ -146,6 +146,8 @@ class Foxclaw :
         # 时 attach 返回 None,各层按 None 跳过记录(零开销降级)。
         from .core .governance_audit import attach as _attach_gov_audit
         self .governance_auditor =_attach_gov_audit (self .event_spine ,self .data_dir )
+        if getattr (self ,"router",None )is not None :
+            self .router .auditor =self .governance_auditor
 
         # 把 Harness(推理漂移)与 skill-guard(动作权限)统一到
         # 一套 Verdict 词汇 + 一个接口。evaluate 注入(避免 kernel→skills 环)。

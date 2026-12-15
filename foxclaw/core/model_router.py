@@ -251,6 +251,7 @@ class ModelRouter:
         self._cooldown: dict[str, float] = {}
         self.fallback_reason = ""
         self.meter: Any = None
+        self.auditor: Any = None
         self.degraded: bool = False
         self.degraded_reason: str = ""
         self._selection_mtime: float = 0.0
@@ -693,9 +694,17 @@ class ModelRouter:
             _fill_status(status, STUB, provider="stub")
             from .tracing import span as _span
             with _span("llm.complete", provider="stub"):
-                return self._filter_output(self._stub(messages))
+                out = self._filter_output(self._stub(messages))
+                self._audit_llm_call(
+                    kind="complete", provider="stub", model="stub",
+                    agent_id=agent_id, ok=True, ms=0.0,
+                    input_hash=self._messages_hash(system, messages),
+                    output_hash=self._text_hash(out))
+                return out
         import time as _t
         last_err = None
+        attempted = 0
+        input_hash = self._messages_hash(system, messages)
         _now = _t.monotonic()
         for i, provider in enumerate(self._fallback_order()):
             if self._cooldown.get(provider, 0) > _now:
@@ -705,6 +714,7 @@ class ModelRouter:
                 continue
             if status is not None:
                 status.attempted.append(provider)
+            attempted += 1
             model = self._model_for(provider, agent_id, messages)
             _t0 = _t.perf_counter()
             try:
@@ -717,7 +727,13 @@ class ModelRouter:
                         output, usage = self._call_provider(provider, client, model,
                                                             system, messages, max_tokens)
             except Exception as e:
-                self._rec_llm(provider, False, (_t.perf_counter() - _t0) * 1000.0)
+                fail_ms = (_t.perf_counter() - _t0) * 1000.0
+                self._rec_llm(provider, False, fail_ms)
+                self._audit_llm_call(
+                    kind="complete", provider=provider, model=model,
+                    agent_id=agent_id, ok=False, ms=fail_ms,
+                    input_hash=input_hash, failure=type(e).__name__,
+                    fallback_index=i)
                 self._cooldown[provider] = _t.monotonic() + (
                     _COOLDOWN_BASE * (0.75 + 0.5 * _rnd.random()))
                 last_err = e
@@ -725,14 +741,23 @@ class ModelRouter:
                     _t.sleep(_backoff_delay(i))
                 continue
             self._cooldown.pop(provider, None)
-            self._rec_llm(provider, True, (_t.perf_counter() - _t0) * 1000.0)
+            ok_ms = (_t.perf_counter() - _t0) * 1000.0
+            self._rec_llm(provider, True, ok_ms)
+            token_rec = None
             if output and getattr(self, "meter", None) is not None:
                 try:
-                    self.meter.measure_call(
+                    token_rec = self.meter.measure_call(
                         system=system, messages=messages, output=output,
                         provider=provider, model=model, agent_id=agent_id, usage=usage)
                 except Exception:
                     pass
+            self._audit_llm_call(
+                kind="complete", provider=provider, model=model,
+                agent_id=agent_id, ok=bool((output or "").strip()), ms=ok_ms,
+                input_hash=input_hash, output_hash=self._text_hash(output),
+                token_record=token_rec,
+                failure="" if (output or "").strip() else "empty_response",
+                fallback_index=i)
             if i > 0:
                 self.fallback_reason = f"主 provider 失败,已回退到 {provider}"
             if not (output or "").strip():
@@ -746,6 +771,10 @@ class ModelRouter:
                         "建议:调整提问方式或提高 max_tokens 后重试。")
             _fill_status(status, FALLBACK if i > 0 else REAL, provider=provider)
             return self._filter_output(output)
+        if attempted == 0:
+            self._audit_llm_call(
+                kind="complete", provider="", model="", agent_id=agent_id,
+                ok=False, ms=0.0, input_hash=input_hash, failure="no_provider")
         self._mark_degraded(f"全部 provider 调用失败: {last_err}")
         _fill_status(status, DEGRADED,
                      error=f"{type(last_err).__name__}: {last_err}" if last_err else "无可用 provider")
@@ -753,6 +782,67 @@ class ModelRouter:
                 f"本次任务未完成。最后错误:"
                 f"{type(last_err).__name__ if last_err else '未知'}。"
                 f"请检查网络与 API Key 配置后重试。")
+
+    @staticmethod
+    def _text_hash(text: str) -> str:
+        import hashlib
+        return hashlib.sha256(str(text or "").encode("utf-8", "replace")).hexdigest()
+
+    @staticmethod
+    def _messages_hash(system: str, messages: list) -> str:
+        import hashlib
+        try:
+            raw = json.dumps(
+                {"system": system or "", "messages": messages or []},
+                sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+                default=str)
+        except Exception:
+            raw = repr((system, messages))
+        return hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()
+
+    def _audit_llm_call(self, *, kind: str, provider: str, model: str,
+                        agent_id: str, ok: bool, ms: float, input_hash: str,
+                        output_hash: str = "", token_record=None,
+                        failure: str = "", fallback_index: int = 0) -> None:
+        """把每次 LLM 调用(成功/失败/stub)写入治理审计链,关联 trace/输入输出哈希。"""
+        auditor = getattr(self, "auditor", None)
+        if auditor is None:
+            return
+        try:
+            trace_id = ""
+            try:
+                from .tracing import current_trace
+                tr = current_trace()
+                trace_id = str(getattr(tr, "trace_id", "") or "")
+            except Exception:
+                pass
+            detail = {
+                "kind": kind,
+                "provider": provider or "",
+                "model": model or "",
+                "agent_id": agent_id or "",
+                "ok": bool(ok),
+                "duration_ms": round(float(ms or 0.0), 2),
+                "input_hash": input_hash,
+                "output_hash": output_hash or "",
+                "fallback_index": int(fallback_index),
+                "failure": failure or "",
+                "trace_id": trace_id,
+            }
+            if token_record is not None:
+                detail.update({
+                    "input_tokens": int(getattr(token_record, "input_tokens", 0) or 0),
+                    "output_tokens": int(getattr(token_record, "output_tokens", 0) or 0),
+                    "estimated_tokens": bool(getattr(token_record, "estimated", False)),
+                })
+            auditor.record(
+                layer="llm", actor=agent_id or "router", action="llm_call",
+                verdict="success" if ok else "failed",
+                reason=(f"{provider or 'none'}/{model or ''}"
+                        + (f" {failure}" if failure else ""))[:200],
+                detail=detail, correlation_id=trace_id or None)
+        except Exception:
+            pass
 
     @staticmethod
     def _rec_llm(provider, ok, ms):
@@ -827,15 +917,31 @@ class ModelRouter:
             except Exception:
                 pass
             _fill_status(status, STUB, provider="stub")
-            for w in _chunk_text(self._stub(messages)):
+            stub_text = self._stub(messages)
+            emitted: list = []
+            for w in _chunk_text(stub_text):
                 if _stopped():
                     if status is not None:
                         status.partial = True
+                    self._audit_llm_call(
+                        kind="stream", provider="stub", model="stub",
+                        agent_id=agent_id, ok=False, ms=0.0,
+                        input_hash=self._messages_hash(system, messages),
+                        output_hash=self._text_hash("".join(emitted)),
+                        failure="user_stopped")
                     return
+                emitted.append(w)
                 yield w
+            self._audit_llm_call(
+                kind="stream", provider="stub", model="stub",
+                agent_id=agent_id, ok=True, ms=0.0,
+                input_hash=self._messages_hash(system, messages),
+                output_hash=self._text_hash(stub_text))
             return
         import time as _t
         last_err = None
+        attempted = 0
+        input_hash = self._messages_hash(system, messages)
         _now = _t.monotonic()
         for i, provider in enumerate(self._fallback_order()):
             if self._cooldown.get(provider, 0) > _now:
@@ -845,6 +951,7 @@ class ModelRouter:
                 continue
             if status is not None:
                 status.attempted.append(provider)
+            attempted += 1
             model = self._model_for(provider, agent_id, messages)
             parts = []
             _t0 = _t.perf_counter()
@@ -864,6 +971,7 @@ class ModelRouter:
                                      "meta": {"provider": _provider, "model": _model}})
                 except Exception:
                     pass
+                return ms
 
             mm = self._attach_images(provider, messages, images) if images else messages
             try:
@@ -871,7 +979,13 @@ class ModelRouter:
                     provider, client, model, system, mm, messages,
                     max_tokens, agent_id, parts, _stopped, on_thinking)
             except Exception as e:
-                _rec(False)
+                fail_ms = _rec(False)
+                self._audit_llm_call(
+                    kind="stream", provider=provider, model=model,
+                    agent_id=agent_id, ok=False, ms=fail_ms,
+                    input_hash=input_hash,
+                    output_hash=self._text_hash("".join(parts)) if parts else "",
+                    failure=type(e).__name__, fallback_index=i)
                 self._cooldown[provider] = _t.monotonic() + (
                     _COOLDOWN_BASE * (0.75 + 0.5 * _rnd.random()))
                 last_err = e
@@ -888,24 +1002,43 @@ class ModelRouter:
                 continue
             if _stopped():
                 # 用户主动中断:不属于 provider 故障,但内容不完整不得按真实结果结算
+                self._audit_llm_call(
+                    kind="stream", provider=provider, model=model,
+                    agent_id=agent_id, ok=False,
+                    ms=(_t.perf_counter() - _t0) * 1000.0,
+                    input_hash=input_hash,
+                    output_hash=self._text_hash("".join(parts)) if parts else "",
+                    failure="user_stopped", fallback_index=i)
                 _fill_status(status, DEGRADED, provider=provider,
                              error="用户中断", partial=bool(parts))
                 return
             self._cooldown.pop(provider, None)
-            _rec(True)
+            ok_ms = _rec(True)
             _fill_status(status, FALLBACK if i > 0 else REAL, provider=provider)
             if i > 0:
                 self.fallback_reason = f"主 provider 失败,已回退到 {provider}"
             output = "".join(parts)
+            token_rec = None
             if output and getattr(self, "meter", None) is not None:
                 try:
-                    self.meter.measure_call(
+                    token_rec = self.meter.measure_call(
                         system=system, messages=messages, output=output,
                         provider=provider, model=model,
                         agent_id=agent_id, usage=None)
                 except Exception:
                     pass
+            self._audit_llm_call(
+                kind="stream", provider=provider, model=model,
+                agent_id=agent_id, ok=bool(output.strip()), ms=ok_ms,
+                input_hash=input_hash, output_hash=self._text_hash(output),
+                token_record=token_rec,
+                failure="" if output.strip() else "empty_response",
+                fallback_index=i)
             return
+        if attempted == 0:
+            self._audit_llm_call(
+                kind="stream", provider="", model="", agent_id=agent_id,
+                ok=False, ms=0.0, input_hash=input_hash, failure="no_provider")
         self._mark_degraded(f"stream 全部 provider 失败: {last_err}")
         _fill_status(status, DEGRADED,
                      error=f"{type(last_err).__name__}: {last_err}" if last_err else "无可用 provider")

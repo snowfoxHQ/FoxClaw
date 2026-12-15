@@ -49,7 +49,16 @@ TOPIC = "governance.decision"
 VERDICTS_RULING = ("allow", "warn", "deny", "confirm")
 VERDICTS_EXECUTION = ("success", "failed")
 
-LAYERS = ("harness", "permission", "orchestration", "skill")
+LAYERS = ("harness", "permission", "orchestration", "skill", "llm", "cua")
+
+
+def _current_trace_id() -> str:
+    try:
+        from .tracing import current_trace
+        tr = current_trace()
+        return str(getattr(tr, "trace_id", "") or "")
+    except Exception:
+        return ""
 
 
 def new_decision_id() -> str:
@@ -88,6 +97,7 @@ class GovernanceAuditor:
         rec = {
             "decision_id": did,
             "correlation_id": correlation_id or "",
+            "trace_id": _current_trace_id(),
             "layer": layer,
             "actor": actor,
             "action": action,
@@ -123,7 +133,8 @@ class GovernanceAuditor:
                 self._path.parent.mkdir(parents=True, exist_ok=True)
                 if self._last_hash is None:
                     self._last_hash = audit_chain.tail_hash(self._path)
-                chained = audit_chain.link(rec, self._last_hash)
+                chained = audit_chain.link(
+                    rec, self._last_hash, key=audit_chain.chain_key())
                 with open(self._path, "a", encoding="utf-8") as f:
                     f.write(json.dumps(chained, ensure_ascii=False) + "\n")
                 self._last_hash = chained["hash"]
@@ -154,9 +165,17 @@ class GovernanceAuditor:
 
         用法:`python -m foxclaw.core.audit_chain {data_dir}/audit/governance.jsonl`。
         """
+        d = self.verify_detailed()
+        return d["ok"], d["chained"], d["message"]
+
+    def verify_detailed(self) -> dict:
+        """结构化校验结果(含 legacy 前缀条数、链尾、是否 HMAC 验签)。"""
         if self._path is None:
-            return True, 0, ""
-        return audit_chain.verify(self._path)
+            return {"ok": True, "chained": 0, "legacy": 0, "total": 0,
+                    "tail_hash": audit_chain.GENESIS,
+                    "signed": bool(audit_chain.chain_key()),
+                    "message": ""}
+        return audit_chain.verify_detailed(self._path)
 
 
 def attach(spine, data_dir) -> GovernanceAuditor | None:

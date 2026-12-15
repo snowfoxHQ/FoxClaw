@@ -53,6 +53,33 @@ async def get_model():
     return _api.os_instance().router.info()
 
 
+@app.get("/api/audit/verify")
+async def verify_audit_chains():
+    """校验治理审计链与共享写审计链完整性(只读)。"""
+    os_inst = _api.os_instance()
+    out: dict = {}
+    for name, attr in (("governance", "governance_auditor"),
+                       ("shared_write", "shared_write_audit")):
+        target = getattr(os_inst, attr, None)
+        if target is None:
+            out[name] = {"enabled": False, "ok": None, "message": "审计链未启用"}
+            continue
+        try:
+            if hasattr(target, "verify_detailed"):
+                detail = dict(target.verify_detailed())
+            else:
+                ok, n, msg = target.verify()
+                detail = {"ok": ok, "chained": n, "message": msg}
+            detail["enabled"] = True
+            out[name] = detail
+        except Exception as exc:
+            out[name] = {"enabled": True, "ok": False,
+                         "message": f"校验异常: {type(exc).__name__}"}
+    out["ok"] = all(v.get("ok") is not False for v in out.values()
+                    if isinstance(v, dict))
+    return out
+
+
 @app.get("/api/system/info")
 async def get_system_info():
     """系统级只读信息:版本、运行参数、各 Agent、模块状态(供设置面板展示)。"""

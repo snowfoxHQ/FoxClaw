@@ -86,6 +86,192 @@ def test_legacy_lines_skipped(tmp_path):
     assert audit_chain.tail_hash(p) == audit_chain.GENESIS
 
 
+def test_legacy_only_allowed_as_prefix_and_is_reported(tmp_path):
+    from foxclaw.core import audit_chain
+
+    p = tmp_path / "a.jsonl"
+    lines = ['{"legacy": true}']
+    prev = audit_chain.GENESIS
+    for i in range(2):
+        rec = audit_chain.link({"i": i}, prev)
+        prev = rec["hash"]
+        lines.append(json.dumps(rec))
+    p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    d = audit_chain.verify_detailed(p)
+    assert d["ok"] is True and d["chained"] == 2 and d["legacy"] == 1, d
+
+    p.write_text("\n".join(lines + ['{"legacy_after_chain": true}']) + "\n",
+                 encoding="utf-8")
+    d2 = audit_chain.verify_detailed(p)
+    assert d2["ok"] is False and "legacy" in d2["message"], d2
+
+
+def test_hmac_keyed_chain_detects_whole_chain_rewrite(tmp_path):
+    from foxclaw.core import audit_chain
+
+    key = b"unit-audit-key"
+    p = tmp_path / "signed.jsonl"
+    prev = audit_chain.GENESIS
+    lines = []
+    for i in range(2):
+        rec = audit_chain.link({"i": i}, prev, key=key)
+        prev = rec["hash"]
+        lines.append(json.dumps(rec))
+    p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    d = audit_chain.verify_detailed(p, key=key)
+    assert d["ok"] is True and d["signed"] is True and d["chained"] == 2, d
+    wrong = audit_chain.verify_detailed(p, key=b"wrong-key")
+    assert wrong["ok"] is False and "MAC" in wrong["message"], wrong
+
+    forged_prev = audit_chain.GENESIS
+    forged = []
+    for i in range(2):
+        rec = audit_chain.link({"i": i + 10}, forged_prev)
+        forged_prev = rec["hash"]
+        forged.append(json.dumps(rec))
+    p.write_text("\n".join(forged) + "\n", encoding="utf-8")
+    rewritten = audit_chain.verify_detailed(p, key=key)
+    assert rewritten["ok"] is False and "MAC" in rewritten["message"], rewritten
+
+
+def test_auditor_signs_with_env_key(tmp_path, monkeypatch):
+    from foxclaw.core.governance_audit import GovernanceAuditor
+
+    monkeypatch.setenv("FOXCLAW_AUDIT_CHAIN_KEY", "env-secret")
+    p = tmp_path / "governance.jsonl"
+    aud = GovernanceAuditor(sink_path=p)
+    aud.record(layer="skill", actor="office", action="write_note", verdict="success")
+    d = aud.verify_detailed()
+    assert d["ok"] is True and d["signed"] is True and d["chained"] == 1, d
+
+    monkeypatch.setenv("FOXCLAW_AUDIT_CHAIN_KEY", "other-secret")
+    assert aud.verify_detailed()["ok"] is False
+
+
+def test_llm_audit_evidence_links_trace_tokens_and_is_verifiable(
+        tmp_path, monkeypatch):
+    from foxclaw.core import tracing
+    from foxclaw.core.governance_audit import GovernanceAuditor
+    from foxclaw.core.model_router import ModelRouter
+    from foxclaw.core.token_meter import TokenMeter
+
+    aud = GovernanceAuditor(sink_path=tmp_path / "audit" / "governance.jsonl")
+    router = ModelRouter(provider="stub")
+    router.auditor = aud
+    router.meter = TokenMeter()
+    router.provider = "deepseek"
+    router.model = "deepseek-chat"
+    router._client = object()
+    router._maybe_reload_selection = lambda: None
+    router._fallback_order = lambda: ["deepseek"]
+    monkeypatch.setattr(
+        router, "_call_provider",
+        lambda provider, client, model, system, messages, max_tokens, images=None:
+        ("答案文本", {"input_tokens": 7, "output_tokens": 3}))
+
+    trace = tracing.start_trace("audit-llm")
+    try:
+        out = router.complete("系统提示", [{"role": "user", "content": "问题"}],
+                              agent_id="assistant")
+    finally:
+        tracing.clear_trace()
+    assert out == "答案文本"
+
+    recs = [r for r in aud.read() if r.get("layer") == "llm"]
+    assert len(recs) == 1
+    rec = recs[0]
+    assert rec["action"] == "llm_call" and rec["verdict"] == "success"
+    assert rec["actor"] == "assistant"
+    assert rec["trace_id"] == trace.trace_id
+    assert rec["correlation_id"] == trace.trace_id
+    detail = rec["detail"]
+    assert detail["provider"] == "deepseek" and detail["model"] == "deepseek-chat"
+    assert detail["kind"] == "complete"
+    assert detail["input_tokens"] == 7 and detail["output_tokens"] == 3
+    assert detail["estimated_tokens"] is False
+    assert len(detail["input_hash"]) == 64 and len(detail["output_hash"]) == 64
+    assert "系统提示" not in json.dumps(rec, ensure_ascii=False)
+
+    monkeypatch.setattr(
+        router, "_call_provider",
+        lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("provider down")))
+    router.complete("系统提示", [{"role": "user", "content": "问题"}],
+                    agent_id="assistant")
+    failed = [r for r in aud.read()
+              if r.get("layer") == "llm" and r.get("verdict") == "failed"]
+    assert failed and failed[0]["detail"]["failure"] == "RuntimeError"
+    ok, n, msg = aud.verify()
+    assert ok and n == 2, msg
+
+
+def test_llm_stream_and_stub_audit_evidence(tmp_path):
+    from foxclaw.core.governance_audit import GovernanceAuditor
+    from foxclaw.core.model_router import ModelRouter
+
+    aud = GovernanceAuditor(sink_path=tmp_path / "governance.jsonl")
+    router = ModelRouter(provider="stub")
+    router.auditor = aud
+    chunks = list(router.stream("系统", [{"role": "user", "content": "你好"}],
+                                agent_id="supervisor"))
+    assert chunks and "".join(chunks)
+    recs = [r for r in aud.read() if r.get("layer") == "llm"]
+    assert len(recs) == 1
+    assert recs[0]["detail"]["kind"] == "stream"
+    assert recs[0]["detail"]["provider"] == "stub"
+    assert recs[0]["verdict"] == "success"
+    assert aud.verify()[0] is True
+
+
+def test_audit_verify_endpoint_reports_both_chains(tmp_path):
+    import os
+    import types
+    from fastapi.testclient import TestClient
+
+    import foxclaw.api as _api
+    from foxclaw.core.audit_sink import SharedWriteAuditSink
+    from foxclaw.core.governance_audit import GovernanceAuditor
+    from foxclaw.kernel.spine import EventSpine
+
+    aud = GovernanceAuditor(sink_path=tmp_path / "audit" / "governance.jsonl")
+    aud.record(layer="skill", actor="office", action="write_note",
+               verdict="success")
+    spine = EventSpine()
+    sink = SharedWriteAuditSink(tmp_path / "audit" / "shared_write.jsonl")
+    spine.subscribe("memory.shared.write", sink)
+    spine.publish("memory.shared.write", {"agent_id": "office",
+                                          "allowed": True})
+
+    fake_os = types.SimpleNamespace(governance_auditor=aud,
+                                    shared_write_audit=sink)
+    previous = _api.current_os()
+    previous_key = os.environ.pop("FOXCLAW_API_KEY", None)
+    client = TestClient(_api.app)
+    try:
+        _api.set_os_instance(fake_os)
+        resp = client.get("/api/audit/verify")
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["ok"] is True
+        assert body["governance"]["ok"] is True
+        assert body["governance"]["chained"] == 1
+        assert body["shared_write"]["ok"] is True
+        assert body["shared_write"]["chained"] == 1
+
+        with open(tmp_path / "audit" / "governance.jsonl", "a",
+                  encoding="utf-8") as f:
+            f.write('{"unlinked": true}\n')
+        resp2 = client.get("/api/audit/verify")
+        assert resp2.json()["governance"]["ok"] is False
+        assert resp2.json()["ok"] is False
+    finally:
+        client.close()
+        _api.set_os_instance(previous)
+        if previous_key is not None:
+            os.environ["FOXCLAW_API_KEY"] = previous_key
+
+
 def test_tail_hash_ignores_torn_line(tmp_path):
     from foxclaw.core import audit_chain
 

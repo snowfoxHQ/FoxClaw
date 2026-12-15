@@ -289,6 +289,7 @@ def test_ws_visibility_and_wiring(test_dir):
     check(o.governance_auditor is not None, "装配:governance_auditor 存在")
     check(o.policy_gate.auditor is o.governance_auditor, "PolicyGate 持同一 auditor")
     check(o.orchestrator._auditor is o.governance_auditor, "Orchestrator 持同一 auditor")
+    check(o.router.auditor is o.governance_auditor, "ModelRouter 持同一 auditor(LLM 证据入链)")
 
     from foxclaw.orchestration import CrossAgentRequest
     o.orchestrator.route_request(CrossAgentRequest(
