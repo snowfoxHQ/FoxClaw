@@ -141,7 +141,7 @@ SPECS: tuple[Opt, ...] = (
     Opt("FOXCLAW_EXECUTION_BACKEND", "choice", "local", "执行治理",
         "local / serve / auto", ("local", "serve", "auto")),
     Opt("FOXCLAW_SERVE_URL", "str", "", "执行治理",
-        "Snowserve governance MCP 的 streamable-http URL"),
+        "FoxDuet governance MCP 的 streamable-http URL"),
     Opt("FOXCLAW_SERVE_TOKEN", "str", "", "执行治理",
         "Serve bearer token；环境变量优先，留空时从 TOKEN_FILE 读取", secret=True),
     Opt("FOXCLAW_SERVE_TOKEN_FILE", "str", "", "执行治理",

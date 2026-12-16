@@ -688,18 +688,18 @@ def test_write_entrypoints_are_routed_and_api_paths_use_the_wrappers ():
     assert "desktop_service.act("not in api_desktop
 
 
-def test_optional_snowserve_streamable_http_integration ():
-    pytest .importorskip ("snowserve")
+def test_optional_foxduet_streamable_http_integration ():
+    pytest .importorskip ("foxduet")
     import json
     import httpx
     from mcp .client .session import ClientSession
     from mcp .client .streamable_http import streamablehttp_client
     from mcp .server .auth .settings import AuthSettings
-    from snowserve .contracts import (
+    from foxduet .contracts import (
     AuthenticatedIdentity ,FakeLightWorld ,Grant ,StaticTokenIdentityResolver ,
     Tenant ,TenancyRegistry ,
     )
-    from snowserve .contracts .governance_mcp import build_governance_mcp
+    from foxduet .contracts .governance_mcp import build_governance_mcp
 
     token ="foxclaw-dual-mode-integration-token"
     tenant_id ="tenant-integration"
@@ -766,17 +766,17 @@ def test_optional_snowserve_streamable_http_integration ():
     asyncio .run (run ())
 
 
-def test_cross_repo_snowserve_streamable_http_idempotency_end_to_end ():
-    pytest .importorskip ("snowserve")
+def test_cross_repo_foxduet_streamable_http_idempotency_end_to_end ():
+    pytest .importorskip ("foxduet")
     import threading
     import time as _time
     import uvicorn
     from mcp .server .auth .settings import AuthSettings
-    from snowserve .contracts import (
+    from foxduet .contracts import (
     AuthenticatedIdentity ,ClientDelegatedWorld ,Grant ,InMemoryEvidenceStore ,
     PendingStore ,StaticTokenIdentityResolver ,Tenant ,TenancyRegistry ,
     )
-    from snowserve .contracts .governance_mcp import build_governance_mcp
+    from foxduet .contracts .governance_mcp import build_governance_mcp
     from foxclaw .skills import mcp_client
 
     token ="foxclaw-e2e-idempotency-token"
@@ -810,7 +810,7 @@ def test_cross_repo_snowserve_streamable_http_idempotency_end_to_end ():
         deadline =_time .time ()+10
         while not uvicorn_server .started and thread .is_alive ()and _time .time ()<deadline :
             _time .sleep (0.01 )
-        assert uvicorn_server .started ,"SnowServe 测试服务未能启动"
+        assert uvicorn_server .started ,"FoxDuet 测试服务未能启动"
         port =uvicorn_server .servers [0 ].sockets [0 ].getsockname ()[1]
         url =f"http://127.0.0.1:{port}/mcp"
 

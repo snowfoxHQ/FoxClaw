@@ -1,6 +1,6 @@
 """防漂移门禁(FoxClaw 架构宪章 ,机器层防线)。
 
-宪章:snowserve/docs/FoxClaw-架构宪章.md。本文件把宪章里能自动验证的部分
+宪章:foxduet/docs/FoxClaw-架构宪章.md。本文件把宪章里能自动验证的部分
 钉成测试,三层中最容易漏的两层:
 
 - 默认值快照:治理开关 opt-in → default-on 的悄悄漂移(Hestia 化最常见入口)。
@@ -38,7 +38,7 @@ _GOVERNANCE_SWITCHES = [
 
 # 企业侧命名空间/重框架依赖:出现即为架构违例(8)。按需扩充。
 _FORBIDDEN_IMPORT_ROOTS = [
-    "snowserve",      # 企业侧治理本体(双模的 Serve 侧),foxclaw 只允许薄 client 且经懒加载的独立实现
+    "foxduet",      # 企业侧治理本体(双模的 Serve 侧),foxclaw 只允许薄 client 且经懒加载的独立实现
     "kubernetes",     # 企业基础设施
     "celery",         # 企业任务调度
     "ldap",           # 企业目录服务
@@ -110,7 +110,7 @@ def test_no_enterprise_namespace_imports():
     """foxclaw 核心不得 import 企业侧命名空间(D01 的静态形态)。
 
     Serve 接入应做成:foxclaw 侧独立薄 client + 懒加载,或经 HTTP 边界,
-    而不是把 snowserve 包作为依赖引入。
+    而不是把 foxduet 包作为依赖引入。
     """
     offenders = []
     for py in _iter_py_files():
