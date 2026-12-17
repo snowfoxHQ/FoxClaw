@@ -1,10 +1,12 @@
 """后端驱动引擎：实现与 CuaEngine 相同的 active/propose 接口，内部走可插拔后端注册表。
 
-- active()：注册表非空即可用（无门控探针的后端草案路径）。
+- active()：注册表非空，且注入的门控/可用性探针（如有）通过；探针异常 fail-closed。
 - propose()：route_backend 风险分级 → 选后端 → decide（闭源后端内部已遮罩）→
   归一化动作 → 写 cua_api_call 审计 → 返回 CuaProposal（下游两阶段确认不变）。
 """
 from __future__ import annotations
+
+import time
 
 from .cua import CuaProposal
 from .cua_backends import BackendRegistry, route_backend
@@ -13,16 +15,33 @@ from .cua_evidence import record_cua_call
 
 class BackendEngine:
     def __init__(self, registry: BackendRegistry, *, auditor=None,
-                 strongest_name: str = "", default_name: str = "local"):
+                 strongest_name: str = "", default_name: str = "local",
+                 gate_probe=None, probe_ttl: float = 30.0):
         self.registry = registry
         self._auditor = auditor
         self._strongest = strongest_name
         self._default = default_name
+        self._gate_probe = gate_probe
+        self._probe_ttl = float(probe_ttl) if float(probe_ttl) > 0 else 30.0
+        self._last_probe = 0.0
+        self._probe_ok = False
         self.last_route = None
         self.last_backend = None
 
     def active(self, force: bool = False) -> bool:
-        return bool(self.registry.names())
+        if not self.registry.names():
+            return False
+        if self._gate_probe is None:
+            return True
+        now = time.time()
+        if not force and (now - self._last_probe) < self._probe_ttl:
+            return self._probe_ok
+        try:
+            ok = bool(self._gate_probe())
+        except Exception:
+            ok = False
+        self._probe_ok, self._last_probe = ok, now
+        return ok
 
     def propose(self, frame_b64: str, task_goal: str,
                 history: list | None = None, risk_hint: str = "") -> CuaProposal:

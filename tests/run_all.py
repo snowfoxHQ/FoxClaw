@@ -246,6 +246,8 @@ TESTS = [
      "CUA 具体后端(本地/闭源 opt-in 遮罩/风险路由引擎/审计)"),
     ("test_cua_mask_evidence_reveal.py",
      "CUA 敏感区域遮罩/API 审计留痕/RevealActuator 揭示原语"),
+    ("test_frame_stream.py",
+     "Phase 1 · 观察流租约/帧存储/变化门控/gate_events/裸帧收口/引擎门控"),
     ("test_action_taint_propagation.py",
      "观察污点贯通三处授权裁决与 worker 线程继承"),
     ("test_batch_plan_lock.py",

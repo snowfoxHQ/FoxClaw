@@ -10,6 +10,9 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import threading
+import time
+import uuid
 from dataclasses import dataclass, field
 
 from ..core.injection_guard import taint_level, wrap_untrusted
@@ -144,3 +147,123 @@ async def observe(policy_gate, perceive, source, scope, sensitivity="public",
     wrapped = wrap_untrusted(_serialize(raw), source=source)
     return ObservationResult(True, source, scope, wrapped=wrapped, raw=raw,
                              taint=taint_level(source), decision_id=verdict.decision_id)
+
+
+@dataclass
+class ObservationLease:
+    """一次观察授权的可续期/可吊销租约；每帧继承 decision_id 与 taint。"""
+    lease_id: str
+    source: str
+    scope: str
+    decision_id: str
+    taint: int
+    created_at: float
+    expires_at: float
+    sensitivity: str = "sensitive"
+    revoked: bool = False
+
+    def valid(self, now: float) -> bool:
+        return (not self.revoked) and float(now) < self.expires_at
+
+    def public(self) -> dict:
+        return {
+            "lease_id": self.lease_id, "source": self.source, "scope": self.scope,
+            "decision_id": self.decision_id, "taint": self.taint,
+            "created_at": self.created_at, "expires_at": self.expires_at,
+            "sensitivity": self.sensitivity,
+        }
+
+
+class ObservationLeaseStore:
+    """观察流租约存储：授权一次、逐帧继承 decision_id/taint，过期/吊销即失效。
+
+    grant 先走既有 PolicyGate.check_observation（与单帧 observe 同一授权评估器）；
+    deny 时不创建租约，调用方必须零采集。租约数量有界，防止无界内存。
+    """
+
+    def __init__(self, *, max_leases: int = 64):
+        self._leases: dict[str, ObservationLease] = {}
+        self._max = max(1, int(max_leases))
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def _drop_expired_locked(leases: dict, now: float) -> None:
+        for lid in [k for k, v in leases.items() if not v.valid(now)]:
+            leases.pop(lid, None)
+
+    def grant(self, policy_gate, *, source: str, scope: str,
+              sensitivity: str = "sensitive", rules: "ObservationRules | None" = None,
+              ttl: float = 60.0, now: float | None = None) -> ObservationLease | None:
+        if not source or not scope:
+            return None
+        try:
+            ttl = float(ttl)
+        except (TypeError, ValueError):
+            return None
+        if ttl <= 0:
+            return None
+        from .intent import ObservationIntent
+        verdict = policy_gate.check_observation(
+            ObservationIntent(source, scope, sensitivity), rules=rules)
+        if not verdict.allowed:
+            return None
+        ts = time.time() if now is None else float(now)
+        lease = ObservationLease(
+            lease_id=uuid.uuid4().hex, source=source, scope=scope,
+            decision_id=verdict.decision_id, taint=taint_level(source),
+            created_at=ts, expires_at=ts + ttl, sensitivity=sensitivity)
+        with self._lock:
+            self._drop_expired_locked(self._leases, ts)
+            while len(self._leases) >= self._max:
+                oldest = min(self._leases.values(), key=lambda x: x.created_at)
+                self._leases.pop(oldest.lease_id, None)
+            self._leases[lease.lease_id] = lease
+        return lease
+
+    def get(self, lease_id: str, *, now: float | None = None) -> ObservationLease | None:
+        ts = time.time() if now is None else float(now)
+        with self._lock:
+            lease = self._leases.get(str(lease_id or ""))
+            if lease is None or not lease.valid(ts):
+                return None
+            return lease
+
+    def refresh(self, lease_id: str, *, ttl: float | None = None,
+                now: float | None = None) -> ObservationLease | None:
+        ts = time.time() if now is None else float(now)
+        with self._lock:
+            lease = self._leases.get(str(lease_id or ""))
+            if lease is None or not lease.valid(ts):
+                return None
+            if ttl is not None:
+                try:
+                    ttl_f = float(ttl)
+                except (TypeError, ValueError):
+                    return None
+                if ttl_f <= 0:
+                    return None
+                lease.expires_at = ts + ttl_f
+            else:
+                original = max(lease.expires_at - lease.created_at, 1e-3)
+                lease.expires_at = max(lease.expires_at, ts + original)
+            return lease
+
+    def revoke(self, lease_id: str) -> bool:
+        with self._lock:
+            lease = self._leases.pop(str(lease_id or ""), None)
+        if lease is None:
+            return False
+        lease.revoked = True
+        return True
+
+    def revoke_all(self) -> int:
+        with self._lock:
+            n = len(self._leases)
+            self._leases.clear()
+        return n
+
+    def active(self, *, now: float | None = None) -> list[ObservationLease]:
+        ts = time.time() if now is None else float(now)
+        with self._lock:
+            self._drop_expired_locked(self._leases, ts)
+            return list(self._leases.values())

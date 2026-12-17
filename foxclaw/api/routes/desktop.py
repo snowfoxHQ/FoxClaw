@@ -20,6 +20,9 @@ class DesktopActPayload(BaseModel):
 class CuaActPayload(DesktopActPayload):
     """双轨入口：action/args 是标准回退动作；有模型且门控通过时由 CUA 候选动作替换。"""
     frame: str = ""
+    # 观察流帧句柄：必须来自已放行观察租约的 FrameStore；裸 frame 不再直接送模型。
+    frame_id: str = ""
+    decision_id: str = ""
     task: str = ""
     history: list = []
     # 阶段二：回传阶段一签发的候选确认清单，逐条用各自 nonce 重放，跳过 propose。
@@ -92,10 +95,25 @@ async def desktop_cua_act(p: CuaActPayload):
     """双轨桌面操作。两个模型都配置且门控通过 → CUA 候选动作（仍逐条过安全边界）；
     否则回退 p.action/p.args 走与 /api/desktop/act 完全相同的标准链路。
 
+    感知输入必须绑定已放行的观察流帧（frame_id 解析 FrameStore 并校验租约/
+    decision_id）；调用方直传的裸 frame 一律拒绝，不送入模型后端。
     响应 routed='cua'|'standard' 标明走了哪条轨；未配置模型时零网络请求。
     """
-    return await _api.os_instance().cua_act(
-        p.action, p.args, frame_b64=p.frame, task_goal=p.task, history=p.history,
+    os_inst = _api.os_instance()
+    frame_b64 = ""
+    if p.frame_id:
+        stream = getattr(os_inst, "frame_stream", None)
+        rec = (stream.resolve_authorized_frame(p.frame_id, decision_id=p.decision_id)
+               if stream is not None else None)
+        if rec is None:
+            return {"ok": False, "denied": True, "code": "frame_unbound",
+                    "reason": "frame_id 未绑定有效观察授权或 decision_id 不匹配，已拒绝"}
+        frame_b64 = rec.image_b64
+    elif p.frame:
+        return {"ok": False, "denied": True, "code": "frame_unbound",
+                "reason": "裸 frame 未绑定观察授权，已拒绝；请使用观察流 frame_id 或走标准动作链路"}
+    return await os_inst.cua_act(
+        p.action, p.args, frame_b64=frame_b64, task_goal=p.task, history=p.history,
         pending_actions=p.pending_actions,
         confirmed=p.confirmed, confirm_nonce=p.confirm_nonce, session=p.session)
 

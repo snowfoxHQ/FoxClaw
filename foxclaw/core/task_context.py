@@ -114,11 +114,19 @@ class TaskContext:
         for e in (raw or [])[:_LIST_LIMIT]:
             if not isinstance(e, dict):
                 continue
-            out.append({"check": _clip(e.get("check"), 64),
-                        "ref": _clip(e.get("ref"), _FACT),
-                        "reason": _clip(e.get("reason"), _FACT),
-                        "status": _clip(e.get("status"), 16),
-                        "ts": float(e.get("ts") or time.time())})
+            entry = {"check": _clip(e.get("check"), 64),
+                     "ref": _clip(e.get("ref"), _FACT),
+                     "reason": _clip(e.get("reason"), _FACT),
+                     "status": _clip(e.get("status"), 16),
+                     "ts": float(e.get("ts") or time.time())}
+            for key, limit in (("source", 32), ("scope", 128),
+                               ("trigger_reason", 64), ("frame_id", 128),
+                               ("semantic_fingerprint", 128), ("decision_id", 128)):
+                if e.get(key):
+                    entry[key] = _clip(e.get(key), limit)
+            if e.get("heartbeat"):
+                entry["heartbeat"] = True
+            out.append(entry)
         return out
 
     @staticmethod
@@ -300,10 +308,22 @@ class TaskContext:
         self._touch()
 
     def add_gate_event(self, check: str, ref: str = "", reason: str = "",
-                       status: str = "FAIL", ts: float | None = None) -> dict:
+                       status: str = "FAIL", ts: float | None = None, *,
+                       source: str = "", scope: str = "", trigger_reason: str = "",
+                       frame_id: str = "", semantic_fingerprint: str = "",
+                       decision_id: str = "", heartbeat: bool = False) -> dict:
         entry = {"check": _clip(check, 64), "ref": _clip(ref, _FACT),
                  "reason": _clip(reason, _FACT), "status": _clip(status, 16),
                  "ts": float(ts or time.time())}
+        for key, value, limit in (("source", source, 32), ("scope", scope, 128),
+                                  ("trigger_reason", trigger_reason, 64),
+                                  ("frame_id", frame_id, 128),
+                                  ("semantic_fingerprint", semantic_fingerprint, 128),
+                                  ("decision_id", decision_id, 128)):
+            if value:
+                entry[key] = _clip(value, limit)
+        if heartbeat:
+            entry["heartbeat"] = True
         self._data["gate_events"] = _bounded(self._data["gate_events"] + [entry])
         self._touch()
         return copy.deepcopy(entry)

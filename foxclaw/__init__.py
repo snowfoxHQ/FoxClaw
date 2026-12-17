@@ -430,6 +430,18 @@ class Foxclaw :
         # 缺失时 available()=False 降级。感知复用统一 observe 边界,screen/windows 已在观察白名单。
         from .desktop import DesktopService
         self .desktop_service =DesktopService ()
+        from .desktop .frame_stream import FrameStore as _FrameStore, FrameStream as _FrameStream
+        try :
+            _stream_ttl =float (os .environ .get ("FOXCLAW_OBSERVE_STREAM_TTL","60")or 60)
+            if _stream_ttl <=0 :
+                _stream_ttl =60.0
+        except (TypeError ,ValueError ):
+            _stream_ttl =60.0
+        self .frame_store =_FrameStore ()
+        self .frame_stream =_FrameStream (
+            self .policy_gate ,self .desktop_service .capture ,
+            rules =ObservationRules (allow =_obs_allow ,deny =_obs_deny ),
+            frame_store =self .frame_store ,ttl =_stream_ttl )
         self .screen_capture =partial (_observe ,self .policy_gate ,self .desktop_service .capture ,
         rules =ObservationRules (allow =_obs_allow ,deny =_obs_deny ))
         self .window_list =partial (_observe ,self .policy_gate ,self .desktop_service .list_windows ,
@@ -492,7 +504,8 @@ class Foxclaw :
                 self .router .complete ,sensitive_regions =_mask_regions )
             self .cua_engine =BackendEngine (
                 self .cua_registry ,auditor =self .governance_auditor ,
-                strongest_name ="claude-cua")
+                strongest_name ="claude-cua",
+                gate_probe =lambda :bool (self .router .info ().get ("active")))
         self .cua_act =partial (_cua_act ,self .desktop_act ,self .cua_engine )
         self .capabilities .register ("cua_act",self .cua_act )
 
