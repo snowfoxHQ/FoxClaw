@@ -32,9 +32,15 @@ def _stale(decider, plan_frame_id: str, current_frame_id_fn) -> tuple[bool, str]
 async def cua_stream_act(desktop_act_fn, commands, *, plan_frame_id: str = "",
                          current_frame_id_fn=None, decider=None,
                          cancel_check=None, task_context=None,
+                         validator=None, takeover=None,
                          **act_kwargs) -> dict:
     """按行执行规划器命令。commands 为 ParsedCommand 可迭代对象。"""
     context = _context_kwargs(act_kwargs)
+    if cancel_check is None and takeover is not None:
+        try:
+            cancel_check = takeover.is_cancelled
+        except Exception:
+            cancel_check = None
     results: list[dict] = []
     trace: list[dict] = []
     for cmd in commands:
@@ -90,6 +96,18 @@ async def cua_stream_act(desktop_act_fn, commands, *, plan_frame_id: str = "",
             return {"ok": False, "status": "cancelled", "reason": "用户接管/急停取消",
                     "results": results, "trace": trace}
 
+        if validator is not None:
+            try:
+                vres = validator.validate(cmd.action, cmd.args)
+            except Exception as e:
+                vres = {"ok": False, "reason": f"校验异常: {type(e).__name__}"}
+            if not isinstance(vres, dict) or not vres.get("ok"):
+                reason = vres.get("reason", "校验失败") if isinstance(vres, dict) else "校验失败"
+                trace.append({"event": "validation_failed", "action": cmd.action,
+                              "reason": reason, "line_no": cmd.line_no})
+                return {"ok": False, "status": "validation_failed",
+                        "reason": reason, "results": results, "trace": trace}
+
         risk = "unknown"
         require_confirm = False
         if decider is not None:
@@ -138,4 +156,9 @@ async def cua_stream_act(desktop_act_fn, commands, *, plan_frame_id: str = "",
                     "trace": trace}
         results.append({"action": cmd.action, "args": cmd.args, "result": r})
         trace.append({"event": "executed", "action": cmd.action})
+        if validator is not None:
+            try:
+                validator.observe_result(cmd.action, cmd.args, r)
+            except Exception:
+                pass
     return {"ok": True, "status": "executed", "results": results, "trace": trace}

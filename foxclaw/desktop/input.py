@@ -24,6 +24,7 @@ _VK_BY_NAME.update({
     "cmd": 0x5B, "meta": 0x5B, "super": 0x5B, "insert": 0x2D,
     "capslock": 0x14, "numlock": 0x90, "scrolllock": 0x91,
     "printscreen": 0x2C, "pause": 0x13, "apps": 0x5D,
+    "plus": 0xBB, "equals": 0xBB, "minus": 0xBD,
 })
 
 

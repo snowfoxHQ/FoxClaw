@@ -250,6 +250,8 @@ TESTS = [
      "Phase 1 · 观察流租约/帧存储/变化门控/gate_events/裸帧收口/引擎门控"),
     ("test_cua_stream.py",
      "Phase 2 · Decider/流式命令解析/Planner 适配器/统一命令执行循环"),
+    ("test_cua_modes_takeover.py",
+     "Phase 3 · 运行模式强制/用户接管与急停/即时命令/元素与坐标校验"),
     ("test_action_taint_propagation.py",
      "观察污点贯通三处授权裁决与 worker 线程继承"),
     ("test_batch_plan_lock.py",

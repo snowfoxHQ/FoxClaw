@@ -15,6 +15,8 @@ class DesktopActPayload(BaseModel):
     confirm_nonce: str = ""
     # 会话标识:确认码绑定到会话,防止一个会话的确认被另一会话复用。
     session: str = ""
+    # 可选运行模式 dry_run/background/drive/guide；留空保持既有行为。
+    mode: str = ""
 
 
 class CuaActPayload(DesktopActPayload):
@@ -90,7 +92,7 @@ async def desktop_act(p: DesktopActPayload):
  """
     return await _api.os_instance().desktop_act(p.action, p.args, confirmed=p.confirmed,
                                                 confirm_nonce=p.confirm_nonce,
-                                                session=p.session)
+                                                session=p.session, mode=p.mode)
 
 
 @app.post("/api/desktop/cua")
@@ -118,7 +120,8 @@ async def desktop_cua_act(p: CuaActPayload):
     return await os_inst.cua_act(
         p.action, p.args, frame_b64=frame_b64, task_goal=p.task, history=p.history,
         pending_actions=p.pending_actions, risk_hint=p.risk, backend=p.backend,
-        confirmed=p.confirmed, confirm_nonce=p.confirm_nonce, session=p.session)
+        confirmed=p.confirmed, confirm_nonce=p.confirm_nonce, session=p.session,
+        mode=p.mode)
 
 
 def _perceive_resp(r) -> dict:

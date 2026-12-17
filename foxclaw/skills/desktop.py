@@ -111,7 +111,7 @@ def _tc_probes ()->list :
 async def desktop_act (policy_gate ,act ,action ,args ,rules =None ,confirmed =False ,
 confirms =None ,confirm_nonce :str ="",session :str ="",
 executor =None ,plans =None ,taint_level :int =0 ,taint_threshold :int =0 ,
-require_confirm :bool =False )->dict :
+require_confirm :bool =False ,mode :str ="" )->dict :
     """桌面动作授权边界。
 
     confirms(ConfirmationBroker)注入时,「已确认」不再信任调用方自报的布尔值:
@@ -126,7 +126,18 @@ require_confirm :bool =False )->dict :
     confirms=None 时由调用方直接提供确认结果。
     """
     args =args or {}
+    if mode :
+        from ..desktop.cua_modes import enforce as _mode_enforce
+        _me =_mode_enforce (mode ,action ,args )
+        if not _me .get ("allowed"):
+            return {"ok":False ,"denied":True ,"level":"blocked" ,"mode":mode ,
+                    "mode_blocked":True ,"reason":_me .get ("reason","运行模式拒绝执行") ,
+                    "execution_backend":"blocked"}
     if action in ("plan:prepare", "plan:execute"):
+        if mode == "dry_run":
+            return {"ok": True, "dry_run": True, "executed": False, "mode": mode,
+                    "action": action, "args": dict(args),
+                    "execution_backend": "dry_run"}
         if plans is None or confirms is None:
             return {"ok": False, "denied": True,
                     "error": "批量计划需要锁定服务与确认服务(fail-closed)"}
@@ -179,6 +190,14 @@ require_confirm :bool =False )->dict :
         results = []
         for op in ops:
             op_args = op if isinstance(op, dict) else {}
+            if mode:
+                from ..desktop.cua_modes import enforce as _mode_enforce
+                _om = _mode_enforce(mode, plan_action, op_args)
+                if not _om.get("allowed"):
+                    results.append({"ok": False, "denied": True, "level": "blocked",
+                                    "mode": mode, "mode_blocked": True,
+                                    "reason": _om.get("reason", "运行模式拒绝执行")})
+                    continue
             v = policy_gate.check_action(one_spec, op_args, rules=rules, confirmed=False)
             if v.level in ("deny", "confirm", "ask"):
                 results.append({"ok": False, "denied": True, "level": v.level,
@@ -211,6 +230,13 @@ require_confirm :bool =False )->dict :
         if nonce_reject :
             out ["nonce_reject"]=nonce_reject
         return out
+    if mode == "dry_run":
+        return {"ok": True, "dry_run": True, "executed": False, "mode": mode,
+                "would_execute": verdict.level == "allow",
+                "requires_confirmation": verdict.level == "confirm",
+                "action": action, "args": dict(args),
+                "decision_id": verdict.decision_id,
+                "execution_backend": "dry_run"}
     if require_confirm and not confirmed :
         if nonce_reject :
             return {"ok":False ,"denied":True ,"level":"blocked" ,

@@ -14,7 +14,7 @@ _ALLOWED_KEYS = frozenset(
         "left", "up", "right", "down", "home", "end", "pageup", "pagedown",
         "ctrl", "control", "alt", "shift", "win", "cmd", "meta", "super",
         "insert", "capslock", "numlock", "scrolllock", "printscreen", "pause",
-        "apps", "return", "spacebar",
+        "apps", "return", "spacebar", "plus", "equals", "minus",
     } | {f"f{n}" for n in range(1, 13)}
 )
 
