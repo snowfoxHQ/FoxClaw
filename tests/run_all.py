@@ -254,6 +254,8 @@ TESTS = [
      "Phase 3 · 运行模式强制/用户接管与急停/即时命令/元素与坐标校验"),
     ("test_cua_voice_live.py",
      "Phase 4 · 可选语音管线/本地 STT 回环约束/Live 预览统一安全门"),
+    ("test_cua_telemetry.py",
+     "Phase 5 · 六时钟遥测/白名单净化/JSONL 落盘/replay 与 bench 内部工具"),
     ("test_action_taint_propagation.py",
      "观察污点贯通三处授权裁决与 worker 线程继承"),
     ("test_batch_plan_lock.py",
