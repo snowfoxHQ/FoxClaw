@@ -24,6 +24,9 @@ class CuaActPayload(DesktopActPayload):
     frame_id: str = ""
     decision_id: str = ""
     task: str = ""
+    # M5 风险提示与显式后端选择：显式后端只能落在已注册且允许的集合内。
+    risk: str = ""
+    backend: str = ""
     history: list = []
     # 阶段二：回传阶段一签发的候选确认清单，逐条用各自 nonce 重放，跳过 propose。
     pending_actions: list = []
@@ -114,7 +117,7 @@ async def desktop_cua_act(p: CuaActPayload):
                 "reason": "裸 frame 未绑定观察授权，已拒绝；请使用观察流 frame_id 或走标准动作链路"}
     return await os_inst.cua_act(
         p.action, p.args, frame_b64=frame_b64, task_goal=p.task, history=p.history,
-        pending_actions=p.pending_actions,
+        pending_actions=p.pending_actions, risk_hint=p.risk, backend=p.backend,
         confirmed=p.confirmed, confirm_nonce=p.confirm_nonce, session=p.session)
 
 

@@ -89,7 +89,12 @@ class DesktopService:
         return await handler(sub, args)
 
     async def _act_mouse(self, sub, a):
-        return await self._run(mouse_sync, sub or "click", a.get("x", 0),
+        action = sub or "click"
+        if action == "scroll":
+            return await self._run(
+                mouse_sync, "scroll", a.get("x", 0), a.get("dy", a.get("y", 0)),
+                a.get("x2"), a.get("y2"), a.get("dx", 0))
+        return await self._run(mouse_sync, action, a.get("x", 0),
                                a.get("y", 0), a.get("x2"), a.get("y2"))
 
     async def _act_keyboard(self, sub, a):

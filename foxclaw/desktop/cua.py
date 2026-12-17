@@ -132,15 +132,20 @@ class CuaEngine:
             return GateEvent("WAIT", reason=f"gate error: {type(e).__name__}")
 
     def propose(self, frame_b64: str, task_goal: str,
-                history: list | None = None) -> CuaProposal:
+                history: list | None = None, risk_hint: str = "",
+                backend: str = "") -> CuaProposal:
         """门控 WAIT 或端点异常 → approved=False（调用方回退标准链路）。"""
+        if str(backend or "").strip():
+            return CuaProposal(approved=False, reason="显式后端选择需使用可插拔后端模式",
+                               source="cua")
+        goal = f"{risk_hint} {task_goal}".strip()
         ev = self.gate(frame_b64)
         if ev.decision != "ANSWER":
             return CuaProposal(approved=False, reason=ev.reason or "gate WAIT", source="gate")
         try:
             data = self._post(self.config.cua_url, {
                 "model": self.config.cua_model,
-                "task": task_goal,
+                "task": goal,
                 "frame": frame_b64,
                 "trigger": ev.reason,
                 "history": (history or [])[-5:],

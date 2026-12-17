@@ -44,28 +44,41 @@ class BackendEngine:
         return ok
 
     def propose(self, frame_b64: str, task_goal: str,
-                history: list | None = None, risk_hint: str = "") -> CuaProposal:
+                history: list | None = None, risk_hint: str = "",
+                backend: str = "") -> CuaProposal:
         goal = f"{risk_hint} {task_goal}".strip()
         route = route_backend(goal, self.registry.names(), default=self._default,
                               strongest_name=self._strongest)
         self.last_route = route
-        if not route.backend_name:
+        selected = route.backend_name
+        explicit = str(backend or "").strip()
+        if explicit:
+            if explicit not in self.registry.names():
+                return CuaProposal(approved=False,
+                                   reason=f"显式后端未注册或未允许: {explicit}",
+                                   source="router")
+            if route.force_hitl and (not selected or explicit != selected):
+                return CuaProposal(approved=False,
+                                   reason="高危任务不允许切换到非路由后端",
+                                   source="router")
+            selected = explicit
+        if not selected:
             return CuaProposal(approved=False, reason=route.reason, source="router")
-        backend = self.registry.get(route.backend_name)
-        if backend is None:
+        backend_obj = self.registry.get(selected)
+        if backend_obj is None:
             return CuaProposal(approved=False, reason="后端不可解析", source="router")
-        self.last_backend = backend
+        self.last_backend = backend_obj
 
-        actions = backend.decide(frame_b64, goal, history)
+        actions = backend_obj.decide(frame_b64, goal, history)
         if not actions:
             return CuaProposal(approved=False, reason="后端无候选动作（可能未 opt-in 外发）",
-                               source=backend.meta.name)
-        record_cua_call(self._auditor, backend.meta, frame_b64,
+                               source=backend_obj.meta.name)
+        record_cua_call(self._auditor, backend_obj.meta, frame_b64,
                         response=str([a.type for a in actions]))
         return CuaProposal(
             actions=[(a.type, a.args) for a in actions],
             approved=True,
-            reason=(f"{route.reason}; backend={backend.meta.name}; "
+            reason=(f"{route.reason}; backend={backend_obj.meta.name}; "
                     f"force_hitl={route.force_hitl}"),
-            source=backend.meta.name,
+            source=backend_obj.meta.name,
         )

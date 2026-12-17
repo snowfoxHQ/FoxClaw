@@ -33,7 +33,7 @@ def _unsupported(what: str) -> dict:
 
 
 def mouse_sync(action: str, x: int = 0, y: int = 0,
-               x2=None, y2=None) -> dict:
+               x2=None, y2=None, dx: int = 0) -> dict:
     """move / click / right_click / double_click / drag / scroll。
 
     drag 可带 x2/y2 做起点→终点拖动；缺省时保留旧行为(原地按下+松开)。
@@ -77,7 +77,11 @@ def mouse_sync(action: str, x: int = 0, y: int = 0,
             return {"ok": True, "action": action, "x": x, "y": y,
                     "x2": tx, "y2": ty}
     elif action == "scroll":
-        user32.mouse_event(MW, 0, 0, y, 0)  # y 为滚动增量(±120 一格)
+        dx = int(dx or 0)
+        if dx:
+            user32.mouse_event(0x01000, 0, 0, dx, 0)  # MOUSEEVENTF_HWHEEL
+        if y:
+            user32.mouse_event(MW, 0, 0, y, 0)  # y 为滚动增量(±120 一格)
     else:
         return {"ok": False, "error": f"未知鼠标动作: {action}"}
     return {"ok": True, "action": action, "x": x, "y": y}

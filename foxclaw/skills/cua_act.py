@@ -11,6 +11,8 @@
 """
 from __future__ import annotations
 
+import inspect
+
 
 def _context_kwargs(act_kwargs: dict) -> dict:
     """剥离调用方的确认状态（属于 fallback 动作），保留会话/污点等上下文。"""
@@ -18,10 +20,28 @@ def _context_kwargs(act_kwargs: dict) -> dict:
             if k not in ("confirmed", "confirm_nonce")}
 
 
+def _propose(engine, frame_b64: str, task_goal: str, history, risk_hint: str,
+             backend: str):
+    try:
+        params = inspect.signature(engine.propose).parameters
+        has_var_kw = any(p.kind == p.VAR_KEYWORD for p in params.values())
+    except (TypeError, ValueError):
+        params, has_var_kw = {}, False
+    kwargs = {}
+    if risk_hint and ("risk_hint" in params or has_var_kw):
+        kwargs["risk_hint"] = risk_hint
+    if backend and ("backend" in params or has_var_kw):
+        kwargs["backend"] = backend
+    if kwargs:
+        return engine.propose(frame_b64, task_goal, history, **kwargs)
+    return engine.propose(frame_b64, task_goal, history)
+
+
 async def cua_act(desktop_act_fn, engine, fallback_action: str,
                   fallback_args: dict | None = None, *, frame_b64: str = "",
                   task_goal: str = "", history: list | None = None,
                   pending_actions: list | None = None,
+                  risk_hint: str = "", backend: str = "",
                   **act_kwargs) -> dict:
     """双轨执行，返回 routed='cua'|'standard' 与 status 便于可观测。
 
@@ -63,7 +83,8 @@ async def cua_act(desktop_act_fn, engine, fallback_action: str,
             active = False
         if active:
             try:
-                proposal = engine.propose(frame_b64, task_goal, history)
+                proposal = _propose(engine, frame_b64, task_goal, history,
+                                    risk_hint, backend)
             except Exception:
                 proposal = None
             if proposal is not None and proposal.approved and proposal.actions:

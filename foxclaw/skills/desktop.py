@@ -110,7 +110,8 @@ def _tc_probes ()->list :
 
 async def desktop_act (policy_gate ,act ,action ,args ,rules =None ,confirmed =False ,
 confirms =None ,confirm_nonce :str ="",session :str ="",
-executor =None ,plans =None ,taint_level :int =0 ,taint_threshold :int =0 )->dict :
+executor =None ,plans =None ,taint_level :int =0 ,taint_threshold :int =0 ,
+require_confirm :bool =False )->dict :
     """桌面动作授权边界。
 
     confirms(ConfirmationBroker)注入时,「已确认」不再信任调用方自报的布尔值:
@@ -209,6 +210,19 @@ executor =None ,plans =None ,taint_level :int =0 ,taint_threshold :int =0 )->dic
             out ["confirm_expires_at"]=ch ["expires_at"]
         if nonce_reject :
             out ["nonce_reject"]=nonce_reject
+        return out
+    if require_confirm and not confirmed :
+        if nonce_reject :
+            return {"ok":False ,"denied":True ,"level":"blocked" ,
+            "reason":"确认凭证无效" ,"nonce_reject":nonce_reject ,
+            "decision_id":verdict .decision_id ,"execution_backend":"blocked"}
+        out ={"ok":False ,"denied":True ,"level":"confirm" ,
+        "reason":"该动作要求用户确认" ,"decision_id":verdict .decision_id ,
+        "execution_backend":"blocked"}
+        if confirms is not None :
+            ch =confirms .issue (session ,spec .id ,args )
+            out ["confirm_nonce"]=ch ["nonce"]
+            out ["confirm_expires_at"]=ch ["expires_at"]
         return out
         # 授权之后、执行之前的 Runtime 侧确定性校验:声明了非 Visual
         # 首选时,Visual 动作必须有探测降级证据(声明制——无声明不干预)。
