@@ -4,6 +4,17 @@ Changes from the first public release 0.1.0 to the current version, newest first
 
 Chinese version: [CHANGELOG_CN.md](CHANGELOG_CN.md).
 
+## Unreleased
+
+**Safer, smoother computer-use loop**
+
+- **Step-by-step execution loop**: computer-use tasks can now follow a plan one action at a time. The plan is discarded when the screen has changed, and a denied, invalid or failed action stops the run — nothing is retried or substituted automatically.
+- **Tighter pre-action checks**: actions are validated against the latest observation before running; UI elements are re-checked for changes, coordinate actions must stay close to a recent located element, sensitive input fields and restricted regions are refused, and high-risk steps always require confirmation.
+- **Operating modes and user takeover**: guided, dry-run (plan only, no real input), background (no pointer movement or foreground takeover) and direct-drive modes. Pressing Esc twice or physically using the mouse or keyboard immediately stops model-driven execution; resuming requires explicit confirmation.
+- **Instant commands**: common operations such as scrolling, page turning, zooming, tab switching, clicking and typing can be issued directly without a model call.
+- **Optional voice input and live preview**: push-to-talk voice input uses a local speech-to-text service and is off by default; live preview is also off by default and keeps every action under the same mode, confirmation and audit rules.
+- **Local diagnostics**: per-stage timing and outcome metadata is recorded locally without screenshots, action arguments or user text, with internal replay and benchmark tools for spotting slow stages and comparing improvements.
+
 ## 0.2.0 — 2026-12-03
 
 **Context efficiency, batch safety and file protection**

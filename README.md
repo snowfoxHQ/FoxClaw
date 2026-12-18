@@ -59,6 +59,8 @@ FoxClaw can pair screen perception with a computer-use model that proposes GUI a
 
 To enable, set the two flags above; the backend is then chosen automatically by task risk (strongest for high-risk, local for routine). Requests go through the `/api/desktop/cua` endpoint. See [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
+**Computer-use workflow:** computer tasks can run as a step-by-step loop where each proposed action is checked before execution, the plan is discarded when the screen has changed, and a denied or failed action stops the run instead of being retried or replaced. Four operating modes are available: guided, dry-run (plan only, no real input), background (does not move the pointer or take over the foreground window) and direct-drive. Pressing Esc twice or physically moving the mouse or keyboard takes control back immediately, and resuming requires explicit confirmation. Common actions such as scrolling, zooming, switching tabs, clicking and typing can also be issued as instant commands without calling the model. An optional push-to-talk voice pipeline uses a local speech-to-text service and is off by default; the optional live preview mode is also off by default and keeps every action under the same mode, confirmation and audit rules. Local diagnostics store only per-stage timing metadata — no screenshots, action arguments or user text — and support internal replay and benchmark tools.
+
 UI Automation batch operations are currently Windows-only; screenshots, file operations and shell commands work on Windows, macOS and Linux. Confirmation replies over messaging channels are not wired yet — the web UI has confirmation cards, so a desktop write started from a channel stays pending.
 
 ## Requirements
