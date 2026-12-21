@@ -282,6 +282,8 @@ TESTS = [
      "Skill 凭证脱敏与持久化可感知(P0-02-01/C1,01A)"),
     ("test_task_context.py",
      "任务上下文(task_id/perceived 边界)"),
+    ("test_task_semantics.py",
+     "轻量任务语义层(最小词典/只读契约/实体约束知识验证四条证据连接)"),
     ("test_tool_tier.py",
      "工具 schema 分级加载(R1)"),
     ("test_mcp_header_isolation.py",

@@ -1064,6 +1064,31 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
                 self._save_task_state(session_id, _tc)
             except Exception:
                 pass
+            try:
+                from ..core.task_semantics import SemanticLayer, semantic_layer_enabled
+                if semantic_layer_enabled(context):
+                    _hkc_client = None
+                    _caps = getattr(self, "_caps", None)
+                    if _caps is not None:
+                        _hkc_handle = _caps.get("hkc")
+                        if _hkc_handle is not None and getattr(_hkc_handle, "available", False):
+                            _hkc_client = getattr(_hkc_handle, "client", None)
+                    _memory_recall = None
+                    _hmr = getattr(self, "hmr", None)
+                    if _hmr is not None and callable(getattr(_hmr, "recall", None)):
+                        _agent_id = self.AGENT_ID
+                        _memory_recall = (lambda _q, top_k=2, _h=_hmr, _a=_agent_id:
+                                          _h.recall(query=_q, agent_id=_a, top_k=top_k))
+                    _contract = SemanticLayer(
+                        hkc_client=_hkc_client, memory_recall=_memory_recall,
+                    ).build(
+                        _tc, entities=self._task_entities(task),
+                        plan=_plan_payload(ctx), task_text=task,
+                        verification=_verification or None, evidence=_evidence,
+                    )
+                    resp["task_contract"] = _contract.to_dict()
+            except Exception:
+                pass
             self._on_task_settled(session_id, task_status)
             _release_outcome = "released"
             return resp

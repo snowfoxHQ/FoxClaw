@@ -327,6 +327,7 @@ python_files = [
     "test_secret_file.py",
     "test_skill_credential_redaction.py",
     "test_task_context.py",
+    "test_task_semantics.py",
     "test_tool_tier.py",
     "test_mcp_header_isolation.py",
     "test_hkc_extractor_credential.py",
