@@ -8,50 +8,50 @@ Chinese version: [CHANGELOG_CN.md](CHANGELOG_CN.md).
 
 **Safer credentials and untrusted-content boundaries**
 
-- **Skill credential redaction**: credentials are redacted in skill listings, serialization and persistence; save results separately report config write, credential persistence and stored references instead of reporting false success.
-- **MCP and model credential isolation**: MCP headers no longer enter the main process, and credential-bearing connections are refused when the required protection is unavailable. Model connections, connectivity tests and knowledge-base configuration go through protected credential handling and fail closed instead of falling back to plaintext. Legacy plaintext/Base64 credentials migrate automatically on read, and legacy MCP headers are also written to secure storage without stripping existing configuration.
-- **External content treated as data**: desktop non-read action results and browser page semantics are wrapped by source with taint raised; observation taint flows through authorization decisions and into parallel workers; perception APIs return only wrapped content, never raw content.
+- **Skill credential redaction**: credentials are hidden in skill listings, saves and stored data; save results separately report whether configuration was written and whether credentials were stored, instead of showing success when nothing was saved.
+- **Protected MCP and model credentials**: credentials for MCP connections and model access are kept in protected credential storage; credential-bearing connections are refused when the required protection is unavailable. Model connections, connectivity tests and knowledge-base configuration go through protected handling and fail closed instead of falling back to plaintext. Existing plaintext or Base64 credentials migrate automatically to secure storage when read, and existing MCP credentials are also stored securely without losing the original configuration.
+- **External content treated as data**: desktop action results and browser page content are labeled by source and treated as data; later permission checks inherit the source label, and perception capabilities return only labeled content instead of raw content.
 
 **Tighter execution governance**
 
-- **One-time confirmation for batch plans**: executing a batch plan now requires consuming a fresh user confirmation code; an earlier plan identifier alone can no longer bypass confirmation.
-- **Skill and execution-mode protection**: skill installation data cannot override the global execution policy; claim paths in governed execution enforce local authorization; auto-mode fallback gains staleness checks and strict protection; approval metadata and tiers stay consistent across processes.
-- **Desktop capability fixes**: desktop tools are enabled by default with a safe perception allowlist; screen capture supports regions and target windows, UI Automation actions can target a specific window, mouse drag supports start-to-end coordinates, and keyboard shortcut coverage is expanded.
+- **One-time confirmation for batch plans**: executing a batch plan requires a fresh user confirmation; an earlier plan identifier alone can no longer bypass confirmation.
+- **Skill and execution-mode protection**: skill installation data cannot override the global execution policy; governed execution checks local authorization when taking over an existing task; auto mode adds staleness checks and stricter protection when the service is unavailable; approval information and risk levels stay consistent across processes.
+- **Desktop capability fixes**: desktop capabilities are enabled by default with limits on what can be observed; screen capture supports regions and target windows, UI Automation can target a specific window, mouse drag supports start-to-end coordinates, and keyboard shortcuts cover more combinations.
 
 **Truthful results and visible delivery**
 
-- **Verification from real evidence**: verification status is derived from actual execution evidence; evidence and final task status are persisted with the session and delivered over the stream.
-- **Execution results in chat**: the chat view shows execution steps, verification status, finish-gate outcome and final delivery state.
-- **Tighter verification rules**: desktop verification requires success markers and normalized file evidence; tasks with tool calls but no evidence are downgraded at the finish gate instead of being reported as complete.
+- **Verification from real evidence**: verification status is derived from actual execution evidence; evidence and final status are saved with the session and delivered over the stream.
+- **Execution results in chat**: the chat view shows execution steps, verification status, the final check result and delivery state.
+- **Tighter verification rules**: desktop verification requires a success marker and normalized file evidence; tasks with action records but no evidence are marked as incomplete or partial instead of complete.
 
 **Recovery, idempotency and traceability**
 
-- **Reliable recovery**: recovery status is visible in real time; recovery ownership is claimed atomically and checked during execution; resumed recovery is bound to the request subject and task lineage.
-- **HTTP and Serve idempotency**: HTTP requests support idempotency keys and conflict detection; Serve execution logs are persisted with a tightened state machine; an inconclusive idempotency lookup no longer triggers a blind resubmit.
-- **Tracing and audit**: request tracing keeps a trusted identity across streaming responses and connection switches; audit chains support signature verification and link LLM call evidence; concurrent local-storage access is more reliable.
+- **Reliable recovery**: recovery status is visible in real time; recovery reliably claims ownership and keeps checking it during execution; resumed work stays bound to the original requester and the same task.
+- **HTTP and server-side idempotency**: HTTP requests support idempotency keys and conflict detection; server execution records are saved persistently with tighter state transitions; an inconclusive idempotency lookup no longer triggers a blind resubmit.
+- **Tracing and audit**: request tracing keeps the same identity across streaming responses and connection switches; audit records support signature verification and link model-call evidence; concurrent access to local storage is more reliable.
 - **Runtime execution-mode switching**: execution mode can be switched from the API and settings panel without restarting the process or disturbing in-flight tasks.
 
 **Computer use**
 
-- **Pluggable backends and optional cloud models**: pluggable computer-use backend protocol with risk-based routing and failure classification, dual-track execution with standard-path fallback, and two-phase confirmation that binds each one-time code to the exact candidate action. Cloud backends remain off by default; screenshots can be masked by region before sending (masking fails closed), masked areas can be revealed only through an explicit authorized action, and each cloud call records the backend and a hash of what was sent in the audit trail.
-- **Observation authorization**: screen frames come only from explicitly authorized observation scopes; raw screenshots are never exposed through APIs or logs.
+- **Pluggable backends and optional cloud models**: pluggable computer-use backends with risk-based selection and failure classification, preferring an available backend and falling back to the standard path when none is usable; two-step confirmation binds each one-time confirmation code to the exact candidate action. Cloud backends remain off by default; screenshots can be masked by region before sending (masking fails closed), masked areas can be revealed only through an explicit authorized action, and each cloud call records the backend and a hash of what was sent in the audit trail.
+- **Observation authorization**: screen content comes only from explicitly authorized observation scopes; raw screenshots are never exposed through APIs or logs.
 - **Step-by-step execution loop**: computer-use tasks can follow a plan one action at a time. The plan is discarded when the screen has changed, and a denied, invalid or failed action stops the run — nothing is retried or substituted automatically.
 - **Tighter pre-action checks**: actions are validated against the latest observation before running; UI elements are re-checked for changes, coordinate actions must stay close to a recently located element, sensitive input fields and restricted regions are refused, and high-risk steps always require confirmation.
 - **Operating modes and user takeover**: guided, dry-run (plan only, no real input), background (no pointer movement or foreground takeover) and direct-drive modes. Pressing Esc twice or physically using the mouse or keyboard immediately stops model-driven execution; resuming requires explicit confirmation.
 - **Instant commands**: common operations such as scrolling, page turning, zooming, tab switching, clicking and typing can be issued directly without a model call.
 - **Optional voice input and live preview**: push-to-talk voice input uses a local speech-to-text service and is off by default; live preview is also off by default and keeps every action under the same mode, confirmation and audit rules.
-- **Local diagnostics**: per-stage timing and outcome metadata is recorded locally without screenshots, action arguments or user text, with internal replay and benchmark tools for spotting slow stages and comparing improvements.
+- **Local diagnostics**: per-stage timing and outcome metadata is stored locally without screenshots, action arguments or user text, to spot slower stages and compare improvements.
 
 **Opt-in lightweight task semantics**
 
-- **Unified task contract and traceable links (off by default)**: when enabled, the settled task response includes a read-only task contract summarizing goal, entities, constraints, plan, acceptance criteria, verification state and evidence references. A minimal cross-domain glossary groups common terms such as amount, budget, account, itinerary, file, knowledge and rule, and links entities, constraints, history memories and knowledge-base entries with verification evidence so each conclusion can be traced to its source.
-- **Understanding and evidence only**: the layer is a read-only projection; it never grants authorization or changes the final task outcome, and past approvals are treated as reference evidence only. Behavior is unchanged when off; enable it with `FOXCLAW_TASK_SEMANTICS=1` or task context `_task_semantics`.
+- **Unified task summary and traceable links (off by default)**: when enabled, a finished task's response includes a read-only task summary covering the goal, entities, constraints, plan, acceptance criteria, verification state and evidence sources. A minimal cross-domain glossary groups common terms such as amount, budget, account, itinerary, file, knowledge and rule, and links entities, constraints, history memories, knowledge-base entries and verification evidence so each conclusion can be traced to its source.
+- **Understanding and evidence only**: the layer only organizes information read-only; it never takes part in authorization decisions or changes the final task outcome, and history is treated as reference evidence only. Behavior is unchanged when off.
 
 **Finance, agents and channels**
 
-- **Finance endpoints**: finance graph export, category overspend tracing and read-only external reconciliation (reconciliation never writes back to the ledger).
-- **Frontier agent capabilities**: task-level shared blackboard, compact situation summary and correctness metrics (block rate and average confidence), cross-agent negotiation contracts, causal attribution for finance overspend, itinerary visit tracking and replanning, and learning review behavior signals.
-- **Opt-in channel confirmation replies**: the channel dispatcher can mount a confirmation reply handler that validates replies containing a confirmation code against the exact pending action and consumes it once; behavior is unchanged when no handler is mounted.
+- **Finance improvements**: finance graph export, category overspend tracing and read-only external reconciliation (reconciliation never writes back to the ledger).
+- **Agent collaboration**: task-level shared progress and compact situation summaries, collaboration quality metrics (block rate and average confidence), cross-agent negotiation of conclusions, causal attribution for finance overspend, itinerary visit tracking and replanning, and learning review behavior signals.
+- **Opt-in channel confirmation replies**: messaging channels can validate replies containing a confirmation code against the exact pending action, and the code can be used only once; behavior is unchanged when not enabled.
 - **Documentation**: added a computer-use backend architecture overview and synced the configuration docs for optional cloud backends.
 
 ## 0.2.0 — 2026-12-03
