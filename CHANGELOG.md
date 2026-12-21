@@ -42,6 +42,11 @@ Chinese version: [CHANGELOG_CN.md](CHANGELOG_CN.md).
 - **Optional voice input and live preview**: push-to-talk voice input uses a local speech-to-text service and is off by default; live preview is also off by default and keeps every action under the same mode, confirmation and audit rules.
 - **Local diagnostics**: per-stage timing and outcome metadata is recorded locally without screenshots, action arguments or user text, with internal replay and benchmark tools for spotting slow stages and comparing improvements.
 
+**Opt-in lightweight task semantics**
+
+- **Unified task contract and traceable links (off by default)**: when enabled, the settled task response includes a read-only task contract summarizing goal, entities, constraints, plan, acceptance criteria, verification state and evidence references. A minimal cross-domain glossary groups common terms such as amount, budget, account, itinerary, file, knowledge and rule, and links entities, constraints, history memories and knowledge-base entries with verification evidence so each conclusion can be traced to its source.
+- **Understanding and evidence only**: the layer is a read-only projection; it never grants authorization or changes the final task outcome, and past approvals are treated as reference evidence only. Behavior is unchanged when off; enable it with `FOXCLAW_TASK_SEMANTICS=1` or task context `_task_semantics`.
+
 **Finance, agents and channels**
 
 - **Finance endpoints**: finance graph export, category overspend tracing and read-only external reconciliation (reconciliation never writes back to the ledger).
