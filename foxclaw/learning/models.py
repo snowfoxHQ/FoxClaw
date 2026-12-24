@@ -9,6 +9,7 @@ Foxclaw 学习子系统 — 数据模型
 from dataclasses import dataclass, field, asdict
 from datetime import datetime
 from typing import Optional, Literal
+import math
 import uuid
 
 
@@ -46,7 +47,15 @@ class ReviewState:
 
     @property
     def mastery(self) -> float:
-        """掌握度 0~1:综合连续正确次数和难度因子。"""
+        """掌握度 0~1:SM-2 用连续正确次数+难度因子,FSRS-6 用稳定性+难度。"""
+        if self.signals.get("algorithm") == "fsrs6":
+            try:
+                s = max(0.001, float(self.signals["fsrs_stability"]))
+                d = min(max(float(self.signals.get("fsrs_difficulty", 5.0)), 1.0), 10.0)
+                s_score = min(math.log1p(s) / math.log1p(365), 1.0)
+                return round(0.6 * s_score + 0.4 * (10.0 - d) / 9.0, 3)
+            except (KeyError, TypeError, ValueError):
+                pass
         rep_score = min(self.repetitions / 6.0, 1.0)
         ease_score = (self.ease_factor - 1.3) / (2.5 - 1.3)
         ease_score = max(0.0, min(1.0, ease_score))

@@ -238,7 +238,10 @@ class GradeIn(BaseModel):
 
 @app.post("/api/review/grade")
 async def review_grade(body: GradeIn):
-    """给一张卡打回忆质量分(0 忘 / 3 勉强 / 4 记住 / 5 轻松),SM-2 推下一次间隔。"""
+    """给一张卡打回忆质量分(0 忘 / 3 勉强 / 4 记住 / 5 轻松),默认 SM-2 推间隔。
+
+    在 ``signals`` 里传 ``{"algorithm": "fsrs6"}`` 可为该卡启用 FSRS-6 调度。
+    """
     store = _store()
     if store is None:
         raise HTTPException(503, "知识库未装配,复习状态无处可存")
