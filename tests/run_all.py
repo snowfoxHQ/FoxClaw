@@ -42,6 +42,7 @@ TESTS = [
     ("test_eval_dataset.py", "版本化评测集(manifest 校验和/tuning+holdout 分层/逐用例 diff)"),
     ("test_failure_attribution.py", "离线失败聚类归因(真实轨迹/日志/报告/脱敏/两版对比)"),
     ("test_adopt_criteria.py", "预注册采纳准则与影子规则签核(校验和/门槛/三态决策)"),
+    ("test_daily_brief.py", "财务每日简报与待办确认队列(审批分离/幂等/守门人)"),
     ("test_parallel_dispatch.py", "M2 · 并行子 Agent(fork-join/隔离/并发安全)"),
     ("test_governance_middleware.py", "M3 · 治理中间件(框架无关/装饰器/审计)"),
     ("test_memory_recall.py", "M4 · 记忆隔离召回完整性(根治)"),
