@@ -4,7 +4,7 @@
 """
 import contextvars
 
-from ...core.execution_context import _active_tc
+from ...core.execution_context import _active_tc  # noqa: F401
 from ...core.thought_chain import ThoughtNode
 from ...harness.harness import HarnessResult
 

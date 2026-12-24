@@ -202,5 +202,4 @@ class CuaPlanner:
                 frame_id=frame_id, cancel_check=cancel_check):
             if cancel_check is not None and cancel_check():
                 return
-            for cmd in parser.feed(chunk):
-                yield cmd
+            yield from parser.feed(chunk)

@@ -20,7 +20,6 @@ import math
 import os
 import re
 from dataclasses import dataclass, field
-from typing import Any
 
 ENV_ENABLED = "FOXCLAW_TASK_SEMANTICS"
 

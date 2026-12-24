@@ -1,7 +1,7 @@
 """CUA 双轨桌面操控：模型缺失/失败回退标准链路，有模型走两阶段确认闭环。"""
 import pytest
 
-from foxclaw.desktop.cua import CuaConfig, CuaEngine, GateEvent, CuaProposal
+from foxclaw.desktop.cua import CuaConfig, CuaEngine, CuaProposal
 from foxclaw.skills.cua_act import cua_act
 
 pytestmark = pytest.mark.anyio

@@ -2,7 +2,7 @@
 import base64
 import io
 
-from foxclaw.desktop.cua_backends import BackendRegistry, TIER_LOCAL, TIER_STRONGEST
+from foxclaw.desktop.cua_backends import BackendRegistry, TIER_LOCAL
 from foxclaw.desktop.cua_api_backends import build_backend, default_registry
 from foxclaw.desktop.cua_backend_engine import BackendEngine
 

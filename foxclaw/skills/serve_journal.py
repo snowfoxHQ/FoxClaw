@@ -3,13 +3,13 @@
 只记录 FoxClaw 客户端可控证据；不推断 Serve 服务端是否已原子执行。
 未注入 db_path 时退化为进程内日志，保持既有 standalone 调用方兼容。
 """
-from __future__ import annotations 
+from __future__ import annotations
 
-import hashlib 
-import json 
-import os 
-import threading 
-import time 
+import hashlib
+import json
+import os
+import threading
+import time
 from typing import Any
 from ..core.sqlite_conn import connection as _sqlite_conn ,initialized_connection as _sqlite_init
 
@@ -33,7 +33,7 @@ def fingerprint (value :Any )->str :
 
 class ServeExecutionJournal :
     def __init__ (self ,db_path :str |None =None ):
-        self .db_path =str (db_path )if db_path else None 
+        self .db_path =str (db_path )if db_path else None
         self ._lock =threading .RLock ()
         self ._items :dict [str ,dict [str ,Any ]]={}
         self ._pending :dict [str ,dict [str ,Any ]]={}
@@ -91,14 +91,14 @@ class ServeExecutionJournal :
         with self ._lock :
             if not self .db_path :
                 entry =self ._items .get (cid )
-                return dict (entry )if entry else None 
+                return dict (entry )if entry else None
             with self ._conn ()as conn :
                 row =conn .execute (
                 "SELECT contract_id,idempotency_key,task_id,skill_id,"
                 "binding_fingerprint,grant,steps,steps_fingerprint,state,outcome,"
                 "evidence,evidence_fingerprint,reason,created_at,updated_at "
                 "FROM serve_execution_journal WHERE contract_id=?",(cid ,)).fetchone ()
-            return self ._row (row )if row else None 
+            return self ._row (row )if row else None
 
     def reserve (self ,contract_id :str ,*,idempotency_key :str ,task_id :str ,
     skill_id :str ,binding_fingerprint :str )->tuple [bool ,str ]:
@@ -147,15 +147,15 @@ class ServeExecutionJournal :
     skill_id :str ,idempotency_key :str )->bool :
         entry =self .get (contract_id )
         if not entry or not entry .get ("binding_fingerprint"):
-            return False 
+            return False
         expected =fingerprint ({
         "contract_id":str (contract_id or ""),"task_id":str (task_id or ""),
         "skill_id":str (skill_id or ""),
         "idempotency_key":str (idempotency_key or ""),
         })
-        return str (entry .get ("binding_fingerprint")or "")==expected 
+        return str (entry .get ("binding_fingerprint")or "")==expected
 
-    @staticmethod 
+    @staticmethod
     def _pending_fingerprint (contract_id :str ,*,task_id :str ,
     skill_id :str ,idempotency_key :str )->str :
         return fingerprint ({
@@ -176,13 +176,13 @@ class ServeExecutionJournal :
             if not self .db_path :
                 old =self ._pending .get (cid )
                 if old and old .get ("binding_fingerprint")!=fp :
-                    return False 
+                    return False
                 self ._pending [cid ]={
                 "task_id":str (task_id or ""),"skill_id":str (skill_id or ""),
                 "idempotency_key":str (idempotency_key or ""),
                 "binding_fingerprint":fp ,"updated_at":now ,
                 }
-                return True 
+                return True
             sql ="""
                 INSERT INTO serve_pending_bindings
                     (contract_id,task_id,skill_id,idempotency_key,binding_fingerprint,updated_at)
@@ -197,7 +197,7 @@ class ServeExecutionJournal :
             with self ._conn ()as conn :
                 cur =conn .execute (sql ,(cid ,str (task_id or ""),str (skill_id or ""),
                 str (idempotency_key or ""),fp ,now ))
-            return cur .rowcount ==1 
+            return cur .rowcount ==1
 
     def pending_binding_matches (self ,contract_id :str ,*,task_id :str ,
     skill_id :str ,idempotency_key :str )->bool :
@@ -215,10 +215,10 @@ class ServeExecutionJournal :
                     "SELECT binding_fingerprint FROM serve_pending_bindings "
                     "WHERE contract_id=?",(cid ,)).fetchone ()
         if row is None :
-            return True 
+            return True
         if isinstance (row ,dict ):
-            return str (row .get ("binding_fingerprint")or "")==expected 
-        return str (row [0 ]or "")==expected 
+            return str (row .get ("binding_fingerprint")or "")==expected
+        return str (row [0 ]or "")==expected
 
     def _update (self ,contract_id :str ,*,allowed_states :set [str ]|None =None ,
     **fields )->bool :
@@ -228,17 +228,17 @@ class ServeExecutionJournal :
             if not self .db_path :
                 entry =self ._items .get (cid )
                 if entry is None :
-                    return False 
+                    return False
                 if allowed_states and entry .get ("state")not in allowed_states :
-                    return False 
+                    return False
                 entry .update (fields )
-                entry ["updated_at"]=now 
-                return True 
+                entry ["updated_at"]=now
+                return True
             stored =dict (fields )
             for key in ("steps","evidence"):
                 if key in stored and not isinstance (stored [key ],str ):
                     stored [key ]=json .dumps (stored [key ],ensure_ascii =False ,default =str )
-            stored ["updated_at"]=now 
+            stored ["updated_at"]=now
             columns =",".join (f"{key }=?"for key in stored )
             sql =f"UPDATE serve_execution_journal SET {columns } WHERE contract_id=?"
             params =list (stored .values ())+[cid ]
@@ -248,7 +248,7 @@ class ServeExecutionJournal :
                 params .extend (sorted (allowed_states ))
             with self ._conn ()as conn :
                 cur =conn .execute (sql ,params )
-            return cur .rowcount ==1 
+            return cur .rowcount ==1
 
     def complete_claim (self ,contract_id :str ,grant :str ,steps :list )->bool :
         return self ._update (contract_id ,allowed_states ={"claiming"},
@@ -277,9 +277,9 @@ class ServeExecutionJournal :
         state =str (entry .get ("state")or "")
         efp =str (entry .get ("evidence_fingerprint")or "")
         if state =="reported":
-            return False ,"already_reported",efp 
+            return False ,"already_reported",efp
         if state in {"reporting","uncertain"}and efp and entry .get ("evidence"):
-            return True ,"reuse_evidence",efp 
+            return True ,"reuse_evidence",efp
         if state not in {"claimed","executing"}:
             return False ,"journal_state:"+state ,""
         if str (entry .get ("grant")or "")!=str (grant or ""):
@@ -295,12 +295,12 @@ class ServeExecutionJournal :
         evidence_fingerprint =efp ,reason ="")
         if not ok :
             return False ,"journal_state_changed",""
-        return True ,"",efp 
+        return True ,"",efp
 
     def report_payload (self ,contract_id :str )->dict [str ,Any ]|None :
         entry =self .get (contract_id )
         if not entry or not entry .get ("evidence_fingerprint"):
-            return None 
+            return None
         return {"grant":entry .get ("grant")or "","outcome":entry .get ("outcome")or "",
         "evidence":entry .get ("evidence")or {}}
 

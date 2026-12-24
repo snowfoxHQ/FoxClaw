@@ -6,7 +6,6 @@ import pytest
 
 from foxclaw.desktop.cua_runtime import CuaRuntime, parse_command_lines
 from foxclaw.desktop.cua_decider import CuaDecider
-from foxclaw.desktop.cua_instant import InstantCommandMatcher
 from foxclaw.desktop.cua_planner import CuaPlanner
 from foxclaw.desktop.cua_takeover import (PhysicalInputMonitor, TakeoverController,
                                           TakeoverDetector)
@@ -241,7 +240,6 @@ async def test_api_wiring_lease_frame_stream_instant_plan_and_takeover(monkeypat
     boundary = _Boundary()
     planner = CuaPlanner(stream_fn=lambda m: iter(['type "hello"\n']))
     rt = _runtime(boundary, planner=planner)
-    clock = _Clock()
     monkeypatch.setattr(_api, "os_instance",
                         lambda: type("OS", (), {"frame_stream": rt.frame_stream,
                                                 "cua_runtime": rt})())

@@ -6,15 +6,11 @@ import pytest
 
 from foxclaw.desktop.cua_api_backends import build_backend, default_registry
 from foxclaw.desktop.cua_backend_engine import BackendEngine
-from foxclaw.desktop.cua_backends import BackendRegistry
 from foxclaw.desktop.cua_commands import parse_command_line
 from foxclaw.desktop.cua_runtime import CuaRuntime, parse_command_lines
 from foxclaw.desktop.cua_wait import (match_condition, normalize_condition,
                                       wait_until)
-from foxclaw.desktop.frame_stream import FrameStream
-from foxclaw.kernel.policy_gate import PolicyGate
 from foxclaw.skills.cua_stream import cua_stream_act
-from foxclaw.skills.observation import ObservationRules, evaluate_observation
 
 pytestmark = pytest.mark.anyio
 

@@ -2,9 +2,7 @@
 import asyncio
 import base64
 import io
-import time
 
-import pytest
 
 import foxclaw.api as _api
 from foxclaw.api.routes.desktop import CuaActPayload, desktop_cua_act

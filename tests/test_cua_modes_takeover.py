@@ -105,7 +105,6 @@ async def test_guide_and_dry_run_mode_in_stream_loop():
             self.calls = []
 
         async def __call__(self, action, args, **kwargs):
-            from foxclaw.skills.desktop import desktop_act as da
             self.calls.append((action, args, kwargs))
             return await real_desktop_act(
                 _gate(), lambda a, ar: asyncio.sleep(0, result={"ok": True}),
@@ -252,7 +251,6 @@ async def test_instant_command_still_goes_through_same_boundary():
             return {"ok": True}
 
     r = m.match("scroll down 2")
-    from foxclaw.desktop.cua_commands import CommandStreamParser
     out = await cua_stream_act(Boundary(), [r["command"]], plan_frame_id="f1",
                                current_frame_id_fn=lambda: "f1")
     assert out["status"] == "executed"

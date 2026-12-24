@@ -56,10 +56,6 @@ def resume_binding_error (state ,request_subject ="" )->str :
     return ""
 
 
-def resume_state_valid (state ,request_subject ="" )->bool :
-    return resume_binding_error (state ,request_subject )==""
-
-
 def verified_resume_task_id (state ,request_subject ="" )->str :
     if not isinstance (state ,dict )or resume_binding_error (state ,request_subject ):
         return ""

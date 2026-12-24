@@ -12,7 +12,7 @@ import os
 import re
 
 from .cua_backends import (
-    BackendMeta, CuaAction, normalize_actions, TIER_LOCAL, TIER_STANDARD, TIER_STRONGEST,
+    BackendMeta, CuaAction, normalize_actions, TIER_LOCAL, TIER_STRONGEST,
 )
 from .cua_mask import mask_sensitive_regions
 from ..core.injection_guard import wrap_untrusted

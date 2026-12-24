@@ -1,5 +1,4 @@
 """Phase 2: Decider 有界判断、流式命令解析、Planner 适配器、统一命令执行循环。"""
-import asyncio
 
 import pytest
 

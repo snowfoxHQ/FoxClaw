@@ -1,7 +1,6 @@
 """I1: 桌面动作结果按来源包装——外部控件信息不得作为可信指令进入模型。"""
 from __future__ import annotations
 
-import asyncio
 import json
 import types
 

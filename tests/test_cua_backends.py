@@ -1,9 +1,7 @@
 """可插拔 CUA 后端：统一动作空间、风险路由、失败分类、注册表。"""
-import pytest
 
 from foxclaw.desktop.cua_backends import (
-    BackendMeta, BackendRegistry, CuaAction, TIER_LOCAL, TIER_STRONGEST,
-    route_backend, normalize_actions, classify_cua_error,
+    BackendMeta, BackendRegistry, CuaAction, TIER_LOCAL, route_backend, normalize_actions, classify_cua_error,
     _CONTENT_FILTERED, _VERSION_DRIFT,
 )
 from foxclaw.core import failure_policy as fp
