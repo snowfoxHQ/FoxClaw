@@ -4,7 +4,7 @@ import PanelBox from './PanelBox.vue'
 import {
   panels, loadPanel, refreshPanel, desktopOpenLease, desktopRevokeLease,
   desktopCaptureFrame, desktopObserve, desktopRunInstant, desktopRunStream,
-  desktopConfirmPending, desktopRejectPending, desktopTakeover,
+  desktopRunPlan, desktopConfirmPending, desktopRejectPending, desktopTakeover,
 } from '../../stores/panels.js'
 
 const p = panels.desktop
@@ -14,6 +14,8 @@ const mode = ref('dry_run')
 const instant = ref('')
 const script = ref('')
 const showScript = ref(false)
+const planTask = ref('')
+const showPlan = ref(false)
 
 const leaseId = computed(() => p.lease?.lease_id || p.lease?.lease || '')
 const frameId = computed(() => p.frame?.frame_id || '')
@@ -44,6 +46,11 @@ const sendStream = () => run(async () => {
   if (!s) return
   await desktopRunStream(s, { lease_id: leaseId.value, mode: mode.value })
 }, 'stream')
+const sendPlan = () => run(async () => {
+  const task = planTask.value.trim()
+  if (!task) return
+  await desktopRunPlan(task, { mode: mode.value })
+}, 'plan')
 const takeover = () => run(() => desktopTakeover('cancel', { reason: 'panel' }), 'takeover')
 const resume = () => {
   if (!confirm('确认恢复计算机操控？未执行的命令不会自动续跑。')) return
@@ -156,6 +163,26 @@ const summary = (o) => {
             {{ busy === 'stream' ? '执行中…' : '提交命令流' }}
           </button>
           <span class="dk-tip">确认暂停后续行;拒绝或校验失败立即停止</span>
+        </div>
+      </div>
+      <div class="dk-bar">
+        <button class="dk-btn" @click="showPlan = !showPlan">
+          {{ showPlan ? '收起任务规划' : '+ 按任务规划执行' }}
+        </button>
+        <span class="dk-tip">只产候选命令并逐条过边界;未配置规划器不会调用模型</span>
+      </div>
+      <div v-if="showPlan" class="dk-script">
+        <textarea
+          v-model="planTask"
+          rows="3"
+          spellcheck="false"
+          placeholder="例如:在记事本里写下一条备忘并保存"
+        />
+        <div class="dk-bar">
+          <button class="dk-btn go" :disabled="!frameId || !planTask.trim() || busy" @click="sendPlan">
+            {{ busy === 'plan' ? '规划执行中…' : '开始规划执行' }}
+          </button>
+          <span class="dk-tip">画面变化会丢弃未执行命令</span>
         </div>
       </div>
     </div>

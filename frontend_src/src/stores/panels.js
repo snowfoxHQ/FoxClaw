@@ -408,6 +408,9 @@ export const desktopRunInstant = (text, opts = {}) =>
 export const desktopRunStream = (script, opts = {}) =>
   runCua({ script, ...opts }, desktopApi.cuaStream)
 
+export const desktopRunPlan = (task, opts = {}) =>
+  runCua({ task, ...opts }, desktopApi.cuaPlan)
+
 export async function desktopConfirmPending(card) {
   const p = panels.desktop
   if (!card || card.state !== 'pending') return
