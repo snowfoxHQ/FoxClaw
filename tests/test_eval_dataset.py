@@ -7,6 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from evals.golden import runner
+from evals.verdict import check_ok
 
 
 def test_manifest_integrity_and_splits(tmp_path):
@@ -53,7 +54,7 @@ def test_runner_split_isolation_and_diff():
     assert tuning["embedding_modes"]
     assert tuning["offline"] is True and tuning["llm"] == "not-invoked"
     assert tuning["passed"] + sum(1 for c in tuning["cases"] if not c["ok"]) == tuning["total"]
-    assert all(c["ok"] == runner._check_ok(c["expected"], c["status"]) for c in tuning["cases"])
+    assert all(c["ok"] == check_ok(c["expected"], c["status"]) for c in tuning["cases"])
     assert all(c["split"] == "tuning" for c in tuning["cases"])
 
     base = {"eval_set": {"version": "v1.0.0", "split": "tuning"}, "code_commit": "aaaa",

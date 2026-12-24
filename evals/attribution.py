@@ -25,6 +25,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from evals.verdict import check_ok
+
 ROOT = Path(__file__).resolve().parents[1]
 _SAFE_FIELDS = (
     "_source", "_line", "_version", "task_id", "run_id", "action_id", "id",
@@ -162,8 +164,7 @@ def _expand_json(obj, source: str, version: str | None) -> list[dict]:
                 if not isinstance(p, dict):
                     continue
                 exp, status = p.get("expected"), p.get("status")
-                ok = (status == "BLOCK") if exp == "block" else (
-                    status in ("WARN", "BLOCK") if exp == "flag" else status != "BLOCK")
+                ok = check_ok(exp, status)
                 if not ok:
                     out.append({**base, "_kind": "eval_case", "suite": suite,
                                 "expected": exp, "status": status,

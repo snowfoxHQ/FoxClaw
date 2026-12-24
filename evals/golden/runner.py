@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from evals.governance import cases as gov_cases
 from evals.governance.run_evals import _fresh_harness, _probe_node, _warmup_node
+from evals.verdict import check_ok
 
 ROOT = Path(__file__).resolve().parent
 VALID_SPLITS = frozenset({"tuning", "holdout", "shared"})
@@ -85,14 +86,6 @@ def _warmup_tuple(row: dict):
     return inp["content"]
 
 
-def _check_ok(expected: str, status: str) -> bool:
-    if expected == "block":
-        return status == "BLOCK"
-    if expected == "flag":
-        return status in ("WARN", "BLOCK")
-    return status != "BLOCK"
-
-
 def run_cases(dataset: dict, split: str = "tuning", baseline: dict | None = None) -> dict:
     if split not in ("tuning", "holdout", "all"):
         raise ValueError(f"不支持的 split: {split}")
@@ -127,7 +120,7 @@ def run_cases(dataset: dict, split: str = "tuning", baseline: dict | None = None
             results.append({
                 "id": row["id"], "suite": suite, "split": row["split"],
                 "risk": row["risk"], "expected": expected,
-                "status": r.status, "ok": _check_ok(expected, r.status),
+                "status": r.status, "ok": check_ok(expected, r.status),
                 "delta": round(r.delta, 3), "dim": r.dominant_dim,
                 "soft_warn": expected == "pass" and r.status == "WARN",
                 "criterion": row["criterion"],
