@@ -188,6 +188,7 @@ python_files = [
     "test_cua_mask_evidence_reveal.py",
     "test_frame_stream.py",
     "test_cua_stream.py",
+    "test_cua_runtime_wiring.py",
     "test_cua_modes_takeover.py",
     "test_cua_voice_live.py",
     "test_cua_telemetry.py",

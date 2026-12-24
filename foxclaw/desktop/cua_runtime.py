@@ -1,0 +1,252 @@
+"""生产接线：观察流变化门控、流式规划命令循环、即时指令与用户接管。
+
+模型/调用方只产候选命令；所有命令仍逐条经过 desktop_act 授权边界，
+拒绝/无效/画面变化/用户接管立即停，不重试、不替换。
+"""
+from __future__ import annotations
+
+import threading
+from contextlib import contextmanager
+
+from .cua_commands import CommandStreamParser, ParsedCommand
+from .cua_decider import CuaDecider
+from .cua_instant import InstantCommandMatcher
+from .cua_takeover import (PhysicalInputMonitor, TakeoverController,
+                           TakeoverDetector, TakeoverSignal)
+from .frame_stream import ChangeGate
+from ..skills.cua_stream import cua_stream_act
+
+_MAX_LINES = 64
+_MAX_LINE_LEN = 4096
+
+
+def parse_command_lines(script: str = "", commands=None) -> tuple[list[ParsedCommand], str]:
+    """把脚本文本/命令列表解析为受限命令流；超限直接拒绝，不猜测。"""
+    if script and commands:
+        return [], "script 与 commands 不能同时提供"
+    lines = []
+    if commands is not None:
+        if not isinstance(commands, list) or len(commands) > _MAX_LINES:
+            return [], f"命令条数超过上限 {_MAX_LINES}"
+        for item in commands:
+            if not isinstance(item, str) or "\n" in item or "\r" in item \
+                    or len(item) > _MAX_LINE_LEN:
+                return [], "命令格式或长度无效"
+            lines.append(item)
+    elif script:
+        if len(script) > _MAX_LINES * _MAX_LINE_LEN:
+            return [], "脚本文本超过上限"
+        lines = [s for s in script.replace("\r\n", "\n").split("\n") if s.strip()]
+        if len(lines) > _MAX_LINES:
+            return [], f"命令条数超过上限 {_MAX_LINES}"
+    if not lines:
+        return [], "未提供命令"
+    parser = CommandStreamParser(max_line_len=_MAX_LINE_LEN)
+    out = []
+    for line in lines:
+        out.extend(parser.feed(line + "\n"))
+    return out, ""
+
+
+class CuaRuntime:
+    """把已实现的观察流/变化门控/规划器/命令循环/接管接成可用运行态。"""
+
+    def __init__(self, *, desktop_act, frame_stream, planner=None,
+                 validator=None, decider=None, takeover=None, detector=None,
+                 monitor_factory=None, change_gate=None, instant=None):
+        self.desktop_act = desktop_act
+        self.frame_stream = frame_stream
+        self.planner = planner
+        self.validator = validator
+        self.decider = decider or CuaDecider()
+        self.takeover = takeover or TakeoverController()
+        self.detector = detector or TakeoverDetector()
+        self.change_gate = change_gate or ChangeGate()
+        self.instant = instant or InstantCommandMatcher()
+        self._monitor_factory = monitor_factory
+        self._monitor = None
+        self._pinned = False
+        self._lock = threading.Lock()
+
+    @property
+    def monitor(self):
+        return self._monitor
+
+    def start_monitor(self, mode: str = "drive", *, pinned: bool = False) -> bool:
+        """按需启动物理输入轮询器（默认不随进程启动）；双 Esc 全模式生效。"""
+        from .cua_modes import VALID_MODES
+        if mode and str(mode) not in VALID_MODES:
+            return False
+        with self._lock:
+            if self._monitor is not None and self._monitor.is_running():
+                if getattr(self._monitor, "mode", "") == mode:
+                    if pinned:
+                        self._pinned = True
+                    return False
+                self._stop_monitor_locked()
+            factory = self._monitor_factory or (
+                lambda d, c, mode: PhysicalInputMonitor(d, c, mode=mode))
+            mon = factory(self.detector, self.takeover, mode=mode)
+            self._monitor = mon
+            self._pinned = bool(pinned)
+            try:
+                mon.start()
+            except Exception:
+                self._monitor = None
+                self._pinned = False
+                return False
+            return True
+
+    def _stop_monitor_locked(self) -> None:
+        mon = self._monitor
+        self._monitor = None
+        self._pinned = False
+        if mon is not None:
+            try:
+                mon.stop()
+            except Exception:
+                pass
+
+    def stop_monitor(self) -> bool:
+        with self._lock:
+            had = self._monitor is not None
+            self._stop_monitor_locked()
+            return had
+
+    @contextmanager
+    def _monitoring(self, mode: str, enabled: bool):
+        started = False
+        if enabled and mode:
+            started = self.start_monitor(mode)
+        try:
+            yield
+        finally:
+            if started and not self._pinned:
+                self.stop_monitor()
+
+    def request_takeover(self, reason: str = "api") -> dict:
+        sig = self.takeover.request(TakeoverSignal(kind="user_input", action="pause",
+                                                   detail=str(reason or "api")))
+        return {"ok": True, "status": "takeover", "kind": sig.kind,
+                "reason": self.takeover.reason()}
+
+    def resume(self, *, confirmed: bool = False) -> dict:
+        if not confirmed:
+            return {"ok": False, "denied": True,
+                    "reason": "用户接管恢复需要显式确认"}
+        ok = self.takeover.resume(confirmed=True)
+        return {"ok": ok, "status": "resumed" if ok else "not_cancelled"}
+
+    def status(self) -> dict:
+        with self._lock:
+            running = self._monitor is not None and self._monitor.is_running()
+        return {"cancelled": self.takeover.is_cancelled(),
+                "reason": self.takeover.reason(),
+                "monitor_running": running,
+                "planner_active": bool(self.planner is not None and self.planner.active())}
+
+    def current_frame_id(self, lease_id: str) -> str:
+        if not lease_id or not self.frame_stream.lease_valid(lease_id):
+            return ""
+        return self.frame_stream.latest_frame_id(lease_id)
+
+    async def capture_frame(self, lease_id: str, *, force: bool = False) -> dict:
+        """采集授权帧并生成变化门控唤醒；只返回公开元数据，不返回原始图像。"""
+        rec = await self.frame_stream.capture_frame(lease_id, force=force)
+        if rec is None:
+            return {"ok": False, "status": "no_new_frame",
+                    "frame_id": self.current_frame_id(lease_id)}
+        event = self.frame_stream.make_gate_event(rec)
+        wake = self.change_gate.consume(event, waiting=True, authorized=True) if event else None
+        return {"ok": True, "frame_id": rec.frame_id, "public": rec.public(),
+                "change": event, "wakeup": wake}
+
+    async def run_commands(self, commands, *, plan_frame_id: str,
+                           current_frame_id_fn=None, session: str = "",
+                           mode: str = "", task_context=None,
+                           monitor: bool = True, **act_kwargs) -> dict:
+        if self.takeover.is_cancelled():
+            return {"ok": False, "status": "cancelled",
+                    "reason": "用户接管已激活，需显式确认恢复",
+                    "results": [], "trace": [{"event": "cancelled"}]}
+        with self._monitoring(mode, monitor):
+            return await cua_stream_act(
+                self.desktop_act, commands, plan_frame_id=plan_frame_id,
+                current_frame_id_fn=current_frame_id_fn, decider=self.decider,
+                takeover=self.takeover, validator=self.validator,
+                task_context=task_context, session=session, mode=mode,
+                **act_kwargs)
+
+    async def run_instant(self, text: str, *, frame_id: str,
+                          session: str = "", mode: str = "",
+                          monitor: bool = True) -> dict:
+        matched = self.instant.match(text)
+        if matched is None:
+            return {"ok": False, "status": "no_match",
+                    "reason": "即时命令未命中，不猜测"}
+        return await self.run_commands(
+            [matched["command"]], plan_frame_id=frame_id,
+            current_frame_id_fn=lambda: frame_id,
+            session=session, mode=mode, monitor=monitor)
+
+    async def plan_and_run(self, *, frame_id: str, task_goal: str,
+                           frame_summary: str = "", history=None,
+                           session: str = "", mode: str = "",
+                           monitor: bool = True) -> dict:
+        if self.planner is None or not self.planner.active():
+            return {"ok": False, "status": "planner_unavailable",
+                    "reason": "规划器未配置，不调用模型"}
+        if self.takeover.is_cancelled():
+            return {"ok": False, "status": "cancelled",
+                    "reason": "用户接管已激活，需显式确认恢复",
+                    "results": [], "trace": [{"event": "cancelled"}]}
+        with self._monitoring(mode, monitor):
+            commands = list(self.planner.commands(
+                task_goal, frame_id=frame_id, frame_summary=frame_summary,
+                history=history, cancel_check=self.takeover.is_cancelled))
+            if self.takeover.is_cancelled():
+                return {"ok": False, "status": "cancelled",
+                        "reason": "用户接管/急停取消",
+                        "results": [], "trace": [{"event": "cancelled"}]}
+            if not commands:
+                return {"ok": True, "status": "empty_plan",
+                        "results": [], "trace": []}
+            return await cua_stream_act(
+                self.desktop_act, commands, plan_frame_id=frame_id,
+                current_frame_id_fn=lambda: frame_id, decider=self.decider,
+                takeover=self.takeover, validator=self.validator,
+                session=session, mode=mode)
+
+
+def default_validator(desktop_service):
+    """生产用确定性元素重查：直接同步枚举 UIA 树，不返回给模型。"""
+    from .uia import ui_tree_sync
+
+    def _tree(target: str = "") -> dict:
+        try:
+            return ui_tree_sync(target)
+        except Exception:
+            return {"ok": False}
+
+    return _tree
+
+
+def build_cua_runtime(os_inst, *, planner=None, monitor_factory=None) -> CuaRuntime:
+    """在能力中枢按现有服务装配 CUA 运行态（不发网络请求、不启线程）。"""
+    from .cua_planner import CuaPlanner, PlannerConfig
+    from .cua_locate import ElementValidator
+
+    cfg = PlannerConfig.from_env()
+    _planner = planner if planner is not None else (
+        CuaPlanner(cfg) if cfg.configured else None)
+    return CuaRuntime(
+        desktop_act=os_inst.desktop_act,
+        frame_stream=os_inst.frame_stream,
+        planner=_planner,
+        validator=ElementValidator(tree_fn=default_validator(os_inst.desktop_service)),
+        monitor_factory=monitor_factory,
+    )
+
+
+__all__ = ["CuaRuntime", "parse_command_lines", "default_validator",
+           "build_cua_runtime"]

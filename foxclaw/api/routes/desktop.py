@@ -3,6 +3,7 @@ from pydantic import BaseModel
 
 import foxclaw.api as _api
 from ...skills.observation import screen_capture_request
+from ...desktop.cua_runtime import parse_command_lines
 from .. import app
 
 
@@ -122,6 +123,168 @@ async def desktop_cua_act(p: CuaActPayload):
         pending_actions=p.pending_actions, risk_hint=p.risk, backend=p.backend,
         confirmed=p.confirmed, confirm_nonce=p.confirm_nonce, session=p.session,
         mode=p.mode)
+
+
+class ObserveLeasePayload(BaseModel):
+    scope: str = "full"
+    ttl: float | None = None
+
+
+class ObserveFramePayload(BaseModel):
+    lease_id: str
+    force: bool = False
+
+
+class CuaStreamPayload(BaseModel):
+    frame_id: str
+    decision_id: str = ""
+    lease_id: str = ""
+    script: str = ""
+    commands: list = []
+    mode: str = ""
+    session: str = ""
+
+
+class CuaInstantPayload(BaseModel):
+    text: str
+    frame_id: str
+    decision_id: str = ""
+    mode: str = ""
+    session: str = ""
+
+
+class CuaPlanPayload(BaseModel):
+    frame_id: str
+    decision_id: str = ""
+    task: str = ""
+    frame_summary: str = ""
+    history: list = []
+    mode: str = ""
+    session: str = ""
+
+
+class CuaTakeoverPayload(BaseModel):
+    action: str = "status"
+    reason: str = ""
+    confirmed: bool = False
+    mode: str = "drive"
+    pinned: bool = False
+
+
+def _cua_runtime(os_inst):
+    return getattr(os_inst, "cua_runtime", None)
+
+
+def _resolve_frame(os_inst, frame_id: str, decision_id: str = ""):
+    stream = getattr(os_inst, "frame_stream", None)
+    rec = (stream.resolve_authorized_frame(frame_id, decision_id=decision_id)
+           if stream is not None else None)
+    if rec is None:
+        return None, {"ok": False, "denied": True, "code": "frame_unbound",
+                      "reason": "frame_id 未绑定有效观察授权或 decision_id 不匹配，已拒绝"}
+    return rec, None
+
+
+@app.post("/api/desktop/observe/lease")
+async def desktop_observe_lease(p: ObserveLeasePayload):
+    """开启观察流租约：只返回授权元数据，不返回任何屏幕内容。"""
+    stream = getattr(_api.os_instance(), "frame_stream", None)
+    if stream is None:
+        return {"ok": False, "denied": True, "code": "observe_unavailable"}
+    return stream.open_lease(scope=p.scope, ttl=p.ttl)
+
+
+@app.delete("/api/desktop/observe/lease")
+async def desktop_observe_revoke(lease_id: str = ""):
+    stream = getattr(_api.os_instance(), "frame_stream", None)
+    if stream is None:
+        return {"ok": False, "denied": True, "code": "observe_unavailable"}
+    return {"ok": bool(stream.revoke_lease(lease_id)), "lease_id": lease_id}
+
+
+@app.post("/api/desktop/observe/frame")
+async def desktop_observe_frame(p: ObserveFramePayload):
+    """按授权租约采集帧并产出变化门控事件；只返回公开元数据，不返回原始图像。"""
+    rt = _cua_runtime(_api.os_instance())
+    if rt is None:
+        return {"ok": False, "denied": True, "code": "cua_runtime_unavailable"}
+    return await rt.capture_frame(p.lease_id, force=p.force)
+
+
+@app.post("/api/desktop/cua/stream")
+async def desktop_cua_stream(p: CuaStreamPayload):
+    """按已授权帧执行一行一条的候选命令；全部经同一 desktop_act 边界。"""
+    os_inst = _api.os_instance()
+    rec, err = _resolve_frame(os_inst, p.frame_id, p.decision_id)
+    if err:
+        return err
+    rt = _cua_runtime(os_inst)
+    if rt is None:
+        return {"ok": False, "denied": True, "code": "cua_runtime_unavailable"}
+    if p.lease_id and p.lease_id != rec.lease_id:
+        return {"ok": False, "denied": True, "code": "lease_mismatch",
+                "reason": "租约与帧不匹配，已拒绝"}
+    cmds, parse_err = parse_command_lines(p.script, p.commands)
+    if parse_err:
+        return {"ok": False, "denied": True, "code": "invalid_commands",
+                "reason": parse_err}
+    current_fn = (lambda: rt.current_frame_id(p.lease_id)) if p.lease_id \
+        else (lambda: rec.frame_id)
+    return await rt.run_commands(cmds, plan_frame_id=rec.frame_id,
+                                 current_frame_id_fn=current_fn,
+                                 session=p.session, mode=p.mode)
+
+
+@app.post("/api/desktop/cua/instant")
+async def desktop_cua_instant(p: CuaInstantPayload):
+    """本地即时指令：命中后仍经同一授权边界，未命中不猜测、不调用模型。"""
+    os_inst = _api.os_instance()
+    rec, err = _resolve_frame(os_inst, p.frame_id, p.decision_id)
+    if err:
+        return err
+    rt = _cua_runtime(os_inst)
+    if rt is None:
+        return {"ok": False, "denied": True, "code": "cua_runtime_unavailable"}
+    return await rt.run_instant(p.text, frame_id=rec.frame_id,
+                                session=p.session, mode=p.mode)
+
+
+@app.post("/api/desktop/cua/plan")
+async def desktop_cua_plan(p: CuaPlanPayload):
+    """可选流式规划器：只产候选命令，逐条经 desktop_act；未配置不调用模型。"""
+    os_inst = _api.os_instance()
+    rec, err = _resolve_frame(os_inst, p.frame_id, p.decision_id)
+    if err:
+        return err
+    rt = _cua_runtime(os_inst)
+    if rt is None:
+        return {"ok": False, "denied": True, "code": "cua_runtime_unavailable"}
+    return await rt.plan_and_run(frame_id=rec.frame_id, task_goal=p.task,
+                                 frame_summary=p.frame_summary, history=p.history,
+                                 session=p.session, mode=p.mode)
+
+
+@app.post("/api/desktop/cua/takeover")
+async def desktop_cua_takeover(p: CuaTakeoverPayload):
+    """用户接管/急停；恢复必须显式确认，不自动续跑剩余命令。"""
+    rt = _cua_runtime(_api.os_instance())
+    if rt is None:
+        return {"ok": False, "denied": True, "code": "cua_runtime_unavailable"}
+    act = str(p.action or "")
+    if act == "cancel":
+        return rt.request_takeover(p.reason)
+    if act == "resume":
+        return rt.resume(confirmed=p.confirmed)
+    if act == "status":
+        return rt.status()
+    if act == "monitor_on":
+        return {"ok": rt.start_monitor(p.mode, pinned=p.pinned),
+                "status": rt.status()}
+    if act == "monitor_off":
+        return {"ok": True, "stopped": rt.stop_monitor(),
+                "status": rt.status()}
+    return {"ok": False, "denied": True, "code": "unknown_action",
+            "reason": "未知接管操作"}
 
 
 def _perceive_resp(r) -> dict:

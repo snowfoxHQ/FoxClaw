@@ -218,6 +218,9 @@ class PhysicalInputMonitor:
         self._thread.start()
         return True
 
+    def is_running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
     def stop(self) -> None:
         self._stop.set()
         t = self._thread

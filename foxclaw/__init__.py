@@ -509,6 +509,12 @@ class Foxclaw :
         self .cua_act =partial (_cua_act ,self .desktop_act ,self .cua_engine )
         self .capabilities .register ("cua_act",self .cua_act )
 
+        # 生产接线:观察流变化门控/流式命令循环/即时指令/用户接管。
+        # 默认不启轮询线程、不调用模型;所有命令仍经上面 self.desktop_act 授权边界。
+        from .desktop .cua_runtime import build_cua_runtime
+        self .cua_runtime =build_cua_runtime (self )
+        self .capabilities .register ("cua_runtime",self .cua_runtime )
+
         # HKC 知识核心(vendor/hkc,同进程 DirectClient)。**惰性装配**:首次访问 self.hkc
         # 才装配——否则每次构造 OS 都会在 data_dir/hkc 开 4 个 SQLite 句柄,现有测试
         # rmtree(tmpdir) 时会踩 Windows WinError 32。缺依赖/装配失败时降级 None。

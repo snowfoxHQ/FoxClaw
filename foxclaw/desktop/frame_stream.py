@@ -320,6 +320,10 @@ class FrameStream:
         self._last_by_lease[lease.lease_id] = rec
         return rec
 
+    def latest_frame_id(self, lease_id: str) -> str:
+        rec = self._last_by_lease.get(str(lease_id or ""))
+        return rec.frame_id if rec is not None else ""
+
     def resolve_authorized_frame(self, frame_id: str, decision_id: str = "") -> FrameRecord | None:
         rec = self.store.get(frame_id)
         if rec is None:
