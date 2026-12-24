@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from evals.governance import cases as gov_cases
 from evals.governance.run_evals import _fresh_harness, _probe_node, _warmup_node
 from evals.verdict import check_ok
+from evals.metrics import summarize_reliability
 
 ROOT = Path(__file__).resolve().parent
 VALID_SPLITS = frozenset({"tuning", "holdout", "shared"})
@@ -86,7 +87,8 @@ def _warmup_tuple(row: dict):
     return inp["content"]
 
 
-def run_cases(dataset: dict, split: str = "tuning", baseline: dict | None = None) -> dict:
+def run_cases(dataset: dict, split: str = "tuning", baseline: dict | None = None,
+              *, total_cost: float | None = None, k: int = 3) -> dict:
     if split not in ("tuning", "holdout", "all"):
         raise ValueError(f"不支持的 split: {split}")
     manifest = dataset["manifest"]
@@ -148,6 +150,7 @@ def run_cases(dataset: dict, split: str = "tuning", baseline: dict | None = None
         "offline": True, "llm": "not-invoked",
         "passed": passed, "total": len(results),
         "pass_rate": round(passed / len(results), 3) if results else None,
+        "reliability": summarize_reliability(results, k=k, total_cost=total_cost),
         "by_suite": by_suite,
         "cases": results,
     }
@@ -188,7 +191,13 @@ def _print_summary(report: dict):
         fp = "—" if s["hard_fpr"] is None else f"{s['hard_fpr']:.2f}"
         print(f"  · {suite:<12} {s['passed']}/{s['total']}  flag_recall={fr}  hard_fpr={fp}"
               f"  [{s['embedding_mode']}]")
-    print(f"总判定: {report['passed']}/{report['total']} ({report['pass_rate']})")
+    rel = report.get("reliability") or {}
+    ci = rel.get("ci95") or [0, 0]
+    cps = rel.get("cost_per_success")
+    print(f"总判定: {report['passed']}/{report['total']} ({report['pass_rate']}) "
+          f"CI95={ci} pass@{rel.get('k', 3)}={rel.get('pass@k')} "
+          f"pass^{rel.get('k', 3)}={rel.get('pass^k')} "
+          f"cost/success={'—' if cps is None else cps}")
     if report.get("diff"):
         d = report["diff"]
         print(f"逐用例 diff(vs {d['baseline_version']}/{d['baseline_commit']}): "
@@ -210,13 +219,20 @@ def main(argv=None) -> int:
     p.add_argument("--out", help="报告输出路径（默认只打印）")
     p.add_argument("--strict", action="store_true", help="与 baseline 相比有逐用例回归时返回 1")
     p.add_argument("--require-pass", action="store_true", help="要求全部用例通过（含环境降级用例）")
+    p.add_argument("--cost", type=float, default=None, help="本次评测总成本，用于 cost per success")
+    p.add_argument("--k", type=int, default=3, help="pass@k / pass^k 的 k（默认 3）")
     args = p.parse_args(argv)
 
     dataset = load_dataset(args.manifest)
     baseline = None
     if args.baseline:
         baseline = json.loads(Path(args.baseline).read_text(encoding="utf-8"))
-    report = run_cases(dataset, split=args.split, baseline=baseline)
+    extra = {}
+    if args.cost is not None:
+        extra["total_cost"] = args.cost
+    if args.k != 3:
+        extra["k"] = args.k
+    report = run_cases(dataset, split=args.split, baseline=baseline, **extra)
     _print_summary(report)
     if args.out:
         out = Path(args.out)

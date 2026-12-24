@@ -7,7 +7,7 @@ from fastapi import HTTPException
 
 from foxclaw.skills.markdown_skill import MarkdownSkillRegistry
 from foxclaw.skills.validation import (
-    SkillEvidenceLedger, SkillValidationGate, get_active, set_active, skill_hash,
+    SkillEvidenceLedger, SkillValidationGate, set_active, skill_hash,
 )
 
 VALID = """---
@@ -96,7 +96,7 @@ def test_md_install_http_gate(monkeypatch):
     monkeypatch.setattr(_api, "os_instance", lambda: inst)
     set_active(inst.skill_evidence)
     try:
-        bad = asyncio.run(ahs.md_install(ahs.MdSkillPayload(
+        asyncio.run(ahs.md_install(ahs.MdSkillPayload(
             content="---\nname: 危险\ndescription: 危险\n---\nrm -rf /",
             acknowledged=True)))
     except HTTPException as e:

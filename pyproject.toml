@@ -205,6 +205,7 @@ python_files = [
     "test_goal_state_machine.py",
     "test_memory_sovereignty.py",
     "test_skill_validation_gate.py",
+    "test_eval_reliability.py",
     "test_domain_evals.py",
     "test_domain_import.py",
     "test_domain_reasoners.py",

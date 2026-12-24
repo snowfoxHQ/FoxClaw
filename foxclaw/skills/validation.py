@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-from .markdown_skill import MarkdownSkill, parse_skill_md
+from .markdown_skill import parse_skill_md
 from ..core.memory_admission import is_memory_poisoning
 
 _SANDBOX_PATTERNS = (
