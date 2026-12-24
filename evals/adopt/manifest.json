@@ -1,0 +1,7 @@
+{
+  "name": "adopt-criteria",
+  "version": "v1.0.0",
+  "criteria_file": "criteria.json",
+  "criteria_sha256": "130d74222a59d820c9c8216d0a6459be0f4005f9a91aa679b9037137b6ef7204",
+  "locked_at": "2026-12-24T16:47:16.911919+00:00"
+}

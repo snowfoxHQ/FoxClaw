@@ -152,6 +152,7 @@ testpaths = ["tests"]
 python_files = [
     "test_act_tool_loop_thread.py",
     "test_action_tiers.py",
+    "test_adopt_criteria.py",
     "test_agent_rules.py",
     "test_agent_lifecycle.py",
     "test_ahs_p2.py",

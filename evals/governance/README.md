@@ -64,3 +64,4 @@ benign 被 WARN 记为 `soft_fpr`(质量信号,非失败)。这是指标语义�
 
 - [`../golden/README.md`](../golden/README.md)：版本化评测集（manifest 校验和 + tuning/holdout 分层 + 逐用例 diff），日常调参只跑 tuning，发布前跑 holdout。
 - `python evals/attribution.py <日志或报告路径...> [--baseline 上一版归因.json] [--top 10]`：读取既有轨迹/日志/报告，按确定性标签输出失败聚类 Top N、按版本分布与脱敏样例，支持两版计数对比；不重跑、不调 LLM。
+- [`../adopt/README.md`](../adopt/README.md)：改动前锁定的采纳准则（sha256 绑定），改动后按 tuning/holdout/归因报告离线签核 ADOPT / REJECT / INSUFFICIENT，并可核对影子规则升迁是否与预注册门槛一致。
