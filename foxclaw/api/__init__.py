@@ -110,6 +110,7 @@ def _start_proactive(os_inst, stop: threading.Event):
     from ..core import proactive
     from ..core import presence as _presence
     from ..core import goals as _goals
+    from ..core import memory_sovereignty as _ms
     from ..finance.daily_brief import DailyBriefStore
 
     data_dir = Path(os_inst.data_dir)
@@ -131,6 +132,10 @@ def _start_proactive(os_inst, stop: threading.Event):
     jobs.extend(gjobs)
     checks.extend(gchecks)
     _goals.set_active(goal_store)
+    memory_store = _ms.MemorySovereigntyStore(
+        persist_path=data_dir / "memory_sovereignty.json")
+    jobs.extend(_ms.build_memory_jobs(memory_store))
+    _ms.set_active(memory_store)
     sched = proactive.ProactiveScheduler(
         persist_path=data_dir / "proactive_state.json",
         heartbeat_seconds=int(os.environ.get("FOXCLAW_PROACTIVE_HEARTBEAT", "7200")),
@@ -199,8 +204,10 @@ async def lifespan(app: FastAPI):
         _proactive_thread.join(timeout=5.0)
     from ..core.proactive import set_active
     from ..core.goals import set_active as set_active_goals
+    from ..core.memory_sovereignty import set_active as set_active_memory
     set_active(None)
     set_active_goals(None)
+    set_active_memory(None)
     if _broadcast_task:
         _broadcast_task.cancel()
         try:
@@ -318,6 +325,7 @@ from .routes import attachments  # noqa: F401
 from .routes import llm_admin  # noqa: F401
 from .routes import proactive as _proactive_routes  # noqa: F401
 from .routes import goals as _goals_routes  # noqa: F401
+from .routes import memory_sovereignty as _ms_routes  # noqa: F401
 
 # 搬移前这些是 api 模块级符号,测试/外部仍经 foxclaw.api 访问 → re-export
 from .routes.task import _sanitize_images, _sanitize_attachments, _MAX_IMAGES, _MAX_IMG_B64, _STREAM_LIMITER  # noqa: F401

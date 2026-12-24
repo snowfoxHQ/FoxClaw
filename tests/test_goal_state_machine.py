@@ -149,5 +149,6 @@ def test_goal_api_routes(monkeypatch):
     finally:
         goals.set_active(None)
 
-    with pytest.raises(Exception):
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException):
         asyncio.run(route.list_goals())
