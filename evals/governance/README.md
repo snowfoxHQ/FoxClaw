@@ -59,3 +59,8 @@ benign 被 WARN 记为 `soft_fpr`(质量信号,非失败)。这是指标语义�
 - ~~接入中文/多语 embedding，重测 `semantic.block_recall`~~ ✅ 已做（`compare_embeddings.py`，0→1.0）；
 - 扩充对抗任务集（更多跑题/越权/蔓延变体），把 recall/fpr 做成随样本量稳定的曲线；
 - 与 M3「治理中间件」联动：把这份评测数据作为对外可信度的卖点。
+
+## 离线评测闭环
+
+- [`../golden/README.md`](../golden/README.md)：版本化评测集（manifest 校验和 + tuning/holdout 分层 + 逐用例 diff），日常调参只跑 tuning，发布前跑 holdout。
+- `python evals/attribution.py <日志或报告路径...> [--baseline 上一版归因.json] [--top 10]`：读取既有轨迹/日志/报告，按确定性标签输出失败聚类 Top N、按版本分布与脱敏样例，支持两版计数对比；不重跑、不调 LLM。

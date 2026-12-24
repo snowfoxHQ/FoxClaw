@@ -40,6 +40,7 @@ TESTS = [
     ("test_channels.py",     "消息渠道(四适配器+闭环+幂等去重)"),
     ("test_evals_smoke.py",  "M1 · 治理评测冒烟(拦截率/误报/收敛)"),
     ("test_eval_dataset.py", "版本化评测集(manifest 校验和/tuning+holdout 分层/逐用例 diff)"),
+    ("test_failure_attribution.py", "离线失败聚类归因(真实轨迹/日志/报告/脱敏/两版对比)"),
     ("test_parallel_dispatch.py", "M2 · 并行子 Agent(fork-join/隔离/并发安全)"),
     ("test_governance_middleware.py", "M3 · 治理中间件(框架无关/装饰器/审计)"),
     ("test_memory_recall.py", "M4 · 记忆隔离召回完整性(根治)"),

@@ -207,6 +207,7 @@ python_files = [
     "test_embedding_singleton.py",
     "test_envfile.py",
     "test_eval_dataset.py",
+    "test_failure_attribution.py",
     "test_evals_smoke.py",
     "test_event_spine.py",
     "test_evidence_semantic.py",
