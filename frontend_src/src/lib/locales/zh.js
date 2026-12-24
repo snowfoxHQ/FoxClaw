@@ -4,6 +4,7 @@ export default {
   'nav.tasks': '定时任务',
   'nav.agents': '代理',
   'nav.tools': '技能·连接器',
+  'nav.desktop': '电脑操控',
   'nav.usage': '使用情况',
   'nav.knowledge': '学习库',
   'nav.review': '复习',

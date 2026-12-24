@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import { getJSON, getRaw, delJSON, patchJSON, postJSON } from '../api.js'
+import { getJSON, getRaw, delJSON, patchJSON, postJSON, desktopApi } from '../api.js'
 import { openDoc } from './app.js'
 
 const safe = (p) => p.then((v) => v, () => null)
@@ -16,6 +16,11 @@ export const panels = reactive({
     ingest: 'idle', ingestMsg: '', ingestErr: '',
   },
   memory: { state: 'idle', stats: {}, recent: [], prefs: [], pending: [] },
+  desktop: {
+    state: 'idle', status: null, takeover: null,
+    lease: null, frame: null, observe: null,
+    result: null, pending: [], error: '',
+  },
   review: {
     state: 'idle',
     stats: { cards: 0, learned: 0, fresh: 0, due: 0, avg_mastery: 0, load7: {}, risk: [] },
@@ -28,6 +33,16 @@ export const panels = reactive({
 })
 
 const LOADERS = {
+  async desktop(p) {
+    const [st, tk] = await Promise.all([
+      safe(desktopApi.status()),
+      safe(desktopApi.takeover('status')),
+    ])
+    p.status = st
+    p.takeover = tk
+    return !!(st || tk)
+  },
+
   async activity(p) {
     const [bus, traces, thought] = await Promise.all([
       safe(getJSON('/bus/history?limit=40')),
@@ -299,4 +314,142 @@ export async function openTokenReport() {
     meta: 'Token 消耗报告 · 实时生成',
     content: d.report || '(暂无报告)',
   })
+}
+
+const deskErr = (d) => (d && (d.reason || d.error)) || '桌面操控请求失败'
+
+export async function desktopOpenLease(scope = 'full') {
+  const p = panels.desktop
+  const d = await desktopApi.openLease(scope)
+  if (d?.ok) {
+    p.lease = d.lease || d
+    p.frame = null
+    p.observe = null
+    p.result = null
+    p.pending = []
+    p.error = ''
+  } else {
+    p.error = deskErr(d)
+  }
+  return d
+}
+
+export async function desktopRevokeLease() {
+  const p = panels.desktop
+  const id = p.lease?.lease_id || p.lease?.lease || ''
+  if (!id) return { ok: true }
+  const d = await desktopApi.revokeLease(id)
+  p.lease = null
+  p.frame = null
+  p.pending = []
+  p.result = null
+  p.error = d?.ok === false ? deskErr(d) : ''
+  return d
+}
+
+export async function desktopCaptureFrame(force = false) {
+  const p = panels.desktop
+  const leaseId = p.lease?.lease_id || p.lease?.lease || ''
+  if (!leaseId) throw new Error('先开启观察租约')
+  const d = await desktopApi.captureFrame(leaseId, force)
+  if (d?.ok) {
+    const pub = d.public || {}
+    p.frame = {
+      frame_id: d.frame_id || pub.frame_id || '',
+      decision_id: pub.decision_id || '',
+      change: d.change || null,
+      wakeup: d.wakeup || null,
+      public: pub,
+    }
+    p.error = ''
+  } else {
+    p.error = deskErr(d)
+  }
+  return d
+}
+
+export async function desktopObserve(source) {
+  const p = panels.desktop
+  const d = source === 'ocr' ? await desktopApi.ocr({ delta: true }) : await desktopApi.uitree({ delta: true })
+  p.observe = { source, allowed: !!d?.ok, wrapped: d?.wrapped || '', reason: d?.reason || '' }
+  if (!d?.ok) p.error = deskErr(d)
+  return d
+}
+
+function collectPending(d) {
+  const list = Array.isArray(d?.pending_actions) ? d.pending_actions : []
+  return list.filter((a) => a && a.confirm_nonce).map((a, i) => ({
+    id: `${a.decision_id || 'd'}-${i}`,
+    action: a.action || '',
+    args: a.args || {},
+    confirm_nonce: a.confirm_nonce,
+    expires_at: a.confirm_expires_at || 0,
+    state: 'pending',
+    result: '',
+  }))
+}
+
+async function runCua(body, runner) {
+  const p = panels.desktop
+  const frameId = p.frame?.frame_id || ''
+  if (!frameId) throw new Error('先采集授权帧')
+  const d = await runner({ frame_id: frameId, decision_id: p.frame?.decision_id || '', ...body })
+  p.result = d
+  p.pending = collectPending(d)
+  p.error = d?.ok === false && !p.pending.length ? deskErr(d) : ''
+  const tk = await safe(desktopApi.takeover('status'))
+  if (tk) p.takeover = tk
+  return d
+}
+
+export const desktopRunInstant = (text, opts = {}) =>
+  runCua({ text, ...opts }, desktopApi.cuaInstant)
+
+export const desktopRunStream = (script, opts = {}) =>
+  runCua({ script, ...opts }, desktopApi.cuaStream)
+
+export async function desktopConfirmPending(card) {
+  const p = panels.desktop
+  if (!card || card.state !== 'pending') return
+  if (card.expires_at && Date.now() / 1000 > card.expires_at) {
+    card.state = 'expired'
+    card.result = '确认码已过期'
+    return
+  }
+  card.state = 'running'
+  try {
+    const d = await desktopApi.act({
+      action: card.action,
+      args: card.args,
+      confirmed: true,
+      confirm_nonce: card.confirm_nonce,
+    })
+    card.confirm_nonce = ''
+    const ok = d && d.ok !== false && !d.denied && !d.needs_confirmation
+    card.state = ok ? 'done' : 'failed'
+    card.result = ok ? '已执行' : (d?.reason || d?.error || '未通过执行边界')
+  } catch (e) {
+    card.confirm_nonce = ''
+    card.state = 'failed'
+    card.result = e.message || '执行失败'
+  }
+  const tk = await safe(desktopApi.takeover('status'))
+  if (tk) p.takeover = tk
+}
+
+export function desktopRejectPending(card) {
+  if (!card || card.state !== 'pending') return
+  card.confirm_nonce = ''
+  card.state = 'rejected'
+  card.result = '已拒绝'
+}
+
+export async function desktopTakeover(action, extra = {}) {
+  const p = panels.desktop
+  const d = await desktopApi.takeover(action, extra)
+  const tk = await safe(desktopApi.takeover('status'))
+  if (tk) p.takeover = tk
+  else if (d?.status) p.takeover = d.status
+  p.error = d?.ok === false ? deskErr(d) : ''
+  return d
 }

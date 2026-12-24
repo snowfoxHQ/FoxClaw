@@ -6,6 +6,7 @@ import ActivityPanel from './panels/ActivityPanel.vue'
 import TasksPanel from './panels/TasksPanel.vue'
 import AgentsPanel from './panels/AgentsPanel.vue'
 import ToolsPanel from './panels/ToolsPanel.vue'
+import DesktopPanel from './panels/DesktopPanel.vue'
 import UsagePanel from './panels/UsagePanel.vue'
 import KnowledgePanel from './panels/KnowledgePanel.vue'
 import ReviewPanel from './panels/ReviewPanel.vue'
@@ -24,6 +25,7 @@ const PANELS = {
   tasks: TasksPanel,
   agents: AgentsPanel,
   tools: ToolsPanel,
+  desktop: DesktopPanel,
   usage: UsagePanel,
   knowledge: KnowledgePanel,
   review: ReviewPanel,

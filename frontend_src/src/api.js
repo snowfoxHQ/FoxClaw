@@ -80,3 +80,23 @@ export async function postFormRaw(path, form) {
   if (!r.ok) throw await toError(r, path)
   return r.json()
 }
+
+// 桌面观察与 CUA 端点：只传/取公开元数据与 wrapped 文本，不接触原始帧。
+export const desktopApi = {
+  status: () => getJSON('/desktop/status'),
+  uitree: ({ delta = false, target = '' } = {}) =>
+    getJSON(`/desktop/uitree?delta=${delta ? 'true' : 'false'}${target ? `&target=${encodeURIComponent(target)}` : ''}`),
+  ocr: ({ delta = false } = {}) =>
+    getJSON(`/desktop/ocr?delta=${delta ? 'true' : 'false'}`),
+  openLease: (scope = 'full') => postJSON('/desktop/observe/lease', { scope }),
+  revokeLease: (leaseId) =>
+    delJSON(`/desktop/observe/lease?lease_id=${encodeURIComponent(leaseId)}`),
+  captureFrame: (leaseId, force = false) =>
+    postJSON('/desktop/observe/frame', { lease_id: leaseId, force }),
+  cuaStream: (body) => postJSON('/desktop/cua/stream', body),
+  cuaInstant: (body) => postJSON('/desktop/cua/instant', body),
+  cuaPlan: (body) => postJSON('/desktop/cua/plan', body),
+  takeover: (action, extra = {}) =>
+    postJSON('/desktop/cua/takeover', { action, ...extra }),
+  act: (body) => postJSON('/desktop/act', body),
+}

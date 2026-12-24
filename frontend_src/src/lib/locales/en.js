@@ -4,6 +4,7 @@ export default {
   'nav.tasks': 'Scheduled',
   'nav.agents': 'Agents',
   'nav.tools': 'Skills · Connectors',
+  'nav.desktop': 'Computer Use',
   'nav.usage': 'Usage',
   'nav.knowledge': 'Library',
   'nav.review': 'Review',
