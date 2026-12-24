@@ -6,7 +6,7 @@ const safe = (p) => p.then((v) => v, () => null)
 
 export const panels = reactive({
   activity: { state: 'idle', events: [], traces: [], thought: null },
-  tasks: { state: 'idle', sched: {}, processes: [], procStats: {} },
+  tasks: { state: 'idle', sched: {}, processes: [], procStats: {}, selected: null, detail: null, detailState: 'idle', audit: null },
   agents: { state: 'idle', list: [], info: null },
   tools: { state: 'idle', skills: [], md: [], breakers: {} },
   usage: { state: 'idle', tokens: null, gateway: {}, metrics: null, slow: [] },
@@ -146,6 +146,27 @@ export async function loadPanel(id, force = false) {
 }
 
 export const refreshPanel = (id) => loadPanel(id, true)
+
+export async function openProcess(id) {
+  const p = panels.tasks
+  p.selected = id
+  p.detail = null
+  p.detailState = 'loading'
+  const [detail, audit] = await Promise.all([
+    safe(getJSON(`/processes/${encodeURIComponent(id)}`)),
+    safe(getJSON('/audit/verify')),
+  ])
+  p.detail = detail && !detail.error ? detail : null
+  p.audit = audit
+  p.detailState = p.detail ? 'ok' : 'error'
+}
+
+export function closeProcess() {
+  const p = panels.tasks
+  p.selected = null
+  p.detail = null
+  p.detailState = 'idle'
+}
 
 export async function toggleMdSkill(id, enabled) {
   await patchJSON(`/ahs/md-skills/${encodeURIComponent(id)}`, { enabled })
