@@ -166,6 +166,7 @@ class DailyBriefStore:
             rec = self.runtime.reconcile(external_records)
             items.extend(_reconcile_items(rec))
         with self._lock:
+            self._items.clear()
             for item in items:
                 prev = self._decided.get(item["id"])
                 if prev:
@@ -200,6 +201,11 @@ class DailyBriefStore:
                 "items": items,
             }
             return brief
+
+    def pending_items(self) -> list[dict]:
+        """当前未裁决的待办(供主动调度 heartbeat 巡检复用)。"""
+        with self._lock:
+            return [dict(i) for i in self._items.values() if i["status"] == "pending"]
 
     def decide(self, item_id: str, decision: str) -> dict:
         """批准或驳回一项待办；重复裁决返回 already_decided，不重复执行。"""

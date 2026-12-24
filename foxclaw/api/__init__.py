@@ -6,6 +6,7 @@ Foxclaw API — FastAPI 后端
 import os
 import asyncio
 import queue
+import threading
 from pathlib import Path
 from contextlib import asynccontextmanager
 
@@ -102,6 +103,51 @@ def _register_spine_projection(os_instance: Foxclaw):
     os_instance.event_spine.project(project)
 
 
+def _start_proactive(os_inst, stop: threading.Event):
+    """主动调度（默认关；FOXCLAW_PROACTIVE=1 开）：cron + heartbeat 后台守护线程。"""
+    if os.environ.get("FOXCLAW_PROACTIVE", "0").strip() not in ("1", "true", "True"):
+        return None
+    from ..core import proactive
+    from ..core import presence as _presence
+    from ..finance.daily_brief import DailyBriefStore
+
+    data_dir = Path(os_inst.data_dir)
+    quiet_raw = os.environ.get("FOXCLAW_PROACTIVE_QUIET", "").strip()
+    quiet = None
+    if "-" in quiet_raw:
+        try:
+            a, b = quiet_raw.split("-", 1)
+            quiet = (int(a), int(b))
+        except ValueError:
+            quiet = None
+    brief = DailyBriefStore(
+        os_inst.finance_runtime,
+        persist_path=data_dir / "brief_decisions.jsonl",
+    )
+    jobs, checks = proactive.build_finance_jobs(brief)
+    sched = proactive.ProactiveScheduler(
+        persist_path=data_dir / "proactive_state.json",
+        heartbeat_seconds=int(os.environ.get("FOXCLAW_PROACTIVE_HEARTBEAT", "7200")),
+        quiet_hours=quiet,
+        presence=_presence,
+        checks=checks,
+        jobs=jobs,
+    )
+    proactive.set_active(sched)
+
+    def _loop():
+        while not stop.wait(60.0):
+            try:
+                sched.tick()
+            except Exception:
+                pass
+
+    t = threading.Thread(target=_loop, daemon=True, name="foxclaw-proactive")
+    t.start()
+    print("[Foxclaw API] ✓ 主动调度已启动(cron + heartbeat)")
+    return t
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global _broadcast_task
@@ -133,6 +179,8 @@ async def lifespan(app: FastAPI):
     # 预热 HKC:开机后台加载知识核心(装配 + HKC 多语言 embedding 模型 + 搜索索引 over 全量 KU),
     # 免得"重启后第一次知识查询"触发冷装配卡 ~1 分钟。后台守护线程跑、不阻塞启动;失败静默。
     _prewarm_hkc(os_inst)
+    _proactive_stop = threading.Event()
+    _proactive_thread = _start_proactive(os_inst, _proactive_stop)
     if _foxclaw_mcp is not None:
         # 内置 MCP 服务器的 session_manager 需在 app lifespan 内 run()
         async with _foxclaw_mcp.session_manager.run():
@@ -140,6 +188,11 @@ async def lifespan(app: FastAPI):
             yield
     else:
         yield
+    _proactive_stop.set()
+    if _proactive_thread is not None and _proactive_thread.is_alive():
+        _proactive_thread.join(timeout=5.0)
+    from ..core.proactive import set_active
+    set_active(None)
     if _broadcast_task:
         _broadcast_task.cancel()
         try:
@@ -255,6 +308,7 @@ from .routes import attachments  # noqa: F401
 
 # ── 前端 LLM 管理(下拉式选模型 + 自定义):routes/llm_admin.py(import 即注册) ──────
 from .routes import llm_admin  # noqa: F401
+from .routes import proactive as _proactive_routes  # noqa: F401
 
 # 搬移前这些是 api 模块级符号,测试/外部仍经 foxclaw.api 访问 → re-export
 from .routes.task import _sanitize_images, _sanitize_attachments, _MAX_IMAGES, _MAX_IMG_B64, _STREAM_LIMITER  # noqa: F401

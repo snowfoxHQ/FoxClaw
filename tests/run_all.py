@@ -44,6 +44,7 @@ TESTS = [
     ("test_adopt_criteria.py", "预注册采纳准则与影子规则签核(校验和/门槛/三态决策)"),
     ("test_daily_brief.py", "财务每日简报与待办确认队列(审批分离/幂等/守门人)"),
     ("test_fsrs_scheduler.py", "FSRS-6 可选调度(默认 SM-2/单卡 opt-in/持久化兼容)"),
+    ("test_proactive_scheduler.py", "主动调度(cron+heartbeat/去重/静音/分级确认)"),
     ("test_parallel_dispatch.py", "M2 · 并行子 Agent(fork-join/隔离/并发安全)"),
     ("test_governance_middleware.py", "M3 · 治理中间件(框架无关/装饰器/审计)"),
     ("test_memory_recall.py", "M4 · 记忆隔离召回完整性(根治)"),
