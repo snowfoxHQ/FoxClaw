@@ -109,6 +109,7 @@ def _start_proactive(os_inst, stop: threading.Event):
         return None
     from ..core import proactive
     from ..core import presence as _presence
+    from ..core import goals as _goals
     from ..finance.daily_brief import DailyBriefStore
 
     data_dir = Path(os_inst.data_dir)
@@ -125,6 +126,11 @@ def _start_proactive(os_inst, stop: threading.Event):
         persist_path=data_dir / "brief_decisions.jsonl",
     )
     jobs, checks = proactive.build_finance_jobs(brief)
+    goal_store = _goals.GoalStore(persist_path=data_dir / "goals.json")
+    gjobs, gchecks = _goals.build_goal_jobs(goal_store)
+    jobs.extend(gjobs)
+    checks.extend(gchecks)
+    _goals.set_active(goal_store)
     sched = proactive.ProactiveScheduler(
         persist_path=data_dir / "proactive_state.json",
         heartbeat_seconds=int(os.environ.get("FOXCLAW_PROACTIVE_HEARTBEAT", "7200")),
@@ -192,7 +198,9 @@ async def lifespan(app: FastAPI):
     if _proactive_thread is not None and _proactive_thread.is_alive():
         _proactive_thread.join(timeout=5.0)
     from ..core.proactive import set_active
+    from ..core.goals import set_active as set_active_goals
     set_active(None)
+    set_active_goals(None)
     if _broadcast_task:
         _broadcast_task.cancel()
         try:
@@ -309,6 +317,7 @@ from .routes import attachments  # noqa: F401
 # ── 前端 LLM 管理(下拉式选模型 + 自定义):routes/llm_admin.py(import 即注册) ──────
 from .routes import llm_admin  # noqa: F401
 from .routes import proactive as _proactive_routes  # noqa: F401
+from .routes import goals as _goals_routes  # noqa: F401
 
 # 搬移前这些是 api 模块级符号,测试/外部仍经 foxclaw.api 访问 → re-export
 from .routes.task import _sanitize_images, _sanitize_attachments, _MAX_IMAGES, _MAX_IMG_B64, _STREAM_LIMITER  # noqa: F401
