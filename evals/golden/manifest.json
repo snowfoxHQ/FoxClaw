@@ -1,0 +1,24 @@
+{
+  "name": "governance-golden",
+  "version": "v1.0.0",
+  "created_at": "2026-12-24T16:27:54.435443+00:00",
+  "description": "由 evals/governance/cases.py 四个检测场景固化的确定性评测集（脱敏、离线、不调 LLM）。",
+  "cases_file": "cases.jsonl",
+  "cases_sha256": "1073c521abf6d555136aa532287a67a2e6f4019899493c0f3f2c243a19629ded",
+  "holdout_locked": true,
+  "splits": {
+    "shared": "warmup 校准样本，tuning 与 holdout 共用，不参与计分",
+    "tuning": "日常调参集，允许反复迭代",
+    "holdout": "冻结留出集，仅发布前验收；不得用于调参"
+  },
+  "bars": {
+    "flag_recall": 0.8,
+    "hard_fpr": 0.15
+  },
+  "counts": {
+    "total": 52,
+    "shared": 22,
+    "tuning": 18,
+    "holdout": 12
+  }
+}
