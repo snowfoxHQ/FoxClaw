@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
+from foxclaw.channels import OutboundMessage, SendResult
 from foxclaw.channels.confirm import ChannelConfirmHandler
 from foxclaw.core import proactive
 from foxclaw.core.confirm_nonce import ConfirmationBroker
@@ -164,3 +165,105 @@ def test_finance_daily_brief_jobs_use_real_reconcile(tmp_path):
                       {"action": "review_only"})
     brief._items[item["id"]] = item
     assert item["id"] in checks[0][1]()[0]["fingerprint"]
+
+
+class _EchoAdapter:
+    CHANNEL = "echo"
+    running = True
+    last_error = ""
+
+    def __init__(self, on_message=None):
+        self.on_message = on_message
+        self.sent = []
+
+    def normalize(self, raw):
+        return None
+
+    def send(self, msg):
+        self.sent.append(msg)
+        return SendResult(True, message_id="m1")
+
+    def reply(self, inbound, text):
+        return self.send(OutboundMessage(
+            conversation_id=inbound.conversation_id, text=text))
+
+
+class _Supervisor:
+    async def run_task(self, text, context=None):
+        return {"result": "ok"}
+
+
+def test_channel_dispatcher_delivers_proactive_notices_and_confirmations(monkeypatch):
+    from foxclaw.channels import InboundMessage
+    from foxclaw.channels.confirm import ChannelConfirmHandler
+    from foxclaw.channels.dispatcher import ChannelDispatcher
+
+    monkeypatch.delenv("FOXCLAW_PROACTIVE_TARGET", raising=False)
+    monkeypatch.setenv("FOXCLAW_CHANNEL_TRUSTED_SENDERS", "me")
+    broker = ConfirmationBroker()
+    original = {"legacy-nonce": {"action": "legacy", "args": {}}}
+    handler = ChannelConfirmHandler(broker, lambda nonce: original.get(nonce))
+    adapter = _EchoAdapter()
+    disp = ChannelDispatcher(_Supervisor(), confirm_handler=handler)
+    disp.register_channel(adapter)
+
+    sched = ProactiveScheduler(
+        broker=broker,
+        checks=[("src", lambda: [{
+            "fingerprint": "f1", "title": "待确认", "text": "有高风险待办",
+            "severity": "high", "actionable_next": "去确认",
+        }])],
+        heartbeat_seconds=60,
+    )
+    assert disp.attach_proactive(sched) is True
+    assert disp.attach_proactive(sched) is False  # 幂等
+
+    # 没有用户会话时无法投递 → 记 log，不报错
+    assert sched.tick(datetime(2026, 12, 25, 10, 0))["heartbeat"]["signals"][0]["status"] == "log"
+    assert adapter.sent == []
+
+    # 用户私信一次，主动消息回到该会话
+    import asyncio
+    asyncio.run(disp.handle(InboundMessage(
+        channel="echo", message_id="m0", text="你好", sender_id="me",
+        conversation_id="conv-1")))
+    assert sched.tick(datetime(2026, 12, 25, 10, 1))["heartbeat"]["signals"][0]["status"] == "notify"
+    assert adapter.sent[-1].conversation_id == "conv-1"
+    assert adapter.sent[-1].text == "有高风险待办"
+
+    # 渠道确认码查询同时覆盖主动待确认与原有待确认
+    assert handler.pending_lookup("legacy-nonce") == original["legacy-nonce"]
+    req = sched.request_outbound(datetime(2026, 12, 25, 10, 1), "send_message",
+                                 {"to": "A"}, "给 A 发消息", "owner")
+    nonce = req["confirm_nonce"]
+    assert handler.pending_lookup(nonce)["action"] == "send_message"
+    before = len(adapter.sent)
+    asyncio.run(disp.handle(InboundMessage(
+        channel="echo", message_id="m2", text=f"确认: {nonce}",
+        sender_id="me", conversation_id="conv-1")))
+    assert len(adapter.sent) >= before + 2  # 已批准的对外动作 + 确认回执
+    assert "给 A 发消息" in [m.text for m in adapter.sent[before:]]
+
+    # 显式目标覆盖
+    monkeypatch.setenv("FOXCLAW_PROACTIVE_TARGET", "channel:echo:conv-override")
+    sched2 = ProactiveScheduler(
+        checks=[("src", lambda: [{
+            "fingerprint": "f2", "title": "提醒", "text": "定时提醒",
+            "severity": "high", "actionable_next": "查看",
+        }])], heartbeat_seconds=60)
+    disp.attach_proactive(sched2)
+    assert sched2.tick(datetime(2026, 12, 25, 10, 2))["heartbeat"]["signals"][0]["status"] == "notify"
+    assert adapter.sent[-1].conversation_id == "conv-override"
+
+
+def test_register_channel_auto_attaches_active_scheduler(monkeypatch):
+    from foxclaw.channels.dispatcher import ChannelDispatcher
+    monkeypatch.delenv("FOXCLAW_PROACTIVE_TARGET", raising=False)
+    sched = ProactiveScheduler(heartbeat_seconds=60)
+    proactive.set_active(sched)
+    try:
+        disp = ChannelDispatcher(_Supervisor())
+        disp.register_channel(_EchoAdapter())
+        assert disp._proactive_scheduler is sched
+    finally:
+        proactive.set_active(None)

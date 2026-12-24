@@ -121,7 +121,7 @@ class ProactiveScheduler:
         self.heartbeat_seconds = max(60, int(heartbeat_seconds))
         self.quiet_hours = quiet_hours
         self.presence = presence
-        self.broker = broker or ConfirmationBroker()
+        self.broker = broker if broker is not None else ConfirmationBroker()
         self.notifier = notifier
         self.checks = list(checks or [])
         self.jobs: dict[str, CronJob] = {j.id: j for j in (jobs or [])}
@@ -266,8 +266,20 @@ class ProactiveScheduler:
             rec = self._state["pending"].get(str(nonce or ""))
             return dict(rec) if rec else None
 
+    def on_confirmed(self, nonce: str) -> dict:
+        """确认码已由渠道确认处理器消费后，投递已登记的对外动作。"""
+        with self._lock:
+            rec = self._state["pending"].pop(str(nonce or ""), None)
+            if rec is None:
+                return {"ok": False, "code": "unknown_pending"}
+            delivered = self._deliver(rec["text"], rec["target"])
+            self._audit(self.clock(), "outbound_confirmed", action=rec["action"],
+                        nonce=nonce, delivered=delivered)
+            self._save()
+            return {"ok": True, "delivered": delivered, "action": rec["action"]}
+
     def confirm_outbound(self, nonce: str, session: str = "") -> dict:
-        """确认码校验通过后，才投递已登记的对外动作。"""
+        """确认码校验通过后，才投递已登记的对外动作（HTTP 入口）。"""
         with self._lock:
             rec = self._state["pending"].get(str(nonce or ""))
             if rec is None:
@@ -277,12 +289,7 @@ class ProactiveScheduler:
                 action=rec["action"], args=rec["args"])
             if not ok:
                 return {"ok": False, "code": reason}
-            delivered = self._deliver(rec["text"], rec["target"])
-            self._state["pending"].pop(nonce, None)
-            self._audit(self.clock(), "outbound_confirmed", action=rec["action"],
-                        nonce=nonce, delivered=delivered)
-            self._save()
-            return {"ok": True, "delivered": delivered, "action": rec["action"]}
+            return self.on_confirmed(nonce)
 
     def run_job(self, job_id: str, now: datetime | None = None) -> dict:
         now = now or self.clock()

@@ -12,7 +12,8 @@ Foxclaw Channels — 渠道闭环调度 (Channel Dispatcher)
 """
 from __future__ import annotations
 import asyncio
-from . import InboundMessage, ChannelRegistry, ChannelAdapter
+import os
+from . import InboundMessage, OutboundMessage, ChannelRegistry, ChannelAdapter
 
 
 class ChannelDispatcher:
@@ -34,12 +35,53 @@ class ChannelDispatcher:
             idempotency = IdempotencyGuard(ttl_seconds=3600)
         self.idempotency = idempotency
         self.confirm_handler = confirm_handler
+        self._last_owner: tuple[str, str] | None = None
+        self._proactive_scheduler = None
+        self.attach_proactive()
 
     def register_channel(self, adapter: ChannelAdapter):
         """注册渠道,并把它的 on_message 接到本调度器。"""
         adapter.on_message = self._on_inbound_sync
         self.registry.register(adapter)
+        self.attach_proactive()
         return adapter
+
+    def attach_proactive(self, scheduler=None) -> bool:
+        """把主动调度的通知与待确认查询挂到渠道注册表(无实例时静默跳过)。"""
+        from ..core import proactive
+        sched = scheduler or proactive.get_active()
+        if sched is None or sched is self._proactive_scheduler:
+            return False
+
+        def _notifier(text: str, target: str) -> bool:
+            conv = ""
+            channel = ""
+            if str(target or "").startswith("channel:"):
+                parts = str(target).split(":", 2)
+                channel, conv = parts[1], (parts[2] if len(parts) > 2 else "")
+            else:
+                override = os.environ.get("FOXCLAW_PROACTIVE_TARGET", "").strip()
+                if override.startswith("channel:"):
+                    parts = override.split(":", 2)
+                    channel, conv = parts[1], (parts[2] if len(parts) > 2 else "")
+                elif self._last_owner:
+                    channel, conv = self._last_owner
+            if not channel:
+                return False
+            try:
+                return bool(self.registry.send(
+                    channel, OutboundMessage(conversation_id=conv, text=text)).ok)
+            except Exception:
+                return False
+
+        sched.set_notifier(_notifier)
+        handler = self.confirm_handler
+        if handler is not None and callable(getattr(handler, "pending_lookup", None)):
+            previous = handler.pending_lookup
+            handler.pending_lookup = lambda nonce: (
+                sched.pending_outbound(nonce) or previous(nonce))
+        self._proactive_scheduler = sched
+        return True
 
     def _session_key(self, msg: InboundMessage) -> str:
         """跨渠道会话隔离:渠道+会话+发送者。
@@ -83,6 +125,8 @@ class ChannelDispatcher:
             return {"handled": True, "replied": False, "reason": "重复消息,已跳过",
                     "idempotent_skip": True}
 
+        if not msg.is_group and msg.conversation_id:
+            self._last_owner = (msg.channel, msg.conversation_id)
         context = {
             "channel": msg.channel,
             "session_id": self._session_key(msg),
@@ -101,6 +145,12 @@ class ChannelDispatcher:
         if self.confirm_handler is not None and context["sender_trusted"]:
             confirm_result = self.confirm_handler(msg, context)
             if confirm_result is not None:
+                if (confirm_result.get("confirmed")
+                        and self._proactive_scheduler is not None):
+                    parse = getattr(self.confirm_handler, "parse_nonce", None)
+                    nonce = parse(msg.text) if callable(parse) else None
+                    if nonce:
+                        self._proactive_scheduler.on_confirmed(nonce)
                 return await self._reply(msg, context, confirm_result,
                                          confirmation=True)
 
