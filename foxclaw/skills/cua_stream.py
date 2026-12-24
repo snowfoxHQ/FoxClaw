@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from ..desktop.cua_commands import ParsedCommand
+from ..desktop.cua_wait import normalize_condition as _normalize_wait_condition
 from .cua_act import _context_kwargs
 
 
@@ -32,7 +33,7 @@ def _stale(decider, plan_frame_id: str, current_frame_id_fn) -> tuple[bool, str]
 async def cua_stream_act(desktop_act_fn, commands, *, plan_frame_id: str = "",
                          current_frame_id_fn=None, decider=None,
                          cancel_check=None, task_context=None,
-                         validator=None, takeover=None,
+                         validator=None, takeover=None, wait_fn=None,
                          **act_kwargs) -> dict:
     """按行执行规划器命令。commands 为 ParsedCommand 可迭代对象。"""
     context = _context_kwargs(act_kwargs)
@@ -73,6 +74,42 @@ async def cua_stream_act(desktop_act_fn, commands, *, plan_frame_id: str = "",
             trace.append({"event": "wait"})
             results.append({"action": "wait", "args": {},
                             "result": {"ok": True, "status": "wait"}})
+            continue
+        if cmd.kind == "wait_until":
+            if wait_fn is None:
+                trace.append({"event": "wait_unavailable"})
+                return {"ok": False, "status": "wait_unavailable",
+                        "reason": "只读条件等待未装配，已停止",
+                        "results": results, "trace": trace}
+            cond, cond_err = _normalize_wait_condition(cmd.args.get("condition"))
+            if cond_err:
+                trace.append({"event": "invalid_wait_condition", "reason": cond_err})
+                return {"ok": False, "status": "rejected_command",
+                        "reason": cond_err, "results": results, "trace": trace}
+            try:
+                wres = wait_fn(cond, cancel_check=cancel_check)
+                if hasattr(wres, "__await__"):
+                    wres = await wres
+            except Exception as e:
+                wres = {"ok": False, "status": "wait_error",
+                        "reason": type(e).__name__}
+            if not isinstance(wres, dict):
+                wres = {"ok": False, "status": "wait_error", "reason": "等待结果无效"}
+            if wres.get("status") == "cancelled" or _cancelled(cancel_check):
+                trace.append({"event": "cancelled", "during": "wait_until"})
+                return {"ok": False, "status": "cancelled",
+                        "reason": "用户接管/急停取消",
+                        "results": results, "trace": trace}
+            if not wres.get("ok"):
+                trace.append({"event": "wait_failed", "status": wres.get("status")})
+                return {"ok": False, "status": wres.get("status") or "wait_failed",
+                        "reason": wres.get("reason") or "条件等待未满足，已停止",
+                        "results": results, "trace": trace}
+            trace.append({"event": "wait_matched", "polls": wres.get("polls", 0)})
+            results.append({"action": "wait_until", "args": {"condition": cond},
+                            "result": {"ok": True, "status": "matched",
+                                       "polls": wres.get("polls", 0),
+                                       "wrapped": str(wres.get("wrapped", ""))[:400]}})
             continue
         if cmd.kind != "action" or not cmd.action:
             trace.append({"event": "invalid_command", "raw": cmd.raw[:200],

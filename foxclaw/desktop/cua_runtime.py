@@ -53,7 +53,8 @@ class CuaRuntime:
 
     def __init__(self, *, desktop_act, frame_stream, planner=None,
                  validator=None, decider=None, takeover=None, detector=None,
-                 monitor_factory=None, change_gate=None, instant=None):
+                 monitor_factory=None, change_gate=None, instant=None,
+                 wait_fn=None):
         self.desktop_act = desktop_act
         self.frame_stream = frame_stream
         self.planner = planner
@@ -63,6 +64,7 @@ class CuaRuntime:
         self.detector = detector or TakeoverDetector()
         self.change_gate = change_gate or ChangeGate()
         self.instant = instant or InstantCommandMatcher()
+        self.wait_fn = wait_fn
         self._monitor_factory = monitor_factory
         self._monitor = None
         self._pinned = False
@@ -174,8 +176,8 @@ class CuaRuntime:
                 self.desktop_act, commands, plan_frame_id=plan_frame_id,
                 current_frame_id_fn=current_frame_id_fn, decider=self.decider,
                 takeover=self.takeover, validator=self.validator,
-                task_context=task_context, session=session, mode=mode,
-                **act_kwargs)
+                wait_fn=self.wait_fn, task_context=task_context,
+                session=session, mode=mode, **act_kwargs)
 
     async def run_instant(self, text: str, *, frame_id: str,
                           session: str = "", mode: str = "",
@@ -215,7 +217,7 @@ class CuaRuntime:
                 self.desktop_act, commands, plan_frame_id=frame_id,
                 current_frame_id_fn=lambda: frame_id, decider=self.decider,
                 takeover=self.takeover, validator=self.validator,
-                session=session, mode=mode)
+                wait_fn=self.wait_fn, session=session, mode=mode)
 
 
 def default_validator(desktop_service):
@@ -231,7 +233,21 @@ def default_validator(desktop_service):
     return _tree
 
 
-def build_cua_runtime(os_inst, *, planner=None, monitor_factory=None) -> CuaRuntime:
+def default_wait_fn(desktop_service):
+    """生产用只读条件等待：直接复用本地 UIA/OCR 同步感知，不经模型或操作通道。"""
+    from .uia import ui_tree_sync
+    from .ocr import ocr_sync
+    from .cua_wait import wait_until
+
+    def perceive(source: str) -> dict:
+        return ui_tree_sync() if source == "uia" else ocr_sync()
+
+    return lambda condition, *, cancel_check=None: wait_until(
+        condition, perceive=perceive, cancel_check=cancel_check)
+
+
+def build_cua_runtime(os_inst, *, planner=None, monitor_factory=None,
+                      wait_fn=None) -> CuaRuntime:
     """在能力中枢按现有服务装配 CUA 运行态（不发网络请求、不启线程）。"""
     from .cua_planner import CuaPlanner, PlannerConfig
     from .cua_locate import ElementValidator
@@ -245,6 +261,7 @@ def build_cua_runtime(os_inst, *, planner=None, monitor_factory=None) -> CuaRunt
         planner=_planner,
         validator=ElementValidator(tree_fn=default_validator(os_inst.desktop_service)),
         monitor_factory=monitor_factory,
+        wait_fn=wait_fn or default_wait_fn(os_inst.desktop_service),
     )
 
 

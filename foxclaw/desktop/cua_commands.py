@@ -90,6 +90,17 @@ def parse_command_line(line: str, *, line_no: int = 0) -> ParsedCommand:
         return ParsedCommand(kind="ask", args={"question": question},
                              raw=raw, line_no=line_no)
 
+    if cmd in ("wait_for", "wait_gone", "wait_element"):
+        value = _quoted(rest)
+        if value is None or not value.strip():
+            return _invalid(raw, f"{cmd} 需要带引号的条件文本", line_no)
+        cond = ({"kind": "element", "name": value.strip(), "source": "uia"}
+                if cmd == "wait_element" else
+                {"kind": "text" if cmd == "wait_for" else "absent",
+                 "contains": value, "source": "both"})
+        return ParsedCommand(kind="wait_until", args={"condition": cond},
+                             raw=raw, line_no=line_no)
+
     if cmd == "click" and rest.startswith("#"):
         num = rest[1:].strip()
         if not num.isdigit() or int(num) <= 0:

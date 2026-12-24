@@ -504,8 +504,22 @@ class Foxclaw :
                     _mask_regions =[]
             except Exception :
                 _mask_regions =[]
+            from .desktop .uia import ui_tree_sync as _ui_tree_sync
+            from .desktop .ocr import ocr_sync as _ocr_sync
+            def _observe_cua_text ():
+                out ={}
+                try :
+                    out ["uia"]=_ui_tree_sync ()
+                except Exception :
+                    out ["uia"]={"ok":False }
+                try :
+                    out ["ocr"]=_ocr_sync ()
+                except Exception :
+                    out ["ocr"]={"ok":False }
+                return out
             self .cua_registry =default_registry (
-                self .router .complete ,sensitive_regions =_mask_regions )
+                self .router .complete ,sensitive_regions =_mask_regions ,
+                observe_text =_observe_cua_text )
             self .cua_engine =BackendEngine (
                 self .cua_registry ,auditor =self .governance_auditor ,
                 strongest_name ="claude-cua",

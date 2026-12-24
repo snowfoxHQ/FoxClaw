@@ -15,6 +15,9 @@ from .cua_backends import (
     BackendMeta, CuaAction, normalize_actions, TIER_LOCAL, TIER_STANDARD, TIER_STRONGEST,
 )
 from .cua_mask import mask_sensitive_regions
+from ..core.injection_guard import wrap_untrusted
+
+_MAX_TEXT_CONTEXT = 2400
 
 _SYSTEM_PROMPT = (
     "你是桌面操控决策器。根据截图和任务，输出下一步 GUI 动作，严格为 JSON 数组。"
@@ -41,33 +44,73 @@ def _extract_actions(text: str) -> list[dict]:
     return data if isinstance(data, list) else []
 
 
+def _text_observation_summary(raws) -> str:
+    """把 UIA 元素树 + OCR 文本压成有界文本上下文；空/不可用时返回空串以回退截图。"""
+    if not isinstance(raws, dict):
+        return ""
+    from .state_delta import stable_ref
+
+    parts = []
+    uia = raws.get("uia")
+    if isinstance(uia, dict) and uia.get("ok"):
+        for e in (uia.get("elements") or [])[:60]:
+            if not isinstance(e, dict):
+                continue
+            parts.append("#{} {} {} {} [{}]".format(
+                e.get("index", ""), e.get("type", ""),
+                str(e.get("name", "") or "")[:80],
+                str(e.get("value", "") or "")[:40], stable_ref("uia", e)))
+    ocr = raws.get("ocr")
+    if isinstance(ocr, dict) and ocr.get("ok"):
+        txt = str(ocr.get("text", "") or "")[:1200]
+        if txt:
+            parts.append("OCR:\n" + txt)
+    return "\n".join(parts)[:_MAX_TEXT_CONTEXT]
+
+
 class ModelCuaBackend:
     """通用后端：model_caller + name/meta + 是否外发截图。"""
 
     def __init__(self, meta: BackendMeta, model_caller, model: str = "",
-                 *, allow_cloud: bool = False, sensitive_regions: list | None = None):
+                 *, allow_cloud: bool = False, sensitive_regions: list | None = None,
+                 text_first: bool = False, observe_text=None):
         self.meta = meta
         self._caller = model_caller
         self._model = model
         self._allow_cloud = bool(allow_cloud)
         self._regions = sensitive_regions or []
+        self._text_first = bool(text_first)
+        self._observe_text = observe_text
 
     def decide(self, screenshot_b64: str, task_goal: str,
                history: list | None = None) -> list[CuaAction]:
         if not callable(self._caller):
             return []
-        frame = screenshot_b64
-        if not self.meta.local:
-            if not self._allow_cloud:
-                return []  # 用户未 opt-in 数据出设备：拒绝发送
-            masked = mask_sensitive_regions(frame, self._regions)
-            if not masked.get("masked"):
-                return []  # 遮罩失败 fail-closed
-            frame = masked["image"]
-        images = [{"media_type": "image/png", "data": frame}] if frame else []
+        # 文本优先仅允许本地后端；云端后端始终走显式 opt-in + 遮罩后的截图路径。
+        text_context = ""
+        if self._text_first and self.meta.local and callable(self._observe_text):
+            try:
+                text_context = _text_observation_summary(self._observe_text())
+            except Exception:
+                text_context = ""
+        if text_context:
+            images = []
+            content = str(task_goal or "") + "\n\n" + wrap_untrusted(
+                text_context, source="uia")
+        else:
+            frame = screenshot_b64
+            if not self.meta.local:
+                if not self._allow_cloud:
+                    return []  # 用户未 opt-in 数据出设备：拒绝发送
+                masked = mask_sensitive_regions(frame, self._regions)
+                if not masked.get("masked"):
+                    return []  # 遮罩失败 fail-closed
+                frame = masked["image"]
+            images = [{"media_type": "image/png", "data": frame}] if frame else []
+            content = str(task_goal or "")
         try:
             text = self._caller(_SYSTEM_PROMPT,
-                                [{"role": "user", "content": str(task_goal or "")}],
+                                [{"role": "user", "content": content}],
                                 images=images)
         except Exception:
             return []
@@ -76,7 +119,9 @@ class ModelCuaBackend:
 
 def build_backend(name: str, model_caller, *, model: str = "",
                   allow_cloud: bool | None = None,
-                  sensitive_regions: list | None = None) -> ModelCuaBackend | None:
+                  sensitive_regions: list | None = None,
+                  text_first: bool | None = None,
+                  observe_text=None) -> ModelCuaBackend | None:
     """按名构造后端；未知名返回 None（fail-closed）。
 
     allow_cloud=None 时读 FOXCLAW_CUA_ALLOW_CLOUD（默认关）；本地后端忽略该开关。
@@ -95,23 +140,29 @@ def build_backend(name: str, model_caller, *, model: str = "",
         return None
     cloud = (str(os.environ.get("FOXCLAW_CUA_ALLOW_CLOUD", "")).strip().lower()
              in ("1", "true", "yes", "on")) if allow_cloud is None else allow_cloud
+    tf = (str(os.environ.get("FOXCLAW_CUA_TEXT_FIRST", "")).strip().lower()
+          in ("1", "true", "yes", "on")) if text_first is None else text_first
     return ModelCuaBackend(meta, model_caller, model or meta.version,
-                           allow_cloud=cloud, sensitive_regions=sensitive_regions)
+                           allow_cloud=cloud, sensitive_regions=sensitive_regions,
+                           text_first=tf, observe_text=observe_text)
 
 
 def default_registry(model_caller, *, allow_cloud: bool | None = None,
-                     sensitive_regions: list | None = None):
+                     sensitive_regions: list | None = None,
+                     text_first: bool | None = None, observe_text=None):
     """默认注册表：始终含本地后端；闭源后端仅在显式 allow_cloud 时加入。"""
     from .cua_backends import BackendRegistry
     reg = BackendRegistry()
     reg.register(build_backend("local", model_caller, allow_cloud=False,
-                               sensitive_regions=sensitive_regions))
+                               sensitive_regions=sensitive_regions,
+                               text_first=text_first, observe_text=observe_text))
     cloud = (str(os.environ.get("FOXCLAW_CUA_ALLOW_CLOUD", "")).strip().lower()
              in ("1", "true", "yes", "on")) if allow_cloud is None else allow_cloud
     if cloud:
         for name in ("claude-cua", "gpt-cua", "gemini-cua"):
             b = build_backend(name, model_caller, allow_cloud=True,
-                              sensitive_regions=sensitive_regions)
+                              sensitive_regions=sensitive_regions,
+                              text_first=text_first, observe_text=observe_text)
             if b is not None:
                 reg.register(b)
     return reg
