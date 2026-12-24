@@ -248,6 +248,8 @@ TESTS = [
      "CUA 敏感区域遮罩/API 审计留痕/RevealActuator 揭示原语"),
     ("test_frame_stream.py",
      "Phase 1 · 观察流租约/帧存储/变化门控/gate_events/裸帧收口/引擎门控"),
+    ("test_observation_delta.py",
+     "阶段2 · UIA/OCR 增量返回与稳定控件引用(保留观察授权与重查)"),
     ("test_cua_stream.py",
      "Phase 2 · Decider/流式命令解析/Planner 适配器/统一命令执行循环"),
     ("test_cua_runtime_wiring.py",

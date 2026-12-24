@@ -431,6 +431,8 @@ class Foxclaw :
         from .desktop import DesktopService
         self .desktop_service =DesktopService ()
         from .desktop .frame_stream import FrameStore as _FrameStore, FrameStream as _FrameStream
+        from .desktop .state_delta import ObservationDeltaCache as _ObservationDeltaCache
+        self .observation_delta =_ObservationDeltaCache ()
         try :
             _stream_ttl =float (os .environ .get ("FOXCLAW_OBSERVE_STREAM_TTL","60")or 60)
             if _stream_ttl <=0 :
@@ -452,13 +454,15 @@ class Foxclaw :
         # UI Automation 感知入口：枚举前台窗口可交互元素（source=uia，最高敏感级污点）。
         # 复用统一 observe 边界，默认白名单已含 uia:*。
         self .ui_tree =partial (_observe ,self .policy_gate ,self .desktop_service .ui_tree ,
-        rules =ObservationRules (allow =_obs_allow ,deny =_obs_deny ))
+        rules =ObservationRules (allow =_obs_allow ,deny =_obs_deny ),
+        delta_cache =self .observation_delta )
         self .capabilities .register ("ui_tree",self .ui_tree )
 
         # 屏幕 OCR 感知入口：整屏文字 + 逐词坐标（source=ocr，与 screen 同级最高敏感污点）。
         # 复用统一 observe 边界，默认白名单已含 ocr:*。
         self .ocr =partial (_observe ,self .policy_gate ,self .desktop_service .ocr ,
-        rules =ObservationRules (allow =_obs_allow ,deny =_obs_deny ))
+        rules =ObservationRules (allow =_obs_allow ,deny =_obs_deny ),
+        delta_cache =self .observation_delta )
         self .capabilities .register ("ocr",self .ocr )
 
         # 桌面操作意图授权边界:键鼠/窗口/剪贴板/shell/文件不再直接执行,

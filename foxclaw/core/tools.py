@@ -75,14 +75,20 @@ WINDOW_LIST = _tool(
 UI_TREE = _tool(
     "ui_tree",
     "枚举前台窗口的可交互元素树(UI Automation),返回控件名/类型/坐标。当需要精确"
-    "定位要点击或输入的位置时调用(比坐标点击更可靠)。",
-    {}, [], tier="on_demand")
+    "定位要点击或输入的位置时调用(比坐标点击更可靠)。delta=true 只返回相对上次的"
+    "变化与稳定控件引用。",
+    {"delta": {"type": "boolean", "description": "只返回相对上次的变化与稳定引用",
+               "default": False},
+     "target": {"type": "string", "description": "目标窗口标题子串或句柄，留空为前台窗口"}},
+    [], tier="on_demand")
 
 OCR = _tool(
     "ocr",
     "对当前屏幕做 OCR 文字识别,返回整屏文本与逐词坐标框。当需要读取屏幕上显示的"
-    "文字内容时调用。",
-    {}, [], tier="on_demand")
+    "文字内容时调用。delta=true 只返回相对上次变化的文字行。",
+    {"delta": {"type": "boolean", "description": "只返回相对上次变化的文字行",
+               "default": False}},
+    [], tier="on_demand")
 
 DESKTOP_ACT = _tool(
     "desktop_act",

@@ -130,7 +130,9 @@ def _serialize(raw) -> str:
 
 
 async def observe(policy_gate, perceive, source, scope, sensitivity="public",
-                  rules=None, perceive_kwargs: dict | None = None) -> ObservationResult:
+                  rules=None, perceive_kwargs: dict | None = None, *,
+                  delta_cache=None, delta: bool = False,
+                  delta_target: str = "") -> ObservationResult:
     """统一感知准入边界。Agent 与 API 共用;perceive 依赖注入(不 import browser)。
 
  硬约束:先 check_observation 后 perceive——deny 时绝不到达 perceive;放行后的结果
@@ -144,7 +146,15 @@ async def observe(policy_gate, perceive, source, scope, sensitivity="public",
         return ObservationResult(False, source, scope, reason=verdict.reason,
                                  decision_id=verdict.decision_id)
     raw = await perceive(**(perceive_kwargs or {}))
-    wrapped = wrap_untrusted(_serialize(raw), source=source)
+    payload = raw
+    if delta and delta_cache is not None and source in ("uia", "ocr"):
+        try:
+            diff = delta_cache.update(source, raw, target=delta_target)
+            if diff is not None:
+                payload = diff
+        except Exception:
+            pass  # 增量计算失败时安全回退全量，授权与污点不变
+    wrapped = wrap_untrusted(_serialize(payload), source=source)
     return ObservationResult(True, source, scope, wrapped=wrapped, raw=raw,
                              taint=taint_level(source), decision_id=verdict.decision_id)
 

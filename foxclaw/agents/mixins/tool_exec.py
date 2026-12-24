@@ -225,16 +225,23 @@ def _invoke_observe_tool(agent, name: str, args: dict, _raise) -> str:
         return f"(工具 {name} 的能力未装配,未执行)"
     source, sensitivity = _OBSERVE_SOURCE[name]
     scope, perceive_kwargs = "full", {}
+    a = args or {}
+    delta = bool(a.get("delta", False))
+    delta_target = ""
     if name == "screen_capture":
-        a = args or {}
         scope, perceive_kwargs, err = screen_capture_request(
             a.get("region"), a.get("target", ""))
         if err:
             return f"(工具 {name} 参数无效:{err},未执行)"
+    elif name == "ui_tree" and a.get("target"):
+        delta_target = str(a.get("target", "")).strip()
+        scope = f"window:{delta_target}"
+        perceive_kwargs = {"target": delta_target}
     try:
         import asyncio
         res = asyncio.run(cap(source=source, scope=scope, sensitivity=sensitivity,
-                              perceive_kwargs=perceive_kwargs))
+                              perceive_kwargs=perceive_kwargs, delta=delta,
+                              delta_target=delta_target))
     except Exception as e:
         return f"(工具 {name} 执行异常:{type(e).__name__})"
     if not getattr(res, "allowed", False):

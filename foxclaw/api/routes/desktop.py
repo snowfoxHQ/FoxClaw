@@ -67,18 +67,28 @@ async def desktop_windows():
 
 
 @app.get("/api/desktop/uitree")
-async def desktop_uitree():
-    """UI Automation 元素树（感知通道）。：经统一观察边界，未授权 fail-closed。"""
+async def desktop_uitree(delta: bool = False, target: str = ""):
+    """UI Automation 元素树（感知通道）：经统一观察边界，未授权 fail-closed。
+
+    delta=true 时返回相对上次观察的增量与稳定控件引用（仍只输出 wrapped）。
+    """
+    target = str(target or "").strip()
     r = await _api.os_instance().ui_tree(
-        source="uia", scope="full", sensitivity="sensitive")
+        source="uia", scope=f"window:{target}" if target else "full",
+        sensitivity="sensitive",
+        perceive_kwargs={"target": target} if target else {},
+        delta=delta, delta_target=target)
     return _perceive_resp(r)
 
 
 @app.get("/api/desktop/ocr")
-async def desktop_ocr():
-    """屏幕 OCR（感知通道）。：经统一观察边界，未授权 fail-closed。"""
+async def desktop_ocr(delta: bool = False):
+    """屏幕 OCR（感知通道）：经统一观察边界，未授权 fail-closed。
+
+    delta=true 时只返回相对上次观察变化的文字行与稳定引用。
+    """
     r = await _api.os_instance().ocr(
-        source="ocr", scope="full", sensitivity="sensitive")
+        source="ocr", scope="full", sensitivity="sensitive", delta=delta)
     return _perceive_resp(r)
 
 
