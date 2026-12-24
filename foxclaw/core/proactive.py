@@ -191,6 +191,10 @@ class ProactiveScheduler:
             for k in sorted(fps, key=lambda x: fps[x])[:len(fps) - MAX_FINGERPRINTS]:
                 fps.pop(k, None)
 
+    def set_notifier(self, notifier: Callable[[str, str], Any] | None):
+        """外部渠道装配后挂接投递函数（Foxclaw 实例不持有 ChannelRegistry）。"""
+        self.notifier = notifier
+
     def _deliver(self, text: str, target: str) -> bool:
         if self.notifier is None:
             return False
