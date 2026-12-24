@@ -47,6 +47,7 @@ TESTS = [
     ("test_proactive_scheduler.py", "主动调度(cron+heartbeat/去重/静音/分级确认)"),
     ("test_goal_state_machine.py", "跨天 Goal 状态机(检查点/预算/续接/停滞)"),
     ("test_memory_sovereignty.py", "记忆主权与夜间 dreaming(出处/编辑删除/压缩)"),
+    ("test_skill_validation_gate.py", "SKILL.md 验证闸门(结构/沙箱/hash 存证/退役)"),
     ("test_parallel_dispatch.py", "M2 · 并行子 Agent(fork-join/隔离/并发安全)"),
     ("test_governance_middleware.py", "M3 · 治理中间件(框架无关/装饰器/审计)"),
     ("test_memory_recall.py", "M4 · 记忆隔离召回完整性(根治)"),

@@ -341,11 +341,19 @@ async def md_install (p :MdSkillPayload ):
     if not p .acknowledged :
         raise HTTPException (409 ,detail ={"needs_ack":True ,"warnings":[
         "此技能会把内容注入你 AI 的提示词、影响其行为,仅从可信来源安装"]})
+    from foxclaw .skills .validation import SkillValidationGate ,get_active as _get_evidence
+    report =SkillValidationGate ().validate (content ,skill_id =skill .id )
+    if not report .ok :
+        raise HTTPException (422 ,detail ={"validation":report .to_dict ()})
     reg =_api .os_instance ().md_skills
     existed =reg .get (skill .id )is not None
     reg .register (skill )
     _api .os_instance ().md_store .save (reg )
-    return {"ok":True ,"skill":skill .to_meta (),"created":not existed }
+    _ledger =_get_evidence ()
+    if _ledger is not None :
+        _ledger .record (report ,source ="api",version =skill .version )
+    return {"ok":True ,"skill":skill .to_meta (),"created":not existed ,
+    "validation":report .to_dict ()}
 
 
 @app .get ("/api/ahs/md-skills")

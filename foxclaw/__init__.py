@@ -335,6 +335,10 @@ class Foxclaw :
         self .md_skills .policy =self .skill_policy
         self .md_store =MarkdownStore (self .data_dir )
         self .md_store .load (self .md_skills )
+        from .skills .validation import SkillEvidenceLedger ,set_active as _set_evidence
+        self .skill_evidence =SkillEvidenceLedger (
+        Path (self .data_dir )/"skill_evidence.json")
+        _set_evidence (self .skill_evidence )
         # 随包分发的内置指令技能(frontmatter builtin: true):general-assistant /
         # schedule-itinerary —— 原 assistant / admin 两个 Agent 的"新家"。
         # 用户已安装同 id 技能优先,内置只是缺省值;仓库不在(wheel 安装)时静默跳过。

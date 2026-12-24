@@ -79,7 +79,14 @@ def _persist(skill, text: str) -> tuple[bool, str, bool]:
         return bool(got.get("created")), base, True
     from .markdown_skill import MarkdownSkillRegistry
     from .markdown_store import MarkdownStore
+    from .validation import SkillValidationGate, get_active
 
+    report = SkillValidationGate().validate(text, skill_id=skill.id)
+    if not report.ok:
+        raise RuntimeError(f"技能验证未通过:{report.reason}")
+    ledger = get_active()
+    if ledger is not None:
+        ledger.record(report, source="cli", version=skill.version)
     reg = MarkdownSkillRegistry()
     store = MarkdownStore(_data_dir())
     store.load(reg)

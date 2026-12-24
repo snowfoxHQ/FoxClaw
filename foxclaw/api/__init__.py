@@ -326,6 +326,7 @@ from .routes import llm_admin  # noqa: F401
 from .routes import proactive as _proactive_routes  # noqa: F401
 from .routes import goals as _goals_routes  # noqa: F401
 from .routes import memory_sovereignty as _ms_routes  # noqa: F401
+from .routes import skill_evidence as _se_routes  # noqa: F401
 
 # 搬移前这些是 api 模块级符号,测试/外部仍经 foxclaw.api 访问 → re-export
 from .routes.task import _sanitize_images, _sanitize_attachments, _MAX_IMAGES, _MAX_IMG_B64, _STREAM_LIMITER  # noqa: F401

@@ -68,7 +68,7 @@ def test_edit_and_delete_keep_provenance_and_audit():
 def test_nightly_dream_distills_once_and_flags_stale():
     clock = _Clock()
     store = MemorySovereigntyStore(clock=clock, stale_days=30)
-    ep = store.append_episode("以后周报都用 Markdown 写", source="user", tags=["工作"])
+    store.append_episode("以后周报都用 Markdown 写", source="user", tags=["工作"])
     store.append_episode("顺便说一下今天很热", source="user")
 
     first = store.dream()
