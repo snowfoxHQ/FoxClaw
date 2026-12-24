@@ -486,6 +486,53 @@ def test_subtask_pending_bubbles_to_parent_collector():
     assert executed == []
 
 
+def test_invoke_desktop_act_hands_off_when_human_took_over():
+    calls = []
+
+    class _RT:
+        def is_taken_over(self):
+            return True
+
+    async def fake_act(*a, **kw):
+        calls.append(1)
+        return {"ok": True}
+
+    agent = types.SimpleNamespace(
+        _caps={"desktop_act": fake_act, "cua_runtime": _RT()})
+    out = CognitiveAgent._invoke_tool(
+        agent, "desktop_act", {"action": "mouse:click", "args": {}}, taint_sink=[])
+    assert "人类已接管" in out and calls == []
+
+
+def test_invoke_desktop_act_hands_off_on_takeover_result():
+    async def fake_act(*a, **kw):
+        return {"ok": False, "denied": True, "code": "user_takeover",
+                "reason": "用户已接管"}
+
+    agent = types.SimpleNamespace(_caps={"desktop_act": fake_act})
+    out = CognitiveAgent._invoke_tool(
+        agent, "desktop_act", {"action": "mouse:click", "args": {}}, taint_sink=[])
+    assert "人类已接管" in out and "不要重试" in out
+
+
+def test_reply_with_tools_registers_and_releases_takeover_owner():
+    events = []
+
+    class _RT:
+        def register_owner(self, owner):
+            events.append(("reg", owner))
+
+        def unregister_owner(self, owner):
+            events.append(("unreg", owner))
+
+    agent = types.SimpleNamespace(
+        _caps={"desktop_act": None, "cua_runtime": _RT()},
+        router=types.SimpleNamespace(supports_tools=lambda: False))
+    assert CognitiveAgent._reply_with_tools(agent, "t", []) is None
+    assert [e[0] for e in events] == ["reg", "unreg"]
+    assert events[0][1] is events[1][1]
+
+
 if __name__ == "__main__":
     import pytest
     pytest.main([__file__, "-v"])

@@ -479,7 +479,8 @@ class Foxclaw :
         rules =PermissionRules (deny =_dact_deny ,ask =_dact_ask ),
         confirms =self .confirm_broker ,
         executor =self .execution_executor ,
-        plans =self .batch_plan_broker )
+        plans =self .batch_plan_broker ,
+        takeover_guard =lambda :getattr (self ,"cua_runtime" ,None ))
         self .capabilities .register ("desktop_act",self .desktop_act )
 
         # 可选 CUA 双轨入口:仅当两个模型端点+模型名都显式配置时构造引擎(不发网络请求);

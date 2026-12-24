@@ -218,6 +218,46 @@ def _caps_of(agent):
     return caps if caps is not None else {}
 
 
+_TAKEOVER_HANDOFF_TEXT = (
+    "(人类已接管桌面：检测到物理键鼠输入，Agent 已立即放手停止桌面操控。"
+    "不要重试或改用其他桌面动作；请向用户说明当前进度，等待用户显式确认后再恢复。)")
+
+
+def _takeover_state(agent):
+    """登记当前工具循环为桌面操控 owner，使物理输入监控覆盖整个任务而不只是单次动作。"""
+    rt = _caps_of(agent).get("cua_runtime")
+    owner = object()
+    if rt is not None and hasattr(rt, "register_owner"):
+        try:
+            rt.register_owner(owner)
+        except Exception:
+            rt = None
+    return rt, owner
+
+
+def _takeover_release(state) -> None:
+    rt, owner = state
+    if rt is not None and hasattr(rt, "unregister_owner"):
+        try:
+            rt.unregister_owner(owner)
+        except Exception:
+            pass
+
+
+def _taken_over(agent) -> bool:
+    rt = _caps_of(agent).get("cua_runtime")
+    if rt is None:
+        return False
+    try:
+        fn = getattr(rt, "is_taken_over", None)
+        if callable(fn):
+            return bool(fn())
+        tk = getattr(rt, "takeover", None)
+        return bool(tk.is_cancelled()) if tk is not None else False
+    except Exception:
+        return False
+
+
 def _invoke_observe_tool(agent, name: str, args: dict, _raise) -> str:
     """感知工具:经统一 observe 边界取屏/取窗口/取元素树/取 OCR,结果已 wrap_untrusted。"""
     cap = _caps_of(agent).get(name)
@@ -259,6 +299,8 @@ def _invoke_desktop_act(agent, args: dict, _raise, inherited_taint: int = 0) -> 
     action = str((args or {}).get("action", "")).strip()
     if not action:
         return "(工具 desktop_act 缺少必填参数 action,未执行)"
+    if _taken_over(agent):
+        return _TAKEOVER_HANDOFF_TEXT
     inner = (args or {}).get("args") or {}
     try:
         import asyncio
@@ -275,6 +317,8 @@ def _invoke_desktop_act(agent, args: dict, _raise, inherited_taint: int = 0) -> 
         return f"(工具 desktop_act 执行异常:{type(e).__name__})"
     if not isinstance(res, dict):
         return f"(工具 desktop_act 返回异常结果:{type(res).__name__})"
+    if res.get("code") == "user_takeover":
+        return _TAKEOVER_HANDOFF_TEXT
     if res.get("denied") and res.get("level") == "confirm" and res.get("confirm_nonce"):
         # 批量 plan:prepare 的待确认动作是 execute(带 plan_id/ops),不是 prepare 本身;
         # 否则用户确认后会重发 prepare,永远到不了执行阶段。
@@ -779,6 +823,15 @@ class ToolExecMixin:
         return _run_tools_batch(self, calls)
 
     def _reply_with_tools(self, task: str, messages: list, stop_event=None, max_rounds: int = 4):
+        """工具循环入口：登记桌面操控 owner，结束时释放自动物理输入监控。"""
+        state = _takeover_state(self)
+        try:
+            return ToolExecMixin._reply_with_tools_impl(
+                self, task, messages, stop_event=stop_event, max_rounds=max_rounds)
+        finally:
+            _takeover_release(state)
+
+    def _reply_with_tools_impl(self, task: str, messages: list, stop_event=None, max_rounds: int = 4):
         """LLM 自主工具调用循环(取代'调 LLM 前用关键词猜要不要联网/召回')。
 
         返回 ToolReply(text, state, tool_trace);None 表示「不具备工具路径」

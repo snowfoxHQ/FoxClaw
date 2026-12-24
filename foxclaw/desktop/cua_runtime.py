@@ -6,13 +6,14 @@
 from __future__ import annotations
 
 import threading
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 from .cua_commands import CommandStreamParser, ParsedCommand
 from .cua_command_policy import (cua_command_allow_rules, filter_commands,
                                  instant_allowed)
 from .cua_decider import CuaDecider
 from .cua_instant import InstantCommandMatcher
+from .cua_modes import MODE_DRIVE, VALID_MODES
 from .cua_takeover import (PhysicalInputMonitor, TakeoverController,
                            TakeoverDetector, TakeoverSignal)
 from .frame_stream import ChangeGate
@@ -72,15 +73,17 @@ class CuaRuntime:
         self._monitor_factory = monitor_factory
         self._monitor = None
         self._pinned = False
-        self._lock = threading.Lock()
+        self._auto_owned = False
+        self._control_owners: set = set()
+        self._lock = threading.RLock()
 
     @property
     def monitor(self):
         return self._monitor
 
-    def start_monitor(self, mode: str = "drive", *, pinned: bool = False) -> bool:
-        """按需启动物理输入轮询器（默认不随进程启动）；双 Esc 全模式生效。"""
-        from .cua_modes import VALID_MODES
+    def start_monitor(self, mode: str = "drive", *, pinned: bool = False,
+                      auto: bool = False) -> bool:
+        """启动物理输入轮询器；双 Esc 全模式生效，drive/dry_run 键鼠输入触发接管。"""
         if mode and str(mode) not in VALID_MODES:
             return False
         with self._lock:
@@ -88,6 +91,8 @@ class CuaRuntime:
                 if getattr(self._monitor, "mode", "") == mode:
                     if pinned:
                         self._pinned = True
+                    if auto:
+                        self._auto_owned = True
                     return False
                 self._stop_monitor_locked()
             factory = self._monitor_factory or (
@@ -95,11 +100,13 @@ class CuaRuntime:
             mon = factory(self.detector, self.takeover, mode=mode)
             self._monitor = mon
             self._pinned = bool(pinned)
+            self._auto_owned = bool(auto)
             try:
                 mon.start()
             except Exception:
                 self._monitor = None
                 self._pinned = False
+                self._auto_owned = False
                 return False
             return True
 
@@ -107,6 +114,7 @@ class CuaRuntime:
         mon = self._monitor
         self._monitor = None
         self._pinned = False
+        self._auto_owned = False
         if mon is not None:
             try:
                 mon.stop()
@@ -119,11 +127,65 @@ class CuaRuntime:
             self._stop_monitor_locked()
             return had
 
+    def register_owner(self, owner) -> None:
+        """登记一个正在进行桌面操控的调用方；其动作期间自动保持物理输入监控。"""
+        with self._lock:
+            self._control_owners.add(owner)
+
+    def unregister_owner(self, owner) -> None:
+        with self._lock:
+            self._control_owners.discard(owner)
+            if not self._control_owners and self._auto_owned and not self._pinned:
+                self._stop_monitor_locked()
+
+    def is_taken_over(self) -> bool:
+        return self.takeover.is_cancelled()
+
+    @contextmanager
+    def action_context(self, mode: str = ""):
+        """Agent 执行桌面动作前后：自动开启物理输入监控、屏蔽自身注入并复检接管。
+
+        有 active owner（任务级）时监控保持到 owner 结束；无 owner 时仅覆盖本次动作。
+        yield False 表示人类已接管，调用方必须拒绝执行。
+        """
+        if self.takeover.is_cancelled():
+            yield False
+            return
+        target = str(mode or "") or MODE_DRIVE
+        mon = None
+        started_transient = False
+        with self._lock:
+            has_owner = bool(self._control_owners)
+            cur = self._monitor
+            running = cur is not None and cur.is_running()
+            cur_mode = getattr(cur, "mode", "") if running else ""
+            need_upgrade = bool(
+                running and target in ("drive", "dry_run")
+                and cur_mode in ("background", "guide"))
+            if target in VALID_MODES and (not running or need_upgrade):
+                started = self.start_monitor(target, auto=has_owner)
+                started_transient = bool(started and not has_owner)
+            mon = self._monitor
+        ctx = (mon.agent_input() if mon is not None
+               and hasattr(mon, "agent_input") else nullcontext())
+        try:
+            with ctx:
+                if self.takeover.is_cancelled():
+                    yield False
+                    return
+                yield True
+        finally:
+            with self._lock:
+                if started_transient and not self._control_owners \
+                        and self._monitor is mon:
+                    self._stop_monitor_locked()
+
     @contextmanager
     def _monitoring(self, mode: str, enabled: bool):
         started = False
-        if enabled and mode:
-            started = self.start_monitor(mode)
+        target = str(mode or "") or MODE_DRIVE
+        if enabled and target in VALID_MODES:
+            started = self.start_monitor(target)
         try:
             yield
         finally:
@@ -149,6 +211,8 @@ class CuaRuntime:
         return {"cancelled": self.takeover.is_cancelled(),
                 "reason": self.takeover.reason(),
                 "monitor_running": running,
+                "auto_monitoring": bool(self._auto_owned),
+                "control_owners": len(self._control_owners),
                 "planner_active": bool(self.planner is not None and self.planner.active()),
                 "allowed_commands": list(self.allowed_commands)}
 

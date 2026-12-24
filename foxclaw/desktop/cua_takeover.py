@@ -7,10 +7,12 @@ from __future__ import annotations
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 _KIND_DOUBLE_ESC = "double_esc"
 _KIND_USER_INPUT = "user_input"
+_PHYSICAL_KEYS = (0x1B, 0x01, 0x02, 0x10, 0x11, 0x12, 0x20, 0x0D, 0x09)
 
 
 @dataclass
@@ -89,6 +91,16 @@ class TakeoverDetector:
                                           mode=str(mode), ts=ts, detail="pointer")
         return None
 
+    def sync_pointer(self, pos=None) -> None:
+        """Agent 自身动作结束后重置指针基线，避免把注入的位移当成人类输入。"""
+        if pos is None:
+            self._last_pointer = None
+            return
+        try:
+            self._last_pointer = (float(pos[0]), float(pos[1]))
+        except (TypeError, ValueError, IndexError):
+            self._last_pointer = None
+
 
 class TakeoverController:
     """最高优先级取消状态：触发后停止新动作、清队列，必须显式恢复。"""
@@ -147,6 +159,8 @@ class PhysicalInputMonitor:
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._prev_down: set[int] = set()
+        self._lock = threading.RLock()
+        self._agent_depth = 0
 
     @staticmethod
     def _win_key_state(vk: int) -> bool:
@@ -169,36 +183,72 @@ class PhysicalInputMonitor:
         return None
 
     def poll_once(self):
-        # Esc 边沿触发 -> 双击判定
-        esc_down = bool(self._key_state(0x1B))
-        prev_esc = 0x1B in self._prev_down
-        if esc_down and not prev_esc:
-            sig = self.detector.handle_esc()
-            if sig is not None:
-                self.controller.request(sig)
-                return sig
-        if esc_down:
-            self._prev_down.add(0x1B)
-        else:
-            self._prev_down.discard(0x1B)
-        # 其它物理输入：用于 drive/dry_run 接管；background/guide 忽略普通输入
-        if self.mode in ("drive", "dry_run"):
-            for vk in (0x01, 0x02, 0x10, 0x11, 0x12, 0x20, 0x0D, 0x09):
-                down = bool(self._key_state(vk))
-                if down and vk not in self._prev_down:
+        with self._lock:
+            if self._agent_depth > 0:
+                return None
+            # Esc 边沿触发 -> 双击判定
+            esc_down = bool(self._key_state(0x1B))
+            prev_esc = 0x1B in self._prev_down
+            if esc_down and not prev_esc:
+                sig = self.detector.handle_esc()
+                if sig is not None:
+                    self.controller.request(sig)
+                    return sig
+            if esc_down:
+                self._prev_down.add(0x1B)
+            else:
+                self._prev_down.discard(0x1B)
+            # 其它物理输入：用于 drive/dry_run 接管；background/guide 忽略普通输入
+            if self.mode in ("drive", "dry_run"):
+                for vk in _PHYSICAL_KEYS:
+                    down = bool(self._key_state(vk))
+                    if down and vk not in self._prev_down:
+                        self._prev_down.add(vk)
+                        sig = self.detector.handle_key(f"vk:{vk}", mode=self.mode)
+                        if sig is not None:
+                            self.controller.request(sig)
+                            return sig
+                    elif not down:
+                        self._prev_down.discard(vk)
+                pos = self._cursor()
+                sig = self.detector.handle_pointer(pos, mode=self.mode)
+                if sig is not None:
+                    self.controller.request(sig)
+                    return sig
+            return None
+
+    @contextmanager
+    def agent_input(self):
+        """Agent 注入键鼠期间暂停人类输入判定，结束后以当前状态重建基线。
+
+        -agent 用 SetCursorPos/mouse_event/keybd_event 驱动桌面，若不做基线同步，
+        自己的位移与按键会被误判为人类接管。
+        """
+        with self._lock:
+            self._agent_depth += 1
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._agent_depth -= 1
+                if self._agent_depth == 0:
+                    self._sync_baseline_locked()
+
+    def _sync_baseline_locked(self) -> None:
+        try:
+            sync = getattr(self.detector, "sync_pointer", None)
+            if callable(sync):
+                sync(self._cursor())
+        except Exception:
+            pass
+        try:
+            for vk in _PHYSICAL_KEYS:
+                if bool(self._key_state(vk)):
                     self._prev_down.add(vk)
-                    sig = self.detector.handle_key(f"vk:{vk}", mode=self.mode)
-                    if sig is not None:
-                        self.controller.request(sig)
-                        return sig
-                elif not down:
+                else:
                     self._prev_down.discard(vk)
-            pos = self._cursor()
-            sig = self.detector.handle_pointer(pos, mode=self.mode)
-            if sig is not None:
-                self.controller.request(sig)
-                return sig
-        return None
+        except Exception:
+            pass
 
     def start(self) -> bool:
         if self._thread is not None and self._thread.is_alive():

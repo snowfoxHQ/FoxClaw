@@ -276,3 +276,108 @@ async def test_api_wiring_lease_frame_stream_instant_plan_and_takeover(monkeypat
     assert (await desktop_cua_takeover(CuaTakeoverPayload(action="resume", confirmed=True)))["ok"] is True
     assert (await desktop_cua_takeover(CuaTakeoverPayload(action="status")))["cancelled"] is False
     assert (await desktop_observe_revoke(lease["lease_id"]))["ok"] is True
+
+
+def test_agent_input_suppression_resyncs_pointer_baseline():
+    clock = {"t": 1.0}
+    det = TakeoverDetector(pointer_tolerance_px=5, now_fn=lambda: clock["t"])
+    released = []
+    ctrl = TakeoverController(release_fn=lambda: released.append(1))
+    state = {"cursor": (100, 100), "keys": set()}
+    mon = PhysicalInputMonitor(
+        det, ctrl, mode="drive",
+        key_state_fn=lambda vk: vk in state["keys"],
+        cursor_fn=lambda: state["cursor"])
+    assert mon.poll_once() is None
+    with mon.agent_input():
+        state["cursor"] = (400, 400)
+        state["keys"].add(0x01)
+        assert mon.poll_once() is None  # Agent 注入期间不判定人类接管
+    state["keys"].clear()
+    assert mon.poll_once() is None  # 基线已同步，Agent 自己的位移不误触发
+    assert ctrl.is_cancelled() is False
+    state["cursor"] = (520, 400)
+    sig = mon.poll_once()
+    assert sig is not None and sig.kind == "user_input"
+    assert ctrl.is_cancelled() is True and released == [1]
+
+
+async def test_desktop_act_auto_monitors_and_blocks_after_physical_takeover():
+    from foxclaw.core.confirm_nonce import ConfirmationBroker
+    from foxclaw.kernel.policy_gate import PolicyGate
+    from foxclaw.skills.desktop import desktop_act as real_desktop_act
+    from foxclaw.skills.permission import PermissionRules, evaluate as perm_evaluate
+
+    state = {"cursor": (10, 10)}
+    created = []
+
+    def factory(detector, controller, *, mode):
+        mon = PhysicalInputMonitor(
+            detector, controller, mode=mode,
+            key_state_fn=lambda vk: False,
+            cursor_fn=lambda: state["cursor"], poll_interval=0.01)
+        created.append(mon)
+        return mon
+
+    executed = []
+    gate = PolicyGate(action_evaluator=perm_evaluate)
+    broker = ConfirmationBroker()
+    rt = _runtime(_Boundary(), monitor_factory=factory)
+
+    async def raw_act(action, args):
+        executed.append((action, args))
+        return {"ok": True}
+
+    async def boundary(action, args, **kwargs):
+        return await real_desktop_act(
+            gate, raw_act, action, args,
+            rules=PermissionRules(allow=["desktop:mouse:click"]),
+            confirms=broker, takeover_guard=lambda: rt, **kwargs)
+
+    owner = object()
+    rt.register_owner(owner)
+
+    async def click(args):
+        first = await boundary("mouse:click", args, mode="drive")
+        if not first.get("ok") and first.get("confirm_nonce"):
+            return await boundary("mouse:click", args, mode="drive",
+                                  confirmed=True,
+                                  confirm_nonce=first["confirm_nonce"])
+        return first
+
+    r = await click({"x": 1, "y": 2})
+    assert r["ok"] is True and executed == [("mouse:click", {"x": 1, "y": 2})]
+    assert rt.status()["monitor_running"] is True
+    assert rt.status()["auto_monitoring"] is True
+    mon = created[-1]
+    state["cursor"] = (200, 200)  # 人类移动指针
+    mon.poll_once()
+    assert rt.is_taken_over() is True
+    r2 = await click({"x": 3, "y": 4})
+    assert r2["denied"] is True and r2["code"] == "user_takeover"
+    assert executed == [("mouse:click", {"x": 1, "y": 2})]
+    assert rt.resume(confirmed=False)["denied"] is True
+    assert rt.resume(confirmed=True)["ok"] is True
+    r3 = await click({"x": 5, "y": 6})
+    assert r3["ok"] is True and len(executed) == 2
+    rt.unregister_owner(owner)
+    assert rt.status()["monitor_running"] is False
+
+
+async def test_runtime_monitor_auto_starts_with_default_mode():
+    boundary = _Boundary()
+    created = []
+
+    def factory(detector, controller, *, mode):
+        mon = PhysicalInputMonitor(
+            detector, controller, mode=mode,
+            key_state_fn=lambda vk: False, cursor_fn=lambda: (0, 0))
+        created.append(mon)
+        return mon
+
+    rt = _runtime(boundary, monitor_factory=factory)
+    cmds, _ = parse_command_lines(script="click 1 2\n")
+    out = await rt.run_commands(cmds, plan_frame_id="f1",
+                                current_frame_id_fn=lambda: "f1")
+    assert out["status"] == "executed" and created and created[0].mode == "drive"
+    assert rt.monitor is None

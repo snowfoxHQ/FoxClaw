@@ -6,7 +6,9 @@ desktop_service.act，先经 check_action 归一化意图 + 授权，deny/confir
 """
 from __future__ import annotations
 
+from contextlib import nullcontext
 from types import SimpleNamespace
+from typing import Any
 
 from .intent import register as _register_intent
 
@@ -68,6 +70,58 @@ def desktop_action_spec (action :str )->SimpleNamespace :
     trust_level =None ,params ={},arg_passthrough =True )
 
 
+_TAKEOVER_REASON = "用户已接管桌面（检测到键鼠输入），Agent 须立即放手；需用户显式确认后才能恢复"
+_CONTROL_PREFIXES = ("mouse:", "keyboard:", "window:", "ui:")
+
+
+def _is_control_action(action: str) -> bool:
+    """是否属于键鼠/窗口/UI 操控动作；只读探测与 shell/文件等不算。"""
+    a = str(action or "")
+    if not a.startswith(_CONTROL_PREFIXES):
+        return False
+    return desktop_action_spec(a).side_effect != "read"
+
+
+def _takeover_of(takeover_guard):
+    if takeover_guard is None:
+        return None
+    try:
+        guard = takeover_guard() if callable(takeover_guard) else takeover_guard
+    except Exception:
+        return None
+    if guard is None:
+        return None
+    return guard
+
+
+def _guard_taken_over(guard) -> bool:
+    if guard is None:
+        return False
+    try:
+        fn = getattr(guard, "is_taken_over", None)
+        return bool(fn()) if callable(fn) else False
+    except Exception:
+        return True
+
+
+def _takeover_blocked() -> dict:
+    return {"ok": False, "denied": True, "level": "blocked",
+            "code": "user_takeover", "reason": _TAKEOVER_REASON,
+            "execution_backend": "blocked"}
+
+
+def _guard_action_context(guard, mode: str) -> Any:
+    if guard is None:
+        return nullcontext(True)
+    fn = getattr(guard, "action_context", None)
+    if callable(fn):
+        try:
+            return fn(mode)
+        except Exception:
+            return nullcontext(False)
+    return nullcontext(True)
+
+
 def _channel_guard (plan ,probes ,action :str )->dict |None :
     """执行前确定性校验:声明了非 Visual 首选时,Visual 动作必须有降级证据。
 
@@ -111,7 +165,7 @@ def _tc_probes ()->list :
 async def desktop_act (policy_gate ,act ,action ,args ,rules =None ,confirmed =False ,
 confirms =None ,confirm_nonce :str ="",session :str ="",
 executor =None ,plans =None ,taint_level :int =0 ,taint_threshold :int =0 ,
-require_confirm :bool =False ,mode :str ="" )->dict :
+require_confirm :bool =False ,mode :str ="" ,takeover_guard =None )->dict :
     """桌面动作授权边界。
 
     confirms(ConfirmationBroker)注入时,「已确认」不再信任调用方自报的布尔值:
@@ -126,6 +180,9 @@ require_confirm :bool =False ,mode :str ="" )->dict :
     confirms=None 时由调用方直接提供确认结果。
     """
     args =args or {}
+    _guard = _takeover_of(takeover_guard)
+    if _guard_taken_over(_guard):
+        return _takeover_blocked()
     if mode :
         from ..desktop.cua_modes import enforce as _mode_enforce
         _me =_mode_enforce (mode ,action ,args )
@@ -188,6 +245,7 @@ require_confirm :bool =False ,mode :str ="" )->dict :
         # 默认拒绝的 shell/删除不因计划而执行;任一失败如实回报,不回滚。
         one_spec = desktop_action_spec(plan_action)
         results = []
+        _plan_control = _is_control_action(plan_action)
         for op in ops:
             op_args = op if isinstance(op, dict) else {}
             if mode:
@@ -198,12 +256,25 @@ require_confirm :bool =False ,mode :str ="" )->dict :
                                     "mode": mode, "mode_blocked": True,
                                     "reason": _om.get("reason", "运行模式拒绝执行")})
                     continue
+            if _guard_taken_over(_guard):
+                out = _takeover_blocked()
+                out.update({"results": results, "plan_id": plan_id})
+                return out
             v = policy_gate.check_action(one_spec, op_args, rules=rules, confirmed=False)
             if v.level in ("deny", "confirm", "ask"):
                 results.append({"ok": False, "denied": True, "level": v.level,
                                 "reason": v.reason, "decision_id": v.decision_id})
                 continue
-            one = await act(plan_action, op_args)
+            if _plan_control and _guard is not None:
+                ctx = _guard_action_context(_guard, mode)
+                with ctx as _allowed:
+                    if not _allowed:
+                        out = _takeover_blocked()
+                        out.update({"results": results, "plan_id": plan_id})
+                        return out
+                    one = await act(plan_action, op_args)
+            else:
+                one = await act(plan_action, op_args)
             r = dict(one) if isinstance(one, dict) else {"ok": True, "data": one}
             r["decision_id"] = v.decision_id
             results.append(r)
@@ -276,7 +347,20 @@ require_confirm :bool =False ,mode :str ="" )->dict :
         if nonce_reject :
             out ["nonce_reject"]=nonce_reject
         return out
-    result =await act (action ,args )
+    if _guard_taken_over(_guard):
+        out = _takeover_blocked()
+        out["decision_id"] = verdict.decision_id
+        return out
+    if _is_control_action(action) and _guard is not None:
+        ctx = _guard_action_context(_guard, mode)
+        with ctx as _allowed:
+            if not _allowed:
+                out = _takeover_blocked()
+                out["decision_id"] = verdict.decision_id
+                return out
+            result = await act (action ,args )
+    else:
+        result = await act (action ,args )
     result =dict (result )if isinstance (result ,dict )else {"ok":True ,"data":result }
     result ["decision_id"]=verdict .decision_id
     result ["execution_backend"]="local"
