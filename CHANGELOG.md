@@ -41,6 +41,7 @@ Chinese version: [CHANGELOG_CN.md](CHANGELOG_CN.md).
 - **Instant commands**: common operations such as scrolling, page turning, zooming, tab switching, clicking and typing can be issued directly without a model call.
 - **Optional voice input and live preview**: push-to-talk voice input uses a local speech-to-text service and is off by default; live preview is also off by default and keeps every action under the same mode, confirmation and audit rules.
 - **Local diagnostics**: per-stage timing and outcome metadata is stored locally without screenshots, action arguments or user text, to spot slower stages and compare improvements.
+- **Lower-overhead computer use**: UI element trees and screen text can be read once with only later changes returned, along with stable control references; bounded condition waits let a task pause until expected text or a control appears, reducing repeated full-screen reads. The local suggestion model can prefer element-tree and text understanding and fall back to screenshots when unavailable; cloud screenshots still require explicit opt-in and masking. Physical takeover and emergency stop are now active in the execution path, with explicit confirmation required to resume; step-by-step planning and common instant commands are wired into the same permission and confirmation boundary.
 
 **Opt-in lightweight task semantics**
 

@@ -191,6 +191,7 @@ python_files = [
     "test_cua_stream.py",
     "test_cua_runtime_wiring.py",
     "test_cua_wait_textfirst.py",
+    "test_cua_command_policy.py",
     "test_cua_modes_takeover.py",
     "test_cua_voice_live.py",
     "test_cua_telemetry.py",

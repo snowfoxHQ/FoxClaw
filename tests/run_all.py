@@ -256,6 +256,8 @@ TESTS = [
      "阶段1 · 观察流变化门控/流式规划/即时指令/用户接管生产接线"),
     ("test_cua_wait_textfirst.py",
      "阶段3 · 只读有界条件等待与文本优先 CUA 后端(截图兜底/云端不扩面)"),
+    ("test_cua_command_policy.py",
+     "阶段4 · CUA 命令白名单(只收窄不放宽/禁用即停)"),
     ("test_cua_modes_takeover.py",
      "Phase 3 · 运行模式强制/用户接管与急停/即时命令/元素与坐标校验"),
     ("test_cua_voice_live.py",

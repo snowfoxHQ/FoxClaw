@@ -9,6 +9,8 @@ import threading
 from contextlib import contextmanager
 
 from .cua_commands import CommandStreamParser, ParsedCommand
+from .cua_command_policy import (cua_command_allow_rules, filter_commands,
+                                 instant_allowed)
 from .cua_decider import CuaDecider
 from .cua_instant import InstantCommandMatcher
 from .cua_takeover import (PhysicalInputMonitor, TakeoverController,
@@ -54,7 +56,7 @@ class CuaRuntime:
     def __init__(self, *, desktop_act, frame_stream, planner=None,
                  validator=None, decider=None, takeover=None, detector=None,
                  monitor_factory=None, change_gate=None, instant=None,
-                 wait_fn=None):
+                 wait_fn=None, allowed_commands=None):
         self.desktop_act = desktop_act
         self.frame_stream = frame_stream
         self.planner = planner
@@ -65,6 +67,8 @@ class CuaRuntime:
         self.change_gate = change_gate or ChangeGate()
         self.instant = instant or InstantCommandMatcher()
         self.wait_fn = wait_fn
+        self.allowed_commands = (cua_command_allow_rules()
+                                 if allowed_commands is None else list(allowed_commands))
         self._monitor_factory = monitor_factory
         self._monitor = None
         self._pinned = False
@@ -145,7 +149,8 @@ class CuaRuntime:
         return {"cancelled": self.takeover.is_cancelled(),
                 "reason": self.takeover.reason(),
                 "monitor_running": running,
-                "planner_active": bool(self.planner is not None and self.planner.active())}
+                "planner_active": bool(self.planner is not None and self.planner.active()),
+                "allowed_commands": list(self.allowed_commands)}
 
     def current_frame_id(self, lease_id: str) -> str:
         if not lease_id or not self.frame_stream.lease_valid(lease_id):
@@ -171,6 +176,7 @@ class CuaRuntime:
             return {"ok": False, "status": "cancelled",
                     "reason": "用户接管已激活，需显式确认恢复",
                     "results": [], "trace": [{"event": "cancelled"}]}
+        commands = filter_commands(commands, self.allowed_commands)
         with self._monitoring(mode, monitor):
             return await cua_stream_act(
                 self.desktop_act, commands, plan_frame_id=plan_frame_id,
@@ -186,6 +192,9 @@ class CuaRuntime:
         if matched is None:
             return {"ok": False, "status": "no_match",
                     "reason": "即时命令未命中，不猜测"}
+        if not instant_allowed(matched, self.allowed_commands):
+            return {"ok": False, "status": "rejected_command",
+                    "reason": "即时命令不在允许清单内"}
         return await self.run_commands(
             [matched["command"]], plan_frame_id=frame_id,
             current_frame_id_fn=lambda: frame_id,
@@ -210,6 +219,7 @@ class CuaRuntime:
                 return {"ok": False, "status": "cancelled",
                         "reason": "用户接管/急停取消",
                         "results": [], "trace": [{"event": "cancelled"}]}
+            commands = filter_commands(commands, self.allowed_commands)
             if not commands:
                 return {"ok": True, "status": "empty_plan",
                         "results": [], "trace": []}
@@ -247,7 +257,7 @@ def default_wait_fn(desktop_service):
 
 
 def build_cua_runtime(os_inst, *, planner=None, monitor_factory=None,
-                      wait_fn=None) -> CuaRuntime:
+                      wait_fn=None, allowed_commands=None) -> CuaRuntime:
     """在能力中枢按现有服务装配 CUA 运行态（不发网络请求、不启线程）。"""
     from .cua_planner import CuaPlanner, PlannerConfig
     from .cua_locate import ElementValidator
@@ -262,6 +272,7 @@ def build_cua_runtime(os_inst, *, planner=None, monitor_factory=None,
         validator=ElementValidator(tree_fn=default_validator(os_inst.desktop_service)),
         monitor_factory=monitor_factory,
         wait_fn=wait_fn or default_wait_fn(os_inst.desktop_service),
+        allowed_commands=allowed_commands,
     )
 
 
