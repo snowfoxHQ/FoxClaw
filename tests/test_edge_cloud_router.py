@@ -132,3 +132,50 @@ def test_attach_writes_decision_to_thoughtchain(tmp_path):
     saved = chain.get_node(node.id)
     assert saved.metadata["edge_cloud"]["action"] == "advisory"
     assert saved.metadata["edge_cloud"]["policy"] == "balanced"
+
+
+def test_capability_view_reads_executor_and_model_router():
+    from foxclaw.core.edge_cloud import CloudCapabilityView
+    view = CloudCapabilityView(executor=_executor("auto", "ok"),
+                               model_router=SimpleNamespace(provider="deepseek"))
+    snap = view.snapshot()
+    assert snap.available and snap.reason == ""
+    assert snap.serve_health == "ok" and snap.executor_mode == ""
+    assert snap.providers == ("deepseek",)
+    assert snap.to_dict()["providers"] == ["deepseek"]
+    stub = CloudCapabilityView(model_router=SimpleNamespace(provider="stub")).snapshot()
+    assert stub.providers == ()
+
+
+@pytest.mark.parametrize("flag,reason,action", [
+    ("offline", "offline", "local_only"),
+    ("quota_exhausted", "quota", "defer"),
+    ("rate_limited", "rate_limited", "defer"),
+    ("budget_exhausted", "budget_exhausted", "fast_only"),
+])
+def test_five_degrade_reasons(flag, reason, action):
+    from foxclaw.core.edge_cloud import CloudCapabilityView, degrade_action
+    assert degrade_action(reason) == action
+    assert degrade_action(reason, safety_critical=True) == "blocked"
+
+    ex = _executor("auto", "ok")
+    view = CloudCapabilityView(executor=ex, **{flag: True})
+    router = EdgeCloudRouter(ex, policy="performance", cloud_ratio_max=1.0,
+                             capability_view=view)
+    d = router.route(StepContext(conf=0.1, retry_count=1, step_budget=3))
+    assert d.action == "local_act" and d.backend == "local" and d.model_tier == "fast"
+    assert d.degraded is True
+    assert f"degraded:{reason}/{action}" in d.reason
+
+    critical = router.route(StepContext(conf=0.1), _skill(requires_audit=True))
+    assert critical.action == "blocked" and critical.degraded is True
+
+
+def test_unavailable_capability_from_serve_health():
+    from foxclaw.core.edge_cloud import CloudCapabilityView
+    ex = _executor("serve", "unreachable")
+    view = CloudCapabilityView(executor=ex)
+    snap = view.snapshot()
+    assert not snap.available and snap.reason == "unavailable"
+    router = EdgeCloudRouter(ex, policy="performance", capability_view=view)
+    assert router.route(StepContext()).action == "blocked"
