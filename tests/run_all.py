@@ -326,6 +326,8 @@ TESTS = [
      "P4 决策审计闭环(JSONL/decision_id 关联/API/三维评测)"),
     ("test_edge_cloud_mcp_disclosure.py",
      "P5 MCP 只读预演与 CUA 元素级最小披露(keep/abstract/redact)"),
+    ("test_edge_cloud_wiring.py",
+     "P7 主链接线(实例装配/共享hooks/JSONL审计/decision_id关联/零行为变化)"),
 ]
 
 

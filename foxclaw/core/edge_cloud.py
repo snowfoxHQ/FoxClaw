@@ -303,5 +303,6 @@ class EdgeCloudRouter:
                 self._local.token = None
 
         hooks.register(BEFORE_TOOL_CALL, _on_before_tool_call, name="edge_cloud_step_router")
-        hooks.register(AFTER_TOOL_CALL, _on_after_tool_call, name="edge_cloud_clear_decision")
+        for event in (AFTER_TOOL_CALL, "on_error", "on_loop"):
+            hooks.register(event, _on_after_tool_call, name="edge_cloud_clear_decision")
         return _on_before_tool_call

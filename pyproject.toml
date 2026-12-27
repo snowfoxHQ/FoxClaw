@@ -211,6 +211,7 @@ python_files = [
     "test_edge_cloud_advisory.py",
     "test_edge_cloud_audit.py",
     "test_edge_cloud_mcp_disclosure.py",
+    "test_edge_cloud_wiring.py",
     "test_domain_evals.py",
     "test_domain_import.py",
     "test_domain_reasoners.py",

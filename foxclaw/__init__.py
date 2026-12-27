@@ -308,6 +308,41 @@ class Foxclaw :
         sentinel =self .sentinel ,confirms =self .confirm_broker ,
         executor =self .execution_executor ,
         loop_detector_factory =ToolLoopDetector )
+        from .core .edge_cloud import (
+            CloudCapabilityView ,EdgeCloudAudit ,EdgeCloudRouter )
+        self .edge_cloud_audit =EdgeCloudAudit (
+            str (self .data_dir /"edge_cloud.jsonl"))
+        self .edge_cloud_router =EdgeCloudRouter (
+            executor =self .execution_executor ,audit =self .edge_cloud_audit ,
+            capability_view =CloudCapabilityView (
+                executor =self .execution_executor ,model_router =self .router ))
+        self .edge_cloud_router .attach (
+            self .skill_adapter .hooks ,thought_chain =self .thought_chain )
+        if os .environ .get ("FOXCLAW_EDGE_CLOUD_ADVISORY","").strip ().lower () in {"1","true","yes"}:
+            from .core .edge_cloud_advisory import AdvisoryChannel
+            def _cloud_advisor (task ,agent_id =""):
+                raw =self .router .complete (
+                    "你是执行前的只读规划顾问。只输出简短可操作建议,不执行任何操作,"
+                    "不声称已改动系统。输出 JSON: {\"text\": string, \"confidence\": number}。",
+                    [{"role":"user","content":str (task or "")[:2000]}],
+                    agent_id =agent_id or "supervisor")
+                if self .router .is_stub :
+                    return None
+                text =str (raw or "").strip ()[:600]
+                if not text :
+                    return None
+                try :
+                    import json as _json
+                    obj =_json .loads (text )
+                    if isinstance (obj ,dict )and obj .get ("text"):
+                        return {"text":str (obj ["text"])[:600],
+                                "confidence":float (obj .get ("confidence",0.5 ))}
+                except Exception :
+                    pass
+                return {"text":text ,"confidence":0.5 }
+            self .edge_cloud_advisory =AdvisoryChannel (
+                advisor =_cloud_advisor ,router =self .edge_cloud_router ,enabled =True )
+            self .edge_cloud_advisory .attach (self .skill_adapter .hooks )
         # MCP 连接器(第2期):把连上的 MCP 客户端接到 SkillAdapter.mcp_clients
         from .skills .mcp_client import McpManager
         from .skills .mcp_store import McpStore
