@@ -67,7 +67,7 @@ from ._state import os_instance as os_instance
 # app 挂载/配置(CORS / HKC 星球数据面 / 前端静态)已移至 bootstrap.py,在下方按原顺序调用。
 # 注意:该文件绝不能叫 app.py —— 包内已有变量 `app = FastAPI(...)`,同名子模块会让
 # `from .. import app` 在类型检查器(以及运行期早于赋值的导入)里解析成模块而非实例。
-from .bootstrap import _configure_cors, _mount_hkc, _mount_frontend
+from .bootstrap import _configure_cors, _mount_hkc, _mount_edge_cloud, _mount_frontend
 
 # 线程安全事件队列:harness 在任意线程触发的事件先入队,
 # 由后台 async 任务统一广播到 WebSocket(解决跨线程 create_task 失败问题)
@@ -337,6 +337,9 @@ from ..core import settings
 
 # ── HKC 星球数据面:实现见 app.py ─────────────────────
 _mount_hkc(app)
+
+# ── 端云协同决策审计与 dry-run 预演 ─────────────────────
+_mount_edge_cloud(app)
 
 
 # ── 前端静态文件:实现见 app.py ─────────────────────────

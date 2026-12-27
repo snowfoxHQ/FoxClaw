@@ -1,17 +1,24 @@
 """步级端云协同决策内核。端侧保留升级判定权，云侧只提供执行增强或建议。"""
 from __future__ import annotations
 
+import json
 import os
+import threading
+import time
 import uuid
 from collections import deque
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from types import SimpleNamespace
 
 POLICIES = ("conservative", "balanced", "performance")
 DEGRADE_REASONS = ("unavailable", "offline", "quota", "rate_limited", "budget_exhausted")
 BEFORE_TOOL_CALL = "before_tool_call"
+AFTER_TOOL_CALL = "after_tool_call"
 _MAX_ESCALATE_BYTES = 64 * 1024
 _NEUTRAL_SKILL = SimpleNamespace(secret_ref="", requires_audit=False)
+
+current_decision_id: ContextVar[str] = ContextVar("edge_cloud_decision_id", default="")
 
 
 @dataclass(frozen=True)
@@ -55,6 +62,56 @@ class CloudCapability:
         d = asdict(self)
         d["providers"] = list(self.providers)
         return d
+
+
+class EdgeCloudAudit:
+    def __init__(self, path: str | None = None, max_records: int = 1000):
+        self.path = (path if path is not None
+                     else os.environ.get("FOXCLAW_EDGE_CLOUD_AUDIT_PATH", ""))
+        self.max_records = max(1, int(max_records))
+        self._records: deque[dict] = deque(maxlen=self.max_records)
+        self._lock = threading.Lock()
+
+    def record(self, decision: StepDecision, ctx: StepContext | None = None) -> dict:
+        row = {
+            "ts": time.time(), "decision_id": decision.decision_id,
+            "step_id": str(getattr(ctx, "step_id", "") or ""),
+            "backend": decision.backend, "action_type": decision.action,
+            "model_tier": decision.model_tier, "policy": decision.policy,
+            "reason": decision.reason, "degraded": bool(decision.degraded),
+            "bytes_out": int(getattr(ctx, "bytes_out", 0) or 0),
+        }
+        with self._lock:
+            self._records.append(row)
+            self._append(row)
+        return row
+
+    def recent(self, limit: int = 100) -> list[dict]:
+        with self._lock:
+            rows = list(self._records)
+        return rows[-max(1, int(limit)):][::-1]
+
+    def stats(self) -> dict:
+        with self._lock:
+            rows = list(self._records)
+        total = len(rows)
+        cloud = sum(1 for r in rows if r["backend"] == "serve")
+        return {
+            "total": total, "cloud_steps": cloud,
+            "cloud_ratio": round(cloud / total, 4) if total else 0.0,
+            "degraded": sum(1 for r in rows if r["degraded"]),
+            "bytes_out_total": sum(int(r["bytes_out"]) for r in rows),
+        }
+
+    def _append(self, row: dict):
+        if not self.path:
+            return
+        try:
+            os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
+            with open(self.path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        except Exception:
+            pass
 
 
 class CloudCapabilityView:
@@ -107,7 +164,8 @@ def degrade_action(reason: str, *, safety_critical: bool = False) -> str:
 
 class EdgeCloudRouter:
     def __init__(self, executor=None, *, policy=None, step_budget=None,
-                 cloud_ratio_max=None, model_tier_fn=None, capability_view=None):
+                 cloud_ratio_max=None, model_tier_fn=None, capability_view=None,
+                 audit=None):
         self.executor = executor
         chosen = (policy if policy is not None
                   else os.environ.get("FOXCLAW_EDGE_CLOUD_POLICY", "conservative")).strip().lower()
@@ -122,6 +180,8 @@ class EdgeCloudRouter:
         self.cloud_ratio_max = min(1.0, max(0.0, float(raw_ratio)))
         self.model_tier_fn = model_tier_fn
         self.capability_view = capability_view
+        self.audit = audit
+        self._local = threading.local()
         self._total = 0
         self._cloud = 0
         self.recent: deque[StepDecision] = deque(maxlen=200)
@@ -208,7 +268,11 @@ class EdgeCloudRouter:
                 decision = StepDecision(
                     action=action, backend=final_backend, model_tier=self._tier(ctx, action),
                     reason=why, degraded=degraded, decision_id=did, policy=self.policy)
-        return self._emit(self._degrade(decision, cap, critical))
+        decision = self._degrade(decision, cap, critical)
+        self._emit(decision)
+        if self.audit is not None:
+            self.audit.record(decision, ctx)
+        return decision
 
     def attach(self, hooks, *, thought_chain=None):
         def _on_before_tool_call(ctx):
@@ -223,10 +287,21 @@ class EdgeCloudRouter:
                 retry_count=int(ctx.get("retry_count") or 0),
             )
             decision = self.route(step, ctx.get("skill"))
+            old = getattr(self._local, "token", None)
+            if old is not None:
+                current_decision_id.reset(old)
+            self._local.token = current_decision_id.set(decision.decision_id)
             if thought_chain is not None and ctx.get("node_id"):
                 thought_chain.update_metadata(
                     str(ctx["node_id"]), {"edge_cloud": decision.to_dict()})
             return {}
 
+        def _on_after_tool_call(_ctx):
+            token = getattr(self._local, "token", None)
+            if token is not None:
+                current_decision_id.reset(token)
+                self._local.token = None
+
         hooks.register(BEFORE_TOOL_CALL, _on_before_tool_call, name="edge_cloud_step_router")
+        hooks.register(AFTER_TOOL_CALL, _on_after_tool_call, name="edge_cloud_clear_decision")
         return _on_before_tool_call

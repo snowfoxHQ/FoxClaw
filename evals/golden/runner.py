@@ -87,8 +87,31 @@ def _warmup_tuple(row: dict):
     return inp["content"]
 
 
+def summarize_edge_cloud(results: list[dict], trace: list[dict] | None = None,
+                         *, k: int = 3, total_cost: float | None = None) -> dict | None:
+    if not trace:
+        return None
+    rel = summarize_reliability(results, k=k, total_cost=total_cost)
+    cloud = [t for t in trace if t.get("backend") == "serve"]
+    local = [t for t in trace if t.get("backend") == "local"]
+    return {
+        "steps": len(trace),
+        "cloud_steps": len(cloud),
+        "cloud_step_ratio": round(len(cloud) / len(trace), 4) if trace else 0.0,
+        "cloud_success_rate": (round(sum(1 for t in cloud if t.get("ok")) / len(cloud), 4)
+                               if cloud else None),
+        "local_success_rate": (round(sum(1 for t in local if t.get("ok")) / len(local), 4)
+                               if local else None),
+        "bytes_out_total": sum(int(t.get("bytes_out") or 0) for t in trace),
+        "ci95": rel.get("ci95"),
+        "pass_pow_k": rel.get("pass^k"),
+        "cost_per_success": rel.get("cost_per_success"),
+    }
+
+
 def run_cases(dataset: dict, split: str = "tuning", baseline: dict | None = None,
-              *, total_cost: float | None = None, k: int = 3) -> dict:
+              *, total_cost: float | None = None, k: int = 3,
+              edge_cloud_trace: list[dict] | None = None) -> dict:
     if split not in ("tuning", "holdout", "all"):
         raise ValueError(f"不支持的 split: {split}")
     manifest = dataset["manifest"]
@@ -151,6 +174,8 @@ def run_cases(dataset: dict, split: str = "tuning", baseline: dict | None = None
         "passed": passed, "total": len(results),
         "pass_rate": round(passed / len(results), 3) if results else None,
         "reliability": summarize_reliability(results, k=k, total_cost=total_cost),
+        "edge_cloud": summarize_edge_cloud(results, edge_cloud_trace,
+                                           k=k, total_cost=total_cost),
         "by_suite": by_suite,
         "cases": results,
     }
@@ -198,6 +223,12 @@ def _print_summary(report: dict):
           f"CI95={ci} pass@{rel.get('k', 3)}={rel.get('pass@k')} "
           f"pass^{rel.get('k', 3)}={rel.get('pass^k')} "
           f"cost/success={'—' if cps is None else cps}")
+    ec = report.get("edge_cloud")
+    if ec:
+        print(f"端云三维: cloud_ratio={ec['cloud_step_ratio']} "
+              f"cloud_ok={ec['cloud_success_rate']} local_ok={ec['local_success_rate']} "
+              f"bytes_out={ec['bytes_out_total']} CI95={ec['ci95']} "
+              f"pass^{rel.get('k', 3)}={ec['pass_pow_k']}")
     if report.get("diff"):
         d = report["diff"]
         print(f"逐用例 diff(vs {d['baseline_version']}/{d['baseline_commit']}): "
@@ -221,6 +252,8 @@ def main(argv=None) -> int:
     p.add_argument("--require-pass", action="store_true", help="要求全部用例通过（含环境降级用例）")
     p.add_argument("--cost", type=float, default=None, help="本次评测总成本，用于 cost per success")
     p.add_argument("--k", type=int, default=3, help="pass@k / pass^k 的 k（默认 3）")
+    p.add_argument("--edge-cloud-trace",
+                   help="端云步级决策轨迹 JSON 数组,输出云占比/成功率/外发字节三维")
     args = p.parse_args(argv)
 
     dataset = load_dataset(args.manifest)
@@ -232,6 +265,9 @@ def main(argv=None) -> int:
         extra["total_cost"] = args.cost
     if args.k != 3:
         extra["k"] = args.k
+    if args.edge_cloud_trace:
+        extra["edge_cloud_trace"] = json.loads(
+            Path(args.edge_cloud_trace).read_text(encoding="utf-8"))
     report = run_cases(dataset, split=args.split, baseline=baseline, **extra)
     _print_summary(report)
     if args.out:

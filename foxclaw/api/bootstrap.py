@@ -69,6 +69,11 @@ def _mount_hkc(app):
         print(f"[Foxclaw API] · HKC 星球数据面未挂载(可选): {_e}")
 
 
+def _mount_edge_cloud(app):
+    from .routes.edge_cloud import router as _edge_cloud_router
+    app.include_router(_edge_cloud_router)
+
+
 def _frontend_dir() -> Path | None:
     """前端根目录:**源码仓的 `frontend/` 优先**,回退包内 `foxclaw/web`。
 

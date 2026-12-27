@@ -51,6 +51,7 @@ class CallRecord:
     output_tokens: int
     estimated: bool
     task_kind: str = ""
+    decision_id: str = ""
 
     @property
     def total_tokens(self) -> int:
@@ -78,12 +79,12 @@ class TokenMeter:
 
     def record(self, provider: str, model: str, agent_id: str,
                input_tokens: int, output_tokens: int, estimated: bool,
-               task_kind: str = "") -> CallRecord:
+               task_kind: str = "", decision_id: str = "") -> CallRecord:
         rec = CallRecord(
             timestamp=time.time(), provider=provider, model=model,
             agent_id=agent_id or "unknown",
             input_tokens=int(input_tokens), output_tokens=int(output_tokens),
-            estimated=estimated, task_kind=task_kind)
+            estimated=estimated, task_kind=task_kind, decision_id=decision_id)
         with self._lock:
             self._records.append(rec)
             if len(self._records) > self.max_records:
@@ -93,22 +94,28 @@ class TokenMeter:
 
     def measure_call(self, *, system: str, messages: list, output: str,
                      provider: str, model: str, agent_id: str = "",
-                     usage: dict | None = None, task_kind: str = "") -> CallRecord:
+                     usage: dict | None = None, task_kind: str = "",
+                     decision_id: str = "") -> CallRecord:
         """计量一次调用。优先用 API 返回的 usage,否则估算。
 
         usage 形如 {"input_tokens": N, "output_tokens": M}(已由 router 归一化)。
         """
+        if not decision_id:
+            from .edge_cloud import current_decision_id
+            decision_id = current_decision_id.get()
         if usage and usage.get("input_tokens") is not None:
             return self.record(provider, model, agent_id,
                                usage.get("input_tokens", 0),
                                usage.get("output_tokens", 0),
-                               estimated=False, task_kind=task_kind)
+                               estimated=False, task_kind=task_kind,
+                               decision_id=decision_id)
         input_text = (system or "") + "\n".join(
             str(m.get("content", "")) for m in (messages or []))
         in_tok = estimate_tokens(input_text, model)
         out_tok = estimate_tokens(output or "", model)
         return self.record(provider, model, agent_id, in_tok, out_tok,
-                           estimated=True, task_kind=task_kind)
+                           estimated=True, task_kind=task_kind,
+                           decision_id=decision_id)
 
     def summary(self) -> dict:
         """总体统计。"""
