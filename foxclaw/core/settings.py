@@ -156,6 +156,8 @@ SPECS: tuple[Opt, ...] = (
         "单步升级预算上限", lo=1),
     Opt("FOXCLAW_EDGE_CLOUD_CLOUD_RATIO_MAX", "float", 0.5, "端云协同",
         "云步骤占比上限", lo=0.0, hi=1.0),
+    Opt("FOXCLAW_EDGE_CLOUD_ADVISORY", "str", "", "端云协同",
+        "1/true/yes 开启云端建议通道(只注入上下文,不接管执行)"),
 )
 
 SPEC_BY_NAME: dict[str, Opt] = {o.name: o for o in SPECS}

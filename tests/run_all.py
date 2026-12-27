@@ -320,6 +320,8 @@ TESTS = [
      "P0 端云协同基线不变量(执行路由/凭证隔离/模型档位/MCP/步级挂点)"),
     ("test_edge_cloud_router.py",
      "P1 步级端云决策内核(保守零变化/升级/Advisory/预算/安全不变量)"),
+    ("test_edge_cloud_advisory.py",
+     "P2 Advisory 通道(只注入建议/执行权在端/敏感不外发/失败不中断)"),
 ]
 
 

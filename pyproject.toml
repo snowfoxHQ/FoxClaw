@@ -208,6 +208,7 @@ python_files = [
     "test_eval_reliability.py",
     "test_edge_cloud_baseline.py",
     "test_edge_cloud_router.py",
+    "test_edge_cloud_advisory.py",
     "test_domain_evals.py",
     "test_domain_import.py",
     "test_domain_reasoners.py",
