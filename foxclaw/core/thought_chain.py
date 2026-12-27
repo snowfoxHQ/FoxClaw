@@ -181,6 +181,18 @@ class ThoughtChain:
                 WHERE id=?
             """, (status, reason, delta, dominant_dim, node_id))
 
+    def update_metadata(self, node_id: str, patch: dict) -> bool:
+        node = self.get_node(node_id)
+        if node is None:
+            return False
+        meta = dict(node.metadata or {})
+        meta.update(patch or {})
+        with self._conn() as conn:
+            conn.execute(
+                "UPDATE thought_nodes SET metadata=? WHERE id=?",
+                (json.dumps(meta, ensure_ascii=False), node_id))
+        return True
+
     def get_node(self, node_id: str) -> Optional[ThoughtNode]:
         with self._conn() as conn:
             row = conn.execute(

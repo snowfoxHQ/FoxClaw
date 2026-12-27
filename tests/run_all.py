@@ -318,6 +318,8 @@ TESTS = [
      "MCP 历史 headers 安全存储双写准备(C7-B1)"),
     ("test_edge_cloud_baseline.py",
      "P0 端云协同基线不变量(执行路由/凭证隔离/模型档位/MCP/步级挂点)"),
+    ("test_edge_cloud_router.py",
+     "P1 步级端云决策内核(保守零变化/升级/Advisory/预算/安全不变量)"),
 ]
 
 

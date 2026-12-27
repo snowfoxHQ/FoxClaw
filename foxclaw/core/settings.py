@@ -150,6 +150,12 @@ SPECS: tuple[Opt, ...] = (
         "Serve 健康检查间隔（秒）", lo=0.1),
     Opt("FOXCLAW_SERVE_STRICT_DOWNGRADE", "str", "", "执行治理",
         "1/true/yes 开启:auto 模式 Serve 不健康时 blocked,不再本地降级"),
+    Opt("FOXCLAW_EDGE_CLOUD_POLICY", "choice", "conservative", "端云协同",
+        "conservative / balanced / performance", ("conservative", "balanced", "performance")),
+    Opt("FOXCLAW_EDGE_CLOUD_STEP_BUDGET", "int", 3, "端云协同",
+        "单步升级预算上限", lo=1),
+    Opt("FOXCLAW_EDGE_CLOUD_CLOUD_RATIO_MAX", "float", 0.5, "端云协同",
+        "云步骤占比上限", lo=0.0, hi=1.0),
 )
 
 SPEC_BY_NAME: dict[str, Opt] = {o.name: o for o in SPECS}
