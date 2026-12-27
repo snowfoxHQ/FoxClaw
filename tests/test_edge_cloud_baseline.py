@@ -103,7 +103,7 @@ def test_model_route_tier_contract(agent, messages, tier, monkeypatch):
 def test_mcp_server_default_readonly_tools():
     from foxclaw.mcp_server import build_foxclaw_mcp
     readonly = {t.name for t in build_foxclaw_mcp(lambda: None, False)._tool_manager.list_tools()}
-    assert readonly == {"knowledge_search", "knowledge_get", "memory_recall"}
+    assert readonly == {"knowledge_search", "knowledge_get", "memory_recall", "edge_cloud_plan"}
     with_agents = {t.name for t in build_foxclaw_mcp(lambda: None, True)._tool_manager.list_tools()}
     assert with_agents == readonly | {"ask_foxclaw"}
 

@@ -324,6 +324,8 @@ TESTS = [
      "P2 Advisory 通道(只注入建议/执行权在端/敏感不外发/失败不中断)"),
     ("test_edge_cloud_audit.py",
      "P4 决策审计闭环(JSONL/decision_id 关联/API/三维评测)"),
+    ("test_edge_cloud_mcp_disclosure.py",
+     "P5 MCP 只读预演与 CUA 元素级最小披露(keep/abstract/redact)"),
 ]
 
 

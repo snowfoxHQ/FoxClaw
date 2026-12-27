@@ -14,7 +14,7 @@ import re
 from .cua_backends import (
     BackendMeta, CuaAction, normalize_actions, TIER_LOCAL, TIER_STRONGEST,
 )
-from .cua_mask import mask_sensitive_regions
+from .cua_mask import mask_sensitive_regions, minimal_disclosure
 from ..core.injection_guard import wrap_untrusted
 
 _MAX_TEXT_CONTEXT = 2400
@@ -102,7 +102,11 @@ class ModelCuaBackend:
             if not self.meta.local:
                 if not self._allow_cloud:
                     return []  # 用户未 opt-in 数据出设备：拒绝发送
-                masked = mask_sensitive_regions(frame, self._regions)
+                use_minimal = any(
+                    isinstance(r, dict) and r.get("action") in ("keep", "abstract", "redact")
+                    for r in (self._regions or []))
+                masked = (minimal_disclosure(frame, self._regions) if use_minimal
+                          else mask_sensitive_regions(frame, self._regions))
                 if not masked.get("masked"):
                     return []  # 遮罩失败 fail-closed
                 frame = masked["image"]

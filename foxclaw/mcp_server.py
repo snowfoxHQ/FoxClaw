@@ -145,6 +145,33 @@ def build_foxclaw_mcp(os_getter, expose_agents: bool = False) -> FastMCP:
         except Exception:
             return [{"error": "internal error"}]
 
+    @mcp.tool()
+    def edge_cloud_plan(conf: float = 1.0, agent_id: str = "",
+                        harness_status: str = "PASS", bytes_out: int = 0,
+                        retry_count: int = 0) -> dict:
+        """只读预演一次执行位置决策，不执行任务、不写状态。"""
+        if not read_limiter.allow():
+            return {"error": "rate limited"}
+        try:
+            from .core.edge_cloud import EdgeCloudRouter, StepContext
+            os_ = os_getter()
+            current = getattr(os_, "edge_cloud_router", None) if os_ is not None else None
+            if current is None:
+                current = EdgeCloudRouter()
+            probe = EdgeCloudRouter(
+                current.executor, policy=current.policy,
+                step_budget=current.step_budget,
+                cloud_ratio_max=current.cloud_ratio_max,
+                capability_view=current.capability_view)
+            return probe.route(StepContext(
+                agent_id=str(agent_id or "")[:40],
+                conf=max(0.0, min(1.0, float(conf))),
+                harness_status=str(harness_status or "PASS")[:32],
+                bytes_out=max(0, int(bytes_out)),
+                retry_count=max(0, int(retry_count)))).to_dict()
+        except Exception:
+            return {"error": "internal error"}
+
     if expose_agents:
         @mcp.tool()
         async def ask_foxclaw(task: str, agent: str = "supervisor") -> dict:
