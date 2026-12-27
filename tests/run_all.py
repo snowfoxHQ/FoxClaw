@@ -316,6 +316,8 @@ TESTS = [
      "历史明文/Base64 凭证读取即迁移(C7-A)"),
     ("test_mcp_legacy_migration.py",
      "MCP 历史 headers 安全存储双写准备(C7-B1)"),
+    ("test_edge_cloud_baseline.py",
+     "P0 端云协同基线不变量(执行路由/凭证隔离/模型档位/MCP/步级挂点)"),
 ]
 
 
