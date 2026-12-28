@@ -66,10 +66,9 @@ const ICONS = {
 }
 
 const icon = (name) => ICONS[name] || ICONS.dot
-const quickOf = (m) => (m.quick || []).map((id) => {
-  const q = { id, label: moduleLabel(id), icon: id }
-  return q
-})
+const quickOf = (m) => (m.quick || []).map((id) => ({
+  id, label: moduleLabel(id), icon: moduleIcon(id),
+}))
 
 onMounted(() => {
   loadSessions()

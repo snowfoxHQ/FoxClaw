@@ -24,10 +24,10 @@ export const MODULES = [
   { id: 'tasks', label: '定时任务', tag: 'Tasks', group: '工作台', groupKey: 'group.workspace', icon: 'clock' },
   { id: 'agents', label: '代理', tag: 'Agents', group: '工作台', groupKey: 'group.workspace', icon: 'bot', beta: true },
   { id: 'proactive', label: '主动调度·Goal', tag: 'Proactive', group: '工作台', groupKey: 'group.workspace', icon: 'pulse' },
-  { id: 'tools', label: '技能·连接器', tag: 'Tools', group: '能力', groupKey: 'group.capability', icon: 'plug' },
+  { id: 'tools', label: '技能·连接器', tag: 'Tools', group: '能力', groupKey: 'group.capability', icon: 'plug', quick: ['skillproof'] },
   { id: 'usage', label: '使用情况', tag: 'Usage', group: '能力', groupKey: 'group.capability' },
   { id: 'skillproof', label: '技能存证', tag: 'Skill Proof', group: '能力', groupKey: 'group.capability', icon: 'seal' },
-  { id: 'knowledge', label: '学习库', tag: 'Knowledge', group: '知识', groupKey: 'group.knowledge', icon: 'book', quick: ['review', 'memory'] },
+  { id: 'knowledge', label: '学习库', tag: 'Knowledge', group: '知识', groupKey: 'group.knowledge', icon: 'book', quick: ['review', 'memory', 'sovereignty'] },
   { id: 'review', label: '复习', tag: 'Review', group: '知识', groupKey: 'group.knowledge', icon: 'review' },
   { id: 'memory', label: '记忆中心', tag: 'Memory', group: '知识', groupKey: 'group.knowledge', icon: 'memory' },
   { id: 'sovereignty', label: '记忆主权', tag: 'Sovereignty', group: '知识', groupKey: 'group.knowledge', icon: 'shield' },
@@ -35,7 +35,7 @@ export const MODULES = [
   { id: 'settings', label: '设置', tag: 'Settings', group: '系统', groupKey: 'group.system', icon: 'gear' },
 ]
 
-export const RAIL = ['inbox', 'knowledge', 'tasks', 'tools', 'agents']
+export const RAIL = ['inbox', 'knowledge', 'proactive', 'tools', 'edge']
 
 // 设置是侧栏底部的固定入口,不参与主导航与「更多」弹层
 export const PINNED = ['settings']

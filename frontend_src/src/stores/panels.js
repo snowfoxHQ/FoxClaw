@@ -6,7 +6,10 @@ const safe = (p) => p.then((v) => v, () => null)
 
 export const panels = reactive({
   inbox: { state: 'idle', memPending: [], proactive: null, busy: '', err: '' },
-  edge: { state: 'idle', decisions: [], stats: {}, policy: 'conservative', audit: null, thought: null },
+  edge: { state: 'idle', decisions: [], stats: {}, policy: 'conservative', audit: null, thought: null, plan: null },
+  proactive: { state: 'idle', status: null, goals: null, busy: '' },
+  sovereignty: { state: 'idle', data: null, busy: '' },
+  skillproof: { state: 'idle', data: null, busy: '' },
   activity: { state: 'idle', events: [], traces: [], thought: null },
   tasks: { state: 'idle', sched: {}, processes: [], procStats: {}, selected: null, detail: null, detailState: 'idle', audit: null },
   agents: { state: 'idle', list: [], info: null },
@@ -54,6 +57,28 @@ const LOADERS = {
     p.audit = au && !au.error ? au : null
     p.thought = th && !th.error ? th : null
     return !!(ec || au || th)
+  },
+
+  async proactive(p) {
+    const [st, gl] = await Promise.all([
+      safe(getJSON('/proactive')),
+      safe(getJSON('/goals')),
+    ])
+    p.status = st && !st.error ? st : null
+    p.goals = gl && !gl.error ? gl : null
+    return !!(st || gl)
+  },
+
+  async sovereignty(p) {
+    const d = await safe(getJSON('/memory/profile'))
+    p.data = d && !d.error ? d : null
+    return !!d
+  },
+
+  async skillproof(p) {
+    const d = await safe(getJSON('/ahs/skill-evidence'))
+    p.data = d && !d.error ? d : null
+    return !!d
   },
 
   async activity(p) {
@@ -203,6 +228,61 @@ export async function decidePending(pid, approve) {
   } finally {
     p.busy = ''
   }
+}
+
+export async function goalAction(goalId, action) {
+  const p = panels.proactive
+  p.busy = `${goalId}:${action}`
+  try {
+    await postJSON(`/goals/${encodeURIComponent(goalId)}/${action}`, { reason: '' })
+    await loadPanel('proactive', true)
+  } finally {
+    p.busy = ''
+  }
+}
+
+export async function createGoal(body) {
+  await postJSON('/goals', body)
+  await loadPanel('proactive', true)
+}
+
+export async function runDream() {
+  const p = panels.sovereignty
+  p.busy = 'dream'
+  try {
+    await postJSON('/memory/dream', {})
+    await loadPanel('sovereignty', true)
+  } finally {
+    p.busy = ''
+  }
+}
+
+export async function deleteFact(factId) {
+  const p = panels.sovereignty
+  p.busy = factId
+  try {
+    await delJSON(`/memory/profile/${encodeURIComponent(factId)}`)
+    await loadPanel('sovereignty', true)
+  } finally {
+    p.busy = ''
+  }
+}
+
+export async function retireSkill(skillId, reason = '') {
+  const p = panels.skillproof
+  p.busy = skillId
+  try {
+    await postJSON(`/ahs/skill-evidence/${encodeURIComponent(skillId)}/retire`, { reason })
+    await loadPanel('skillproof', true)
+  } finally {
+    p.busy = ''
+  }
+}
+
+export async function probeEdgePlan(body) {
+  const d = await postJSON('/edge-cloud/plan', body)
+  panels.edge.plan = d
+  return d
 }
 
 export async function openProcess(id) {

@@ -11,6 +11,10 @@ import UsagePanel from './panels/UsagePanel.vue'
 import KnowledgePanel from './panels/KnowledgePanel.vue'
 import ReviewPanel from './panels/ReviewPanel.vue'
 import MemoryPanel from './panels/MemoryPanel.vue'
+import ProactivePanel from './panels/ProactivePanel.vue'
+import EdgePanel from './panels/EdgePanel.vue'
+import SovereigntyPanel from './panels/SovereigntyPanel.vue'
+import SkillProofPanel from './panels/SkillProofPanel.vue'
 import SettingsPanel from './panels/SettingsPanel.vue'
 import { chat, loadSession, say, send } from '../stores/chat.js'
 import { state, moduleLabel, closeDoc, loadSessions, openSession } from '../stores/app.js'
@@ -30,6 +34,10 @@ const PANELS = {
   knowledge: KnowledgePanel,
   review: ReviewPanel,
   memory: MemoryPanel,
+  proactive: ProactivePanel,
+  edge: EdgePanel,
+  sovereignty: SovereigntyPanel,
+  skillproof: SkillProofPanel,
   settings: SettingsPanel,
 }
 const panel = computed(() => PANELS[state.module] || null)

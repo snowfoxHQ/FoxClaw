@@ -61,13 +61,15 @@ function openSettings() {
       <span class="lbl">{{ t('topbar.tokens') }}</span>
       <span class="val">{{ fmtNum(panels.usage.tokens?.summary?.total_tokens ?? 0) }}</span>
     </div>
-    <div class="stat" :title="t('topbar.edgePolicy', { policy: panels.edge.policy, ratio: Math.round((panels.edge.stats.cloud_ratio || 0) * 100) })">
+    <div class="stat">
       <span class="lbl">{{ t('topbar.systemStatus') }}</span>
       <span class="val" :class="tone">{{ uplinkText }}</span>
-      <span class="sep">·</span>
-      <span class="val">{{ panels.edge.policy }}</span>
-      <span class="dim"> {{ Math.round((panels.edge.stats.cloud_ratio || 0) * 100) }}%</span>
     </div>
+    <button
+      class="tbtn"
+      :title="t('topbar.edgePolicy', { policy: panels.edge.policy, ratio: Math.round((panels.edge.stats.cloud_ratio || 0) * 100) })"
+      @click="setModule('edge')"
+    >{{ panels.edge.policy }} · {{ Math.round((panels.edge.stats.cloud_ratio || 0) * 100) }}%</button>
     <button
       class="tbtn"
       :class="{ alert: state.inboxCount > 0 }"
@@ -124,7 +126,6 @@ function openSettings() {
 .stat .val.ok { color: var(--green); }
 .stat .val.bad { color: var(--amber); }
 .stat .val.dim { color: var(--dim); }
-.stat .sep, .stat .dim { color: var(--faint); font-size: 11.5px; }
 .tbtn.alert { color: var(--amber); border-color: rgba(199, 116, 0, 0.4); }
 .cnt {
   margin-left: 5px; padding: 1px 5px; border-radius: var(--r-pill);
