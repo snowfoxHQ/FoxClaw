@@ -15,7 +15,9 @@ import re
 from .cua_backends import (
     BackendMeta, CuaAction, normalize_actions, TIER_LOCAL, TIER_STRONGEST,
 )
-from .cua_mask import mask_sensitive_regions, minimal_disclosure
+from .cua_mask import (
+    auto_sensitive_regions, mask_sensitive_regions, merge_regions, minimal_disclosure,
+)
 from ..core.injection_guard import wrap_untrusted
 
 _MAX_TEXT_CONTEXT = 2400
@@ -74,7 +76,7 @@ class ModelCuaBackend:
 
     def __init__(self, meta: BackendMeta, model_caller, model: str = "",
                  *, allow_cloud: bool = False, sensitive_regions: list | None = None,
-                 text_first: bool = False, observe_text=None):
+                 text_first: bool = False, observe_text=None, observe_uia=None):
         self.meta = meta
         self._caller = model_caller
         self._model = model
@@ -89,6 +91,22 @@ class ModelCuaBackend:
         self._regions = sensitive_regions or []
         self._text_first = bool(text_first)
         self._observe_text = observe_text
+        self._observe_uia = observe_uia
+
+    def _auto_regions(self) -> list[dict]:
+        """UIA 自动敏感区域（密码/验证码/支付/密钥输入框）；默认开，可显式关闭。"""
+        raw_toggle = os.environ.get("FOXCLAW_CUA_AUTO_MASK", "1").strip().lower()
+        if raw_toggle in ("0", "false", "no", "off"):
+            return []
+        source = self._observe_uia if callable(self._observe_uia) else self._observe_text
+        if not callable(source):
+            return []
+        try:
+            data = source()
+        except Exception:
+            return []
+        tree = data.get("uia") if isinstance(data, dict) and "uia" in data else data
+        return auto_sensitive_regions(tree)
 
     def decide(self, screenshot_b64: str, task_goal: str,
                history: list | None = None) -> list[CuaAction]:
@@ -110,11 +128,12 @@ class ModelCuaBackend:
             if not self.meta.local:
                 if not self._allow_cloud:
                     return []  # 用户未 opt-in 数据出设备：拒绝发送
+                regions = merge_regions(self._regions, self._auto_regions())
                 use_minimal = any(
                     isinstance(r, dict) and r.get("action") in ("keep", "abstract", "redact")
-                    for r in (self._regions or []))
-                masked = (minimal_disclosure(frame, self._regions) if use_minimal
-                          else mask_sensitive_regions(frame, self._regions))
+                    for r in regions)
+                masked = (minimal_disclosure(frame, regions) if use_minimal
+                          else mask_sensitive_regions(frame, regions))
                 if not masked.get("masked"):
                     return []  # 遮罩失败 fail-closed
                 frame = masked["image"]
@@ -136,10 +155,11 @@ def build_backend(name: str, model_caller, *, model: str = "",
                   allow_cloud: bool | None = None,
                   sensitive_regions: list | None = None,
                   text_first: bool | None = None,
-                  observe_text=None) -> ModelCuaBackend | None:
+                  observe_text=None, observe_uia=None) -> ModelCuaBackend | None:
     """按名构造后端；未知名返回 None（fail-closed）。
 
     allow_cloud=None 时读 FOXCLAW_CUA_ALLOW_CLOUD（默认关）；本地后端忽略该开关。
+    observe_uia 供云端发送前本地自动识别敏感输入区域（不读取输入值）。
     """
     specs = {
         "local": BackendMeta("local", "local", "local", True, TIER_LOCAL, "qwen-ui-agent"),
@@ -171,7 +191,8 @@ def build_backend(name: str, model_caller, *, model: str = "",
           in ("1", "true", "yes", "on")) if text_first is None else text_first
     return ModelCuaBackend(meta, model_caller, model or meta.version,
                            allow_cloud=cloud, sensitive_regions=sensitive_regions,
-                           text_first=tf, observe_text=observe_text)
+                           text_first=tf, observe_text=observe_text,
+                           observe_uia=observe_uia)
 
 
 _PROVIDER_BACKENDS = {
@@ -196,7 +217,7 @@ def cloud_backend_for_provider(provider: str | None) -> str:
 def default_registry(model_caller, *, allow_cloud: bool | None = None,
                      sensitive_regions: list | None = None,
                      text_first: bool | None = None, observe_text=None,
-                     provider: str | None = None):
+                     observe_uia=None, provider: str | None = None):
     """默认注册表：始终含本地后端；云端后端仅在显式 allow_cloud 时加入。
 
     传入 provider 时只注册当前模型 provider 对应的后端，避免调用错模型却记成
@@ -209,7 +230,8 @@ def default_registry(model_caller, *, allow_cloud: bool | None = None,
     if local_ok:
         reg.register(build_backend("local", model_caller, allow_cloud=False,
                                    sensitive_regions=sensitive_regions,
-                                   text_first=text_first, observe_text=observe_text))
+                                   text_first=text_first, observe_text=observe_text,
+                                   observe_uia=observe_uia))
     cloud = (str(os.environ.get("FOXCLAW_CUA_ALLOW_CLOUD", "")).strip().lower()
              in ("1", "true", "yes", "on")) if allow_cloud is None else allow_cloud
     if cloud:
@@ -221,7 +243,8 @@ def default_registry(model_caller, *, allow_cloud: bool | None = None,
         for name in names:
             b = build_backend(name, model_caller, allow_cloud=True,
                               sensitive_regions=sensitive_regions,
-                              text_first=text_first, observe_text=observe_text)
+                              text_first=text_first, observe_text=observe_text,
+                              observe_uia=observe_uia)
             if b is not None:
                 reg.register(b)
     return reg

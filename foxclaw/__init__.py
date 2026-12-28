@@ -564,7 +564,9 @@ class Foxclaw :
             _cua_cloud_backend =cloud_backend_for_provider (_cua_provider )
             self .cua_registry =default_registry (
                 self .router .complete ,sensitive_regions =_mask_regions ,
-                observe_text =_observe_cua_text ,provider =_cua_provider )
+                observe_text =_observe_cua_text ,
+                observe_uia =lambda :_ui_tree_sync (),
+                provider =_cua_provider )
             self .cua_engine =BackendEngine (
                 self .cua_registry ,auditor =self .governance_auditor ,
                 strongest_name =_cua_cloud_backend or "claude-cua",

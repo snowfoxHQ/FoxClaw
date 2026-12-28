@@ -143,6 +143,7 @@ foreach ($el in $all) {
         automation_id = [string]$el.Current.AutomationId
         class = [string]$el.Current.ClassName
         rect = @([int]$r.X, [int]$r.Y, [int]$r.Width, [int]$r.Height)
+        is_password = [bool]$el.Current.IsPassword
         value = [string]$value
     }
     $idx++

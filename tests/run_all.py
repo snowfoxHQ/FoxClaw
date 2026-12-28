@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 for _s in (sys.stdout, sys.stderr):
@@ -332,6 +333,57 @@ TESTS = [
 ]
 
 
+def _run_case(idx, fn, desc, here, env):
+    path = here / fn
+    if not path.exists():
+        return (idx, fn, desc, "缺失", 0.0, "", "")
+    t0 = time.time()
+    _bt = Path(tempfile.mkdtemp(prefix="foxclaw-pt-"))
+    note, tail = "", ""
+    try:
+        _cmd = [sys.executable, "-m", "pytest", str(path), "-q",
+                f"--basetemp={_bt}"]
+        r = subprocess.run(_cmd,
+                           capture_output=True, text=True, timeout=300, env=env,
+                           encoding="utf-8", errors="replace")
+        ok = r.returncode == 0
+        if "Traceback" in (r.stdout + r.stderr):
+            ok = False
+        _ACCESS_VIOLATION = (3221225477, -1073741819)
+        if not ok and r.returncode in _ACCESS_VIOLATION and \
+                "Traceback" not in (r.stdout + r.stderr):
+            r = subprocess.run(_cmd,
+                               capture_output=True, text=True, timeout=300, env=env,
+                               encoding="utf-8", errors="replace")
+            ok = r.returncode == 0 and "Traceback" not in (r.stdout + r.stderr)
+            if ok:
+                note = f"  ↻ {desc} 首次 0xC0000005 原生崩溃,重试通过(已知环境性偶发)"
+        status = "通过" if ok else "失败"
+        if not ok:
+            tail = "\n".join((r.stdout + r.stderr).strip().splitlines()[-15:])
+            (here / f"_fail_{fn}.txt").write_text(
+                r.stdout + r.stderr, encoding="utf-8")
+        return (idx, fn, desc, status, time.time() - t0, tail, note)
+    except subprocess.TimeoutExpired:
+        return (idx, fn, desc, "超时", 300.0, "", "")
+    finally:
+        shutil.rmtree(_bt, ignore_errors=True)
+
+
+def _print_case(item):
+    _idx, _fn, desc, status, sec, tail, note = item
+    if status == "缺失":
+        return
+    if note:
+        print(note, flush=True)
+    if status == "失败":
+        print(f"  ✗ {desc} 失败:", flush=True)
+        for line in tail.splitlines():
+            print(f"      {line}", flush=True)
+    mark = "✓" if status == "通过" else "✗"
+    print(f"  {mark} {desc:<28} [{status}] {sec:.0f}s", flush=True)
+
+
 def main():
     here = Path(__file__).parent
     _argv = sys.argv[1:]
@@ -351,6 +403,15 @@ def main():
         _before = len(TESTS)
         TESTS = [(f, d) for f, d in TESTS if _only in f or _only in d]
         print(f"[filter] '{_only}' 匹配 {len(TESTS)}/{_before} 项\n")
+    _jobs = 1
+    if "--jobs" in _argv:
+        _j = _argv.index("--jobs")
+        _raw = _argv[_j + 1] if _j + 1 < len(_argv) else ""
+        try:
+            _jobs = max(1, int(_raw))
+        except ValueError:
+            print("--jobs 需要正整数,例:python tests/run_all.py --jobs 4")
+            sys.exit(2)
     env = dict(os.environ, FOXCLAW_SHADOW_ROUNDS="50",
                HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
                PYTHONUTF8="1", PYTHONIOENCODING="utf-8",
@@ -372,46 +433,24 @@ def main():
     if not have_pytest:
         print("⚠ 未安装 pytest —— 依赖它的测试将标记为「跳过」。"
               "完整回归请先 `pip install -e \".[dev]\"` 或 `pip install pytest`。\n")
-    for fn, desc in TESTS:
-        if not have_pytest:
+    if not have_pytest:
+        for _fn, desc in TESTS:
             results.append((desc, "跳过", 0.0))
-            print(f"  ○ {desc:<28} [跳过:需 pytest]")
-            continue
-        path = here / fn
-        if not path.exists():
-            results.append((desc, "缺失", 0)); continue
-        t0 = time.time()
-        _bt = Path(tempfile.mkdtemp(prefix="foxclaw-pt-"))
-        try:
-            _cmd = [sys.executable, "-m", "pytest", str(path), "-q",
-                    f"--basetemp={_bt}"]
-            r = subprocess.run(_cmd,
-                               capture_output=True, text=True, timeout=300, env=env,
-                               encoding="utf-8", errors="replace")
-            ok = r.returncode == 0
-            if "Traceback" in (r.stdout + r.stderr):
-                ok = False
-            _ACCESS_VIOLATION = (3221225477, -1073741819)
-            if not ok and r.returncode in _ACCESS_VIOLATION and \
-                    "Traceback" not in (r.stdout + r.stderr):
-                r = subprocess.run(_cmd,
-                                   capture_output=True, text=True, timeout=300, env=env,
-                                   encoding="utf-8", errors="replace")
-                ok = r.returncode == 0 and "Traceback" not in (r.stdout + r.stderr)
-                if ok:
-                    print(f"  ↻ {desc} 首次 0xC0000005 原生崩溃,重试通过(已知环境性偶发)")
-            results.append((desc, "通过" if ok else "失败", time.time() - t0))
-            if not ok:
-                tail = (r.stdout + r.stderr).strip().splitlines()[-15:]
-                print(f"  ✗ {desc} 失败:")
-                for line in tail: print(f"      {line}")
-                (here / f"_fail_{fn}.txt").write_text(
-                    r.stdout + r.stderr, encoding="utf-8")
-        except subprocess.TimeoutExpired:
-            results.append((desc, "超时", 300))
-        finally:
-            shutil.rmtree(_bt, ignore_errors=True)
-        print(f"  {'✓' if results[-1][1]=='通过' else '✗'} {desc:<28} [{results[-1][1]}] {results[-1][2]:.0f}s")
+            print(f"  ○ {desc:<28} [跳过:需 pytest]", flush=True)
+    elif _jobs > 1 and len(TESTS) > 1:
+        print(f"[并行] jobs={_jobs}, 共 {len(TESTS)} 项\n", flush=True)
+        with ThreadPoolExecutor(max_workers=_jobs) as pool:
+            futures = [pool.submit(_run_case, i, fn, desc, here, env)
+                       for i, (fn, desc) in enumerate(TESTS)]
+            for fut in as_completed(futures):
+                item = fut.result()
+                results.append((item[2], item[3], item[4]))
+                _print_case(item)
+    else:
+        for i, (fn, desc) in enumerate(TESTS):
+            item = _run_case(i, fn, desc, here, env)
+            results.append((desc, item[3], item[4]))
+            _print_case(item)
 
     print("\n" + "=" * 64)
     passed = sum(1 for _, s, _ in results if s == "通过")
