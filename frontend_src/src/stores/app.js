@@ -31,6 +31,7 @@ export const MODULES = [
   { id: 'review', label: '复习', tag: 'Review', group: '知识', groupKey: 'group.knowledge', icon: 'review' },
   { id: 'memory', label: '记忆中心', tag: 'Memory', group: '知识', groupKey: 'group.knowledge', icon: 'memory' },
   { id: 'sovereignty', label: '记忆主权', tag: 'Sovereignty', group: '知识', groupKey: 'group.knowledge', icon: 'shield' },
+  { id: 'assist', label: '主动协助', tag: 'Assist', group: '运行治理', groupKey: 'group.governance', icon: 'spark' },
   { id: 'edge', label: '端云决策', tag: 'Edge·Cloud', group: '运行治理', groupKey: 'group.governance', icon: 'cloud' },
   { id: 'settings', label: '设置', tag: 'Settings', group: '系统', groupKey: 'group.system', icon: 'gear' },
 ]

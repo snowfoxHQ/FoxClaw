@@ -45,6 +45,7 @@ TESTS = [
     ("test_daily_brief.py", "财务每日简报与待办确认队列(审批分离/幂等/守门人)"),
     ("test_fsrs_scheduler.py", "FSRS-6 可选调度(默认 SM-2/单卡 opt-in/持久化兼容)"),
     ("test_proactive_scheduler.py", "主动调度(cron+heartbeat/去重/静音/分级确认)"),
+    ("test_proactive_assist.py", "主动协助(观察四元组/反馈闭环/证据图/偏好规则)"),
     ("test_goal_state_machine.py", "跨天 Goal 状态机(检查点/预算/续接/停滞)"),
     ("test_memory_sovereignty.py", "记忆主权与夜间 dreaming(出处/编辑删除/压缩)"),
     ("test_skill_validation_gate.py", "SKILL.md 验证闸门(结构/沙箱/hash 存证/退役)"),

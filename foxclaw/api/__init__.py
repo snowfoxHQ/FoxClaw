@@ -104,8 +104,8 @@ def _register_spine_projection(os_instance: Foxclaw):
 
 
 def _start_proactive(os_inst, stop: threading.Event):
-    """主动调度（默认关；FOXCLAW_PROACTIVE=1 开）：cron + heartbeat 后台守护线程。"""
-    if os.environ.get("FOXCLAW_PROACTIVE", "0").strip() not in ("1", "true", "True"):
+    """主动调度（默认开；FOXCLAW_PROACTIVE=0 可关）：cron + heartbeat 后台守护线程。"""
+    if os.environ.get("FOXCLAW_PROACTIVE", "1").strip().lower() in ("0", "false", "no", "off"):
         return None
     from ..core import proactive
     from ..core import presence as _presence
@@ -176,6 +176,14 @@ async def lifespan(app: FastAPI):
     )
     # 状态存进 _state 模块,路由层经 os_instance() 取,不再跨模块直接读模块变量。
     set_os_instance(os_inst)
+    from ..core import proactive_assist as _assist
+    _router = getattr(os_inst, "router", None)
+    _judge = _assist.build_model_judge(_router)
+    _reflector = _assist.build_model_reflector(_router)
+    _assist.set_active(_assist.AssistStore(
+        persist_path=Path(os_inst.data_dir) / "proactive_assist.json",
+        observer=_assist.Observer(judge=_judge) if _judge is not None else None,
+        reflector=_reflector))
     _register_spine_projection(os_inst)
     # trace 落库(与其它 SQLite 同放 data_dir):内存环只留最近若干条且重启即失,
     # 落库后才能"查昨天那次慢请求"。只留慢的/出错的 + 采样,见 tracing._should_persist。
@@ -205,9 +213,11 @@ async def lifespan(app: FastAPI):
     from ..core.proactive import set_active
     from ..core.goals import set_active as set_active_goals
     from ..core.memory_sovereignty import set_active as set_active_memory
+    from ..core.proactive_assist import set_active as set_active_assist
     set_active(None)
     set_active_goals(None)
     set_active_memory(None)
+    set_active_assist(None)
     if _broadcast_task:
         _broadcast_task.cancel()
         try:
@@ -327,6 +337,7 @@ from .routes import proactive as _proactive_routes  # noqa: F401
 from .routes import goals as _goals_routes  # noqa: F401
 from .routes import memory_sovereignty as _ms_routes  # noqa: F401
 from .routes import skill_evidence as _se_routes  # noqa: F401
+from .routes import assist as _assist_routes  # noqa: F401
 
 # 搬移前这些是 api 模块级符号,测试/外部仍经 foxclaw.api 访问 → re-export
 from .routes.task import _sanitize_images, _sanitize_attachments, _MAX_IMAGES, _MAX_IMG_B64, _STREAM_LIMITER  # noqa: F401

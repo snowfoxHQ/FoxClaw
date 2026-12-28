@@ -321,15 +321,18 @@ class Foxclaw :
         if os .environ .get ("FOXCLAW_EDGE_CLOUD_ADVISORY","").strip ().lower () in {"1","true","yes"}:
             from .core .edge_cloud_advisory import AdvisoryChannel
             def _cloud_advisor (task ,agent_id =""):
+                if self .router is None or self .router .is_stub :
+                    return None
                 raw =self .router .complete (
                     "你是执行前的只读规划顾问。只输出简短可操作建议,不执行任何操作,"
                     "不声称已改动系统。输出 JSON: {\"text\": string, \"confidence\": number}。",
                     [{"role":"user","content":str (task or "")[:2000]}],
+                    max_tokens=512,
                     agent_id =agent_id or "supervisor")
                 if self .router .is_stub :
                     return None
                 text =str (raw or "").strip ()[:600]
-                if not text :
+                if not text or text .startswith (("【全部模型失败】", "【模型返回为空】")):
                     return None
                 try :
                     import json as _json

@@ -320,6 +320,29 @@ def default_wait_fn(desktop_service):
         condition, perceive=perceive, cancel_check=cancel_check)
 
 
+def _router_stream_fn(router):
+    """把 ModelRouter.stream 适配成 CuaPlanner 的 stream_fn(messages) 契约。"""
+    def _stream(messages):
+        system, rest = "", []
+        for m in messages or []:
+            if not isinstance(m, dict):
+                continue
+            if m.get("role") == "system" and not system:
+                system = str(m.get("content") or "")
+            else:
+                rest.append(m)
+        last = ""
+        for chunk in router.stream(system, rest, max_tokens=1024,
+                                   agent_id="cua_planner"):
+            if chunk:
+                last = str(chunk)
+                yield chunk
+        if last and not last.endswith(("\n", "\r")):
+            yield "\n"
+
+    return _stream
+
+
 def build_cua_runtime(os_inst, *, planner=None, monitor_factory=None,
                       wait_fn=None, allowed_commands=None) -> CuaRuntime:
     """在能力中枢按现有服务装配 CUA 运行态（不发网络请求、不启线程）。"""
@@ -327,8 +350,15 @@ def build_cua_runtime(os_inst, *, planner=None, monitor_factory=None,
     from .cua_locate import ElementValidator
 
     cfg = PlannerConfig.from_env()
-    _planner = planner if planner is not None else (
-        CuaPlanner(cfg) if cfg.configured else None)
+    router = getattr(os_inst, "router", None)
+    if planner is not None:
+        _planner = planner
+    elif cfg.configured:
+        _planner = CuaPlanner(cfg)
+    elif router is not None and not getattr(router, "is_stub", True):
+        _planner = CuaPlanner(PlannerConfig(), stream_fn=_router_stream_fn(router))
+    else:
+        _planner = None
     return CuaRuntime(
         desktop_act=os_inst.desktop_act,
         frame_stream=os_inst.frame_stream,

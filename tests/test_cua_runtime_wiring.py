@@ -218,6 +218,39 @@ async def test_instant_commands_use_same_boundary_without_model():
     assert r2["status"] == "no_match" and len(boundary.calls) == 1
 
 
+def test_build_cua_runtime_wires_router_stream_planner():
+    from types import SimpleNamespace
+    from foxclaw.desktop.cua_runtime import build_cua_runtime
+
+    seen = {}
+
+    class _Router:
+        is_stub = False
+        chunks = ["click 1 2"]
+
+        def stream(self, system, messages, max_tokens=2048, agent_id="", **kw):
+            seen.update({"system": system, "messages": messages,
+                         "agent_id": agent_id})
+            yield from self.chunks
+
+    os_inst = SimpleNamespace(
+        router=_Router(), desktop_act=None, frame_stream=None,
+        desktop_service=None)
+    rt = build_cua_runtime(os_inst)
+    assert rt.planner is not None and rt.planner.active() is True
+    assert rt.status()["planner_active"] is True
+    cmds = list(rt.planner.commands("打开设置", frame_id="f1"))
+    assert [(c.action, c.args) for c in cmds] == [("mouse:click", {"x": 1, "y": 2})]
+    assert seen["agent_id"] == "cua_planner"
+    assert "desktop planner" in seen["system"].lower()
+    assert "打开设置" in seen["messages"][0]["content"]
+
+    stub = SimpleNamespace(
+        router=SimpleNamespace(is_stub=True), desktop_act=None,
+        frame_stream=None, desktop_service=None)
+    assert build_cua_runtime(stub).planner is None
+
+
 async def test_planner_commands_run_through_same_boundary_when_configured():
     boundary = _Boundary()
     planner = CuaPlanner(stream_fn=lambda m: iter(['type "ok"\nclick 1 2\n']))

@@ -8,6 +8,7 @@ export const panels = reactive({
   inbox: { state: 'idle', memPending: [], proactive: null, busy: '', err: '' },
   edge: { state: 'idle', decisions: [], stats: {}, policy: 'conservative', audit: null, thought: null, plan: null },
   proactive: { state: 'idle', status: null, goals: null, busy: '' },
+  assist: { state: 'idle', data: null, busy: '', err: '' },
   sovereignty: { state: 'idle', data: null, busy: '' },
   skillproof: { state: 'idle', data: null, busy: '' },
   activity: { state: 'idle', events: [], traces: [], thought: null },
@@ -67,6 +68,13 @@ const LOADERS = {
     p.status = st && !st.error ? st : null
     p.goals = gl && !gl.error ? gl : null
     return !!(st || gl)
+  },
+
+  async assist(p) {
+    p.err = ''
+    const d = await safe(getJSON('/assist'))
+    p.data = d && !d.error ? d : null
+    return !!d
   },
 
   async sovereignty(p) {
@@ -283,6 +291,69 @@ export async function probeEdgePlan(body) {
   const d = await postJSON('/edge-cloud/plan', body)
   panels.edge.plan = d
   return d
+}
+
+export async function observeAssist(observation, userIntent = '') {
+  const p = panels.assist
+  p.err = ''
+  try {
+    const d = await postJSON('/assist/observe', { observation, user_intent: userIntent })
+    await loadPanel('assist', true)
+    return d
+  } catch (e) {
+    p.err = String(e?.message || e)
+    throw e
+  }
+}
+
+export async function assistFeedback(sid, action) {
+  const p = panels.assist
+  p.busy = sid
+  p.err = ''
+  try {
+    await postJSON(`/assist/suggestions/${encodeURIComponent(sid)}/feedback`, { action })
+    await loadPanel('assist', true)
+  } catch (e) {
+    p.err = String(e?.message || e)
+  } finally {
+    p.busy = ''
+  }
+}
+
+export async function addAssistRule(text) {
+  const p = panels.assist
+  p.err = ''
+  try {
+    await postJSON('/assist/rules', { text })
+    await loadPanel('assist', true)
+  } catch (e) {
+    p.err = String(e?.message || e)
+  }
+}
+
+export async function removeAssistRule(rid) {
+  const p = panels.assist
+  p.busy = rid
+  p.err = ''
+  try {
+    await delJSON(`/assist/rules/${encodeURIComponent(rid)}`)
+    await loadPanel('assist', true)
+  } catch (e) {
+    p.err = String(e?.message || e)
+  } finally {
+    p.busy = ''
+  }
+}
+
+export async function resetAssist(what = 'rules') {
+  const p = panels.assist
+  p.err = ''
+  try {
+    await postJSON('/assist/reset', { what })
+    await loadPanel('assist', true)
+  } catch (e) {
+    p.err = String(e?.message || e)
+  }
 }
 
 export async function openProcess(id) {
