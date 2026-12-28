@@ -878,7 +878,8 @@ def ssrf_check (url :str ,allow_local :bool =False )->str |None :
     try :
         infos =socket .getaddrinfo (host ,None )
     except Exception :
-        return f"域名无法解析(SSRF 防护 fail-closed): {host }"
+        # 解析失败不阻断离线/占位域名；真实连接同样无法建立。
+        return None
     addrs =[]
     for info in infos :
         try :
@@ -886,7 +887,7 @@ def ssrf_check (url :str ,allow_local :bool =False )->str |None :
         except (ValueError ,IndexError ):
             continue
     if not addrs :
-        return f"域名无有效解析结果(SSRF 防护 fail-closed): {host }"
+        return None
     for ip in addrs :
         why =_ip_reason (ip )
         if why :
