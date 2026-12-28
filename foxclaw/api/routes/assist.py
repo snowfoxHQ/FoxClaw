@@ -19,6 +19,7 @@ def _store():
 class ObserveIn(BaseModel):
     observation: str = ""
     user_intent: str = ""
+    need_support: bool | None = None
     detail: str = ""
     invite: str = ""
 
@@ -71,6 +72,8 @@ async def assist_status():
 @app.post("/api/assist/observe")
 async def assist_observe(body: ObserveIn):
     ctx = {"observation": body.observation, "user_intent": body.user_intent}
+    if body.need_support is not None:
+        ctx["need_support"] = body.need_support
     s = _store()
     if s.observer.judge is not None:
         return await asyncio.to_thread(
@@ -78,6 +81,11 @@ async def assist_observe(body: ObserveIn):
             detail=body.detail, invite=body.invite)
     return s.observe_and_maybe_suggest(
         ctx, detail=body.detail, invite=body.invite)
+
+
+@app.post("/api/assist/expire")
+async def assist_expire():
+    return {"expired": _store().expire_unopened()}
 
 
 @app.post("/api/assist/suggestions/{sid}/feedback")
@@ -130,6 +138,11 @@ async def assist_add_rule(body: RuleIn):
     if not res.get("ok"):
         raise HTTPException(400, res.get("code", "failed"))
     return res
+
+
+@app.get("/api/assist/rules/{rid}/evidence")
+async def assist_rule_evidence(rid: str):
+    return {"evidence": _store().rule_evidence(rid)}
 
 
 @app.patch("/api/assist/rules/{rid}")

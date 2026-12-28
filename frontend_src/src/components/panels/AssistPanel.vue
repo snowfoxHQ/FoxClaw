@@ -60,6 +60,7 @@ async function addRule() {
         <div><b>{{ pending.length }}</b><span>{{ t('assist.pending') }}</span></div>
         <div><b>{{ status.feedback?.accepted ?? 0 }}</b><span>{{ t('assist.accepted') }}</span></div>
         <div><b>{{ status.feedback?.rejected ?? 0 }}</b><span>{{ t('assist.rejected') }}</span></div>
+        <div><b>{{ status.feedback?.ambiguous ?? 0 }}</b><span>{{ t('assist.ambiguous') }}</span></div>
       </div>
 
       <div class="pn-sec">
@@ -75,7 +76,7 @@ async function addRule() {
           </div>
         </div>
         <div v-if="settled.length" class="settled">
-          <span v-for="s in settled" :key="s.id" class="pn-tag" :class="s.feedback === 1 ? 'green' : 'amber'">
+          <span v-for="s in settled" :key="s.id" class="pn-tag" :class="s.feedback === 1 ? 'green' : s.feedback === 0 ? 'amber' : ''">
             {{ s.state }} · {{ clip(s.invite, 24) }}
           </span>
         </div>
@@ -91,6 +92,7 @@ async function addRule() {
         <div v-if="!rules.length" class="pn-empty">{{ t('assist.noRules') }}</div>
         <div v-for="r in rules" :key="r.id" class="rule-row">
           <span>{{ r.text }}</span>
+          <em v-if="r.evidence?.length" class="pn-tag">{{ t('assist.ruleEvidence', { n: r.evidence.length }) }}</em>
           <button :disabled="p.busy === r.id" :title="t('assist.removeRule')" @click="removeAssistRule(r.id)">✕</button>
         </div>
       </div>

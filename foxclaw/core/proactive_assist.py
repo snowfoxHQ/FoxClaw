@@ -14,7 +14,7 @@ import re
 import threading
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
@@ -27,6 +27,11 @@ MAX_AUDIT = 200
 REFLECT_BATCH = 8
 MAX_RULE_CHANGES = 8
 MIN_MISSED_EVIDENCE = 2
+MIN_AMBIGUOUS_CLOSES = 3
+AMBIGUOUS_WINDOW_MINUTES = 60 * 24 * 7
+SUGGEST_TTL_MINUTES = 30
+SUPPRESS_MINUTES = 30
+MAX_SUPPRESS = 100
 
 # 保守本地启发式：只认明确求助/受阻信号；单看 TODO/报错不触发（与 Coco 结论一致）。
 _HELP_CUE = re.compile(r"帮我|求助|卡住|不知(?:道)?怎么|不会做|反复失败|stuck|help me|need help", re.I)
@@ -39,6 +44,13 @@ def _norm(text: Any, limit: int) -> str:
 
 def _key(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def _parse_ts(text: Any) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(text or ""))
+    except (TypeError, ValueError):
+        return None
 
 
 @dataclass(frozen=True)
@@ -234,7 +246,7 @@ class AssistStore:
         self._lock = threading.RLock()
         self._state: dict = {
             "observations": [], "propositions": [], "rules": [],
-            "suggestions": [], "samples": [], "missed": [],
+            "suggestions": [], "samples": [], "missed": [], "suppress": [],
             "audit": [], "last_reflect": None,
         }
         if self.persist_path and self.persist_path.exists():
@@ -402,16 +414,30 @@ class AssistStore:
             if len(self._state["rules"]) >= MAX_RULES:
                 return {"ok": False, "code": "rules_full"}
             now = self._now()
+            valid = []
+            for eid in evidence or []:
+                eid = str(eid)
+                if self._find_observation(eid) and eid not in valid:
+                    valid.append(eid)
             rule = {
                 "id": f"rule_{uuid.uuid4().hex[:12]}",
                 "text": body,
-                "evidence": [str(e) for e in (evidence or [])][:20],
+                "evidence": valid[:20],
                 "created_at": now, "updated_at": now,
             }
             self._state["rules"].append(rule)
             self._audit("rule_add", rule_id=rule["id"])
             self._save()
             return {"ok": True, "rule": dict(rule)}
+
+    def rule_evidence(self, rid: str) -> list[dict]:
+        """沿规则证据查看对应的观察节点（与命题证据同一语义）。"""
+        with self._lock:
+            rule = next((r for r in self._state["rules"] if r["id"] == rid), None)
+            if rule is None:
+                return []
+            rows = [self._find_observation(str(eid)) for eid in rule.get("evidence", [])]
+            return [dict(r) for r in rows if r is not None]
 
     def edit_rule(self, rid: str, text: str) -> dict:
         body = _norm(text, 200)
@@ -451,8 +477,49 @@ class AssistStore:
 
     # ── 建议台账与隐式反馈 ────────────────────────────────────────
 
+    @staticmethod
+    def _close_key(obs: dict) -> str:
+        return _key(_norm(obs.get("observation") or obs.get("id"), 300).strip().lower())
+
+    def _active_suppressions(self, now: datetime) -> dict:
+        rows = [r for r in self._state["suppress"]
+                if (_parse_ts(r.get("until")) or now) > now]
+        self._state["suppress"] = rows[-MAX_SUPPRESS:]
+        return {r["key"]: r for r in rows}
+
+    def _set_suppression(self, key: str, now: datetime, *, minutes: float = SUPPRESS_MINUTES):
+        if not key:
+            return
+        until = (now + timedelta(minutes=minutes)).isoformat()
+        rows = [r for r in self._state["suppress"] if r.get("key") != key]
+        rows.append({"key": key, "until": until})
+        self._state["suppress"] = rows[-MAX_SUPPRESS:]
+
+    def expire_unopened(self) -> int:
+        """未展开的建议超时自动记为「当时不方便」(模糊反馈，不直接产生负样本)。"""
+        now = self.clock()
+        changed = 0
+        with self._lock:
+            for sug in self._state["suggestions"]:
+                if sug["state"] != "proposed":
+                    continue
+                ts = _parse_ts(sug.get("ts"))
+                if ts is None or (now - ts).total_seconds() / 60 < SUGGEST_TTL_MINUTES:
+                    continue
+                sug["state"] = "closed"
+                sug["feedback"] = None
+                sug["ambiguous"] = True
+                sug["settled_at"] = now.isoformat()
+                sug["source"] = "ttl_unopened"
+                changed += 1
+            if changed:
+                self._audit("suggestions_expire", count=changed)
+                self._save()
+        return changed
+
     def observe_and_maybe_suggest(self, context: dict | str, *, detail: str = "",
                                   invite: str = "") -> dict:
+        self.expire_unopened()
         with self._lock:
             history = [o for o in self._state["observations"][-5:]]
             rules = self.render_rules()
@@ -461,11 +528,16 @@ class AssistStore:
                                         recent_feedback=fb)
         obs = self.record_observation(signal)
         suggestion = None
+        suppressed = False
         if signal.need_support:
-            detail_text = _norm(detail or signal.user_intent or signal.observation, 500)
-            suggestion = self.suggest(obs, detail_text, invite=invite)
+            now = self.clock()
+            with self._lock:
+                suppressed = self._close_key(obs) in self._active_suppressions(now)
+            if not suppressed:
+                detail_text = _norm(detail or signal.user_intent or signal.observation, 500)
+                suggestion = self.suggest(obs, detail_text, invite=invite)
         return {"signal": signal.to_dict(), "observation": obs,
-                "suggestion": suggestion}
+                "suggestion": suggestion, "suppressed": suppressed}
 
     def suggest(self, observation: dict, detail: str, *, invite: str = "") -> dict | None:
         text = _norm(detail, 500)
@@ -483,6 +555,7 @@ class AssistStore:
                 "ts": now, "observation_id": observation.get("id", ""),
                 "invite": _norm(invite or observation.get("observation", ""), 80),
                 "detail": text, "state": "proposed", "feedback": None,
+                "ambiguous": False, "close_key": self._close_key(observation),
                 "settled_at": None,
             }
             self._state["suggestions"].append(sug)
@@ -492,13 +565,16 @@ class AssistStore:
             return dict(sug)
 
     def feedback(self, sid: str, action: str) -> dict:
+        """区分明确拒绝与「当时不方便」：单次关闭不落负样本、不永久压制。"""
         act = str(action or "").strip().lower()
-        mapping = {"accept": ("accepted", True), "dismiss": ("dismissed", False),
-                   "reject": ("dismissed", False), "close": ("closed", False),
-                   "closed": ("closed", False)}
+        mapping = {"accept": ("accepted", True, False),
+                   "dismiss": ("dismissed", False, False),
+                   "reject": ("dismissed", False, False),
+                   "close": ("closed", None, True),
+                   "closed": ("closed", None, True)}
         if act not in mapping:
             return {"ok": False, "code": "unknown_action"}
-        state, positive = mapping[act]
+        state, positive, ambiguous = mapping[act]
         with self._lock:
             sug = next((s for s in self._state["suggestions"]
                         if s["id"] == sid), None)
@@ -506,11 +582,37 @@ class AssistStore:
                 return {"ok": False, "code": "unknown_suggestion"}
             if sug["state"] != "proposed":
                 return {"ok": False, "code": "already_settled"}
-            now = self._now()
+            now_dt = self.clock()
+            now = now_dt.isoformat()
             sug["state"] = state
-            sug["feedback"] = 1 if positive else 0
+            sug["feedback"] = 1 if positive is True else (0 if positive is False else None)
+            sug["ambiguous"] = ambiguous
             sug["settled_at"] = now
             obs = self._find_observation(sug["observation_id"]) or {}
+            key = sug.get("close_key") or self._close_key(obs)
+            sug["close_key"] = key
+
+            sample = None
+            ambiguous_count = 0
+            if ambiguous:
+                cutoff = (now_dt - timedelta(minutes=AMBIGUOUS_WINDOW_MINUTES)).isoformat()
+                ambiguous_count = sum(
+                    1 for s in self._state["suggestions"]
+                    if s.get("state") == "closed" and s.get("close_key") == key
+                    and str(s.get("settled_at") or "") >= cutoff)
+                self._audit("feedback_ambiguous", suggestion_id=sid,
+                            count=ambiguous_count)
+                if ambiguous_count < MIN_AMBIGUOUS_CLOSES:
+                    self._save()
+                    return {"ok": True, "suggestion": dict(sug),
+                            "sample": None, "ambiguous_count": ambiguous_count}
+                self._set_suppression(key, now_dt)
+            elif positive:
+                self._state["suppress"] = [r for r in self._state["suppress"]
+                                           if r.get("key") != key]
+            else:
+                self._set_suppression(key, now_dt)
+
             sample = {
                 "id": f"smp_{uuid.uuid4().hex[:12]}",
                 "ts": now, "suggestion_id": sid,
@@ -518,15 +620,16 @@ class AssistStore:
                 "observation": obs.get("observation", ""),
                 "user_intent": obs.get("user_intent", ""),
                 "text": sug["detail"],
-                "predicted": True, "expected": positive,
-                "source": "feedback", "revised": False,
+                "predicted": True, "expected": bool(positive),
+                "source": "repeated_close" if ambiguous else "feedback",
+                "weak": bool(ambiguous), "revised": False,
             }
             self._state["samples"].append(sample)
             self._state["samples"] = self._state["samples"][-MAX_SAMPLES:]
             self._audit("feedback", suggestion_id=sid, result=act)
             self._save()
             return {"ok": True, "suggestion": dict(sug),
-                    "sample": dict(sample)}
+                    "sample": dict(sample), "ambiguous_count": ambiguous_count}
 
     def record_missed_opportunity(self, observation_text: str, *,
                                   reason: str = "user_asked_after_silence") -> dict:
@@ -577,9 +680,12 @@ class AssistStore:
                        if s["state"] != "proposed"]
             pos = sum(1 for s in settled if s.get("feedback") == 1)
             neg = sum(1 for s in settled if s.get("feedback") == 0)
+            amb = sum(1 for s in settled if s.get("feedback") is None)
             proposed = sum(1 for s in self._state["suggestions"]
                            if s["state"] == "proposed")
-            return {"proposed": proposed, "accepted": pos, "rejected": neg}
+            active = len(self._active_suppressions(self.clock()))
+            return {"proposed": proposed, "accepted": pos, "rejected": neg,
+                    "ambiguous": amb, "suppressed": active}
 
     def list_suggestions(self, limit: int = 30) -> list[dict]:
         with self._lock:
@@ -639,7 +745,15 @@ class AssistStore:
             proposals = reflector(batch, self.render_rules())
         except Exception:
             return {"ok": False, "changed": 0, "reason": "reflector_failed"}
-        res = self.revise_rules(list(proposals or []))
+        evidence = [s.get("observation_id") for s in batch
+                    if s.get("observation_id")][:20]
+        enriched = []
+        for prop in list(proposals or []):
+            if isinstance(prop, dict) and str(prop.get("op", "")).lower() == "add" \
+                    and not prop.get("evidence") and evidence:
+                prop = {**prop, "evidence": evidence}
+            enriched.append(prop)
+        res = self.revise_rules(enriched)
         now = self._now()
         with self._lock:
             for s in self._state["samples"]:
@@ -679,9 +793,9 @@ class AssistStore:
             keys = {
                 "rules": ["rules"],
                 "graph": ["observations", "propositions"],
-                "suggestions": ["suggestions", "samples"],
+                "suggestions": ["suggestions", "samples", "suppress"],
                 "all": ["observations", "propositions", "rules", "suggestions",
-                        "samples", "missed", "last_reflect"],
+                        "samples", "missed", "suppress", "last_reflect"],
             }.get(target)
             if keys is None:
                 return {"ok": False, "code": "unknown_target"}

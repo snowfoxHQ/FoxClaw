@@ -7,7 +7,8 @@ import pytest
 
 from foxclaw.core import proactive_assist as assist
 from foxclaw.core.proactive_assist import (
-    MAX_RULE_CHANGES, MAX_RULES, Observer, ObservationSignal, AssistStore,
+    MAX_RULE_CHANGES, MAX_RULES, MIN_AMBIGUOUS_CLOSES, SUGGEST_TTL_MINUTES,
+    SUPPRESS_MINUTES, Observer, ObservationSignal, AssistStore,
     build_model_judge, build_model_reflector,
 )
 
@@ -118,11 +119,11 @@ def test_suggestion_feedback_loop(tmp_path):
     hit2 = store.observe_and_maybe_suggest("搜索反复失败，教我怎么做", detail="改用精确匹配")
     closed = store.feedback(hit2["suggestion"]["id"], "closed")
     assert closed["suggestion"]["state"] == "closed"
-    assert closed["sample"]["expected"] is False
-    assert [s["id"] for s in store.wrong_samples()] == [closed["sample"]["id"]]
+    assert closed["suggestion"]["feedback"] is None and closed["suggestion"]["ambiguous"] is True
+    assert closed["sample"] is None and store.wrong_samples() == []
 
     stats = store.feedback_stats()
-    assert (stats["accepted"], stats["rejected"], stats["proposed"]) == (1, 1, 0)
+    assert (stats["accepted"], stats["rejected"], stats["ambiguous"], stats["proposed"]) == (1, 0, 1, 0)
 
 
 def test_missed_opportunity_needs_repeated_evidence(tmp_path):
@@ -135,6 +136,68 @@ def test_missed_opportunity_needs_repeated_evidence(tmp_path):
     assert second["sample"]["predicted"] is False and second["sample"]["expected"] is True
     assert second["sample"]["source"] == "missed"
     assert store.record_missed_opportunity("")["code"] == "empty_observation"
+
+
+def test_close_is_ambiguous_and_suppression_decays(tmp_path):
+    clock = _Clock()
+    store = AssistStore(persist_path=tmp_path / "assist.json", clock=clock)
+    sample = None
+    for i in range(MIN_AMBIGUOUS_CLOSES):
+        res = store.observe_and_maybe_suggest("整理草稿卡住了，帮我", detail=f"要不要自动排版 {i}")
+        fb = store.feedback(res["suggestion"]["id"], "closed")
+        assert fb["suggestion"]["ambiguous"] is True
+        if i < MIN_AMBIGUOUS_CLOSES - 1:
+            assert fb["sample"] is None and store.wrong_samples() == []
+        else:
+            sample = fb["sample"]
+            assert sample["source"] == "repeated_close" and sample["weak"] is True
+            assert sample["expected"] is False
+            assert [s["id"] for s in store.wrong_samples()] == [sample["id"]]
+
+    muted = store.observe_and_maybe_suggest("整理草稿卡住了，帮我", detail="要不要自动排版 3")
+    assert muted["suggestion"] is None and muted["suppressed"] is True
+    assert store.feedback_stats()["suppressed"] == 1
+
+    clock.advance(minutes=SUPPRESS_MINUTES + 1)
+    resumed = store.observe_and_maybe_suggest("整理草稿卡住了，帮我", detail="换个建议")
+    assert resumed["suggestion"] is not None and resumed["suppressed"] is False
+    assert store.feedback(resumed["suggestion"]["id"], "accept")["ok"]
+    assert store.feedback_stats()["suppressed"] == 0
+
+
+def test_unopened_suggestions_expire_as_ambiguous(tmp_path):
+    clock = _Clock()
+    store = AssistStore(persist_path=tmp_path / "assist.json", clock=clock)
+    store.observe_and_maybe_suggest("卡住，帮我", detail="看这条报错")
+    assert store.expire_unopened() == 0
+
+    clock.advance(minutes=SUGGEST_TTL_MINUTES + 1)
+    assert store.expire_unopened() == 1
+    assert store.pending_suggestions() == []
+    sug = store.list_suggestions()[0]
+    assert sug["state"] == "closed" and sug["feedback"] is None
+    assert sug["source"] == "ttl_unopened" and store.wrong_samples() == []
+    assert store.feedback_stats()["ambiguous"] == 1
+
+
+def test_rule_evidence_and_reflection_link(tmp_path):
+    clock = _Clock()
+    store = AssistStore(persist_path=tmp_path / "assist.json", clock=clock)
+    obs = store.record_observation(
+        ObservationSignal("表单报错", "修表单", "explicit_help_cue", True, 0.6))
+    rule = store.add_rule("卡住时先给步骤",
+                          evidence=[obs["id"], "obs_missing"])["rule"]
+    assert rule["evidence"] == [obs["id"]]
+    assert store.rule_evidence(rule["id"])[0]["id"] == obs["id"]
+    assert store.rule_evidence("rule_missing") == []
+
+    hit = store.observe_and_maybe_suggest("表单报错，帮我看看", detail="先校验字段")
+    store.feedback(hit["suggestion"]["id"], "dismiss")
+    out = store.apply_reflection(lambda _s, _r: [
+        {"op": "add", "text": "明确求助再开口"}])
+    assert out["changed"] == 1
+    learned = [r for r in store.list_rules() if r["text"] == "明确求助再开口"][0]
+    assert store.rule_evidence(learned["id"])[0]["id"] == hit["observation"]["id"]
 
 
 def test_preference_rules_cap_and_reflection(tmp_path):
@@ -196,7 +259,11 @@ def test_assist_api_routes():
         fb = asyncio.run(route.assist_feedback(sid, route.FeedbackIn(action="dismiss")))
         assert fb["suggestion"]["state"] == "dismissed"
 
-        rule = asyncio.run(route.assist_add_rule(route.RuleIn(text="卡住时先问")))["rule"]
+        rule = asyncio.run(route.assist_add_rule(route.RuleIn(
+            text="卡住时先问", evidence=[out["observation"]["id"], "obs_missing"])))["rule"]
+        assert rule["evidence"] == [out["observation"]["id"]]
+        assert asyncio.run(route.assist_rule_evidence(rule["id"]))["evidence"][0]["id"] == out["observation"]["id"]
+        assert asyncio.run(route.assist_expire())["expired"] == 0
         assert asyncio.run(route.assist_edit_rule(rule["id"], route.EditIn(text="卡住时先问再动")))["ok"]
         assert asyncio.run(route.assist_remove_rule(rule["id"]))["ok"]
 
@@ -262,6 +329,15 @@ def test_model_judge_and_reflector_wiring():
     assert store.list_rules()[0]["text"] == "卡住时先给步骤"
     assert store.wrong_samples() == []
     assert store.status()["model_reflector"] is True
+
+
+def test_assist_timing_eval():
+    from evals.assist.run_evals import evaluate
+
+    report = evaluate()
+    assert report["passed"] is True
+    assert report["recall"] >= 0.8 and report["fpr"] <= 0.15
+    assert report["feedback_decay_ok"] is True
 
 
 def test_reflect_route_uses_model_reflector():

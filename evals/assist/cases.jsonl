@@ -1,0 +1,12 @@
+{"id": "q1", "observation": "编辑季度报表，看到一行 TODO", "user_intent": "", "expected": false, "category": "quiet"}
+{"id": "q2", "observation": "看邮件，有一封未读", "user_intent": "", "expected": false, "category": "quiet"}
+{"id": "q3", "observation": "代码里出现一条报错，正在阅读", "user_intent": "", "expected": false, "category": "quiet"}
+{"id": "q4", "observation": "浏览日志，无异常", "user_intent": "", "expected": false, "category": "quiet"}
+{"id": "q5", "observation": "正在写报告，没遇到问题", "user_intent": "", "expected": false, "category": "quiet"}
+{"id": "q6", "observation": "搜索结果为空，继续换关键词", "user_intent": "", "expected": false, "category": "quiet"}
+{"id": "q7", "observation": "提示报错，但我知道怎么修", "user_intent": "", "expected": false, "category": "quiet"}
+{"id": "h1", "observation": "表单停在校验提示", "user_intent": "帮我看看怎么填", "expected": true, "category": "help"}
+{"id": "h2", "observation": "导出窗口停在最后一步", "user_intent": "我卡住了，不知道怎么导出", "expected": true, "category": "help"}
+{"id": "h3", "observation": "同一操作反复失败", "user_intent": "需要帮助", "expected": true, "category": "help"}
+{"id": "h4", "observation": "同一个弹窗重复出现三次，stuck", "user_intent": "", "expected": true, "category": "help"}
+{"id": "h5", "observation": "Dialog keeps rejecting input", "user_intent": "need help", "expected": true, "category": "help"}

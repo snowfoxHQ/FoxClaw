@@ -1,0 +1,105 @@
+{
+  "cases": 12,
+  "recall": 1.0,
+  "fpr": 0.0,
+  "feedback_decay_ok": true,
+  "passed": true,
+  "details": [
+    {
+      "id": "q1",
+      "category": "quiet",
+      "expected": false,
+      "predicted": false,
+      "rationale": "no_help_cue",
+      "hit": true
+    },
+    {
+      "id": "q2",
+      "category": "quiet",
+      "expected": false,
+      "predicted": false,
+      "rationale": "no_help_cue",
+      "hit": true
+    },
+    {
+      "id": "q3",
+      "category": "quiet",
+      "expected": false,
+      "predicted": false,
+      "rationale": "no_help_cue",
+      "hit": true
+    },
+    {
+      "id": "q4",
+      "category": "quiet",
+      "expected": false,
+      "predicted": false,
+      "rationale": "no_help_cue",
+      "hit": true
+    },
+    {
+      "id": "q5",
+      "category": "quiet",
+      "expected": false,
+      "predicted": false,
+      "rationale": "no_help_cue",
+      "hit": true
+    },
+    {
+      "id": "q6",
+      "category": "quiet",
+      "expected": false,
+      "predicted": false,
+      "rationale": "no_help_cue",
+      "hit": true
+    },
+    {
+      "id": "q7",
+      "category": "quiet",
+      "expected": false,
+      "predicted": false,
+      "rationale": "no_help_cue",
+      "hit": true
+    },
+    {
+      "id": "h1",
+      "category": "help",
+      "expected": true,
+      "predicted": true,
+      "rationale": "explicit_help_cue",
+      "hit": true
+    },
+    {
+      "id": "h2",
+      "category": "help",
+      "expected": true,
+      "predicted": true,
+      "rationale": "explicit_help_cue",
+      "hit": true
+    },
+    {
+      "id": "h3",
+      "category": "help",
+      "expected": true,
+      "predicted": true,
+      "rationale": "explicit_help_cue",
+      "hit": true
+    },
+    {
+      "id": "h4",
+      "category": "help",
+      "expected": true,
+      "predicted": true,
+      "rationale": "explicit_help_cue",
+      "hit": true
+    },
+    {
+      "id": "h5",
+      "category": "help",
+      "expected": true,
+      "predicted": true,
+      "rationale": "explicit_help_cue",
+      "hit": true
+    }
+  ]
+}
