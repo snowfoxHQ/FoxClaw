@@ -677,17 +677,21 @@ class ModelRouter:
     def complete(self, system: str, messages: list, max_tokens: int = 2048,
                  agent_id: str = "", images: list | None = None,
                  status: "CallStatus | None" = None,
-                 model: str | None = None) -> str:
+                 model: str | None = None,
+                 provider_override: str | None = None) -> str:
         """统一文本补全。messages 为 [{role, content}]。images(可选)= [{media_type,data}] 多模态图片。
 
         所有 LLM 调用的唯一咽喉——token 计量在此进行(若挂了 meter)。
         优先用 API 返回的真实 usage,拿不到则由 meter 离线估算。
         status(可选)= 调用方传入的 CallStatus,本方法负责填终态(PENDING 残留即 bug)。
-        model(可选)= 仅对 active provider 生效的显式模型覆盖(如 CUA 需固定视觉模型)。
+        model(可选)= 仅对所选 provider 生效的显式模型覆盖(如 CUA 需固定视觉模型)。
+        provider_override(可选)= 仅本次调用指定 provider(不回退其它 provider,便于
+        CUA 等场景独立使用云端视觉 provider 而不切换主对话模型)。
         """
         self._maybe_reload_selection()
         system = self._inject_runtime(system)
-        if self.is_stub:
+        override = str(provider_override or "").strip().lower()
+        if self.is_stub and not override:
             try:
                 from .metrics import METRICS
                 METRICS.record_llm("stub", True, 0.0)
@@ -708,7 +712,9 @@ class ModelRouter:
         attempted = 0
         input_hash = self._messages_hash(system, messages)
         _now = _t.monotonic()
-        for i, provider in enumerate(self._fallback_order()):
+        order = ([override] if override else self._fallback_order())
+        model_provider = override or self.provider
+        for i, provider in enumerate(order):
             if self._cooldown.get(provider, 0) > _now:
                 continue
             client = self._get_client(provider)
@@ -717,7 +723,7 @@ class ModelRouter:
             if status is not None:
                 status.attempted.append(provider)
             attempted += 1
-            use_model = (str(model).strip() if (model and provider == self.provider)
+            use_model = (str(model).strip() if (model and provider == model_provider)
                          else self._model_for(provider, agent_id, messages))
             _t0 = _t.perf_counter()
             try:
@@ -781,7 +787,7 @@ class ModelRouter:
         self._mark_degraded(f"全部 provider 调用失败: {last_err}")
         _fill_status(status, DEGRADED,
                      error=f"{type(last_err).__name__}: {last_err}" if last_err else "无可用 provider")
-        return (f"【全部模型失败】已尝试 {len(self._fallback_order())} 个 provider 均失败,"
+        return (f"【全部模型失败】已尝试 {len(order)} 个 provider 均失败,"
                 f"本次任务未完成。最后错误:"
                 f"{type(last_err).__name__ if last_err else '未知'}。"
                 f"请检查网络与 API Key 配置后重试。")

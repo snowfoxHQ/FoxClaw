@@ -77,6 +77,48 @@ def test_default_registry_provider_registers_domestic_backend():
     assert default_registry(Caller(), allow_cloud=True, provider="local").names() == ["local"]
     assert build_backend("glm-cua", Caller()) is not None
     assert build_backend("kimi-cua", Caller()) is not None
+    qreg = default_registry(Caller(), allow_cloud=True, provider="qwen",
+                            backend_model="qwen3-vl-plus")
+    assert qreg.get("qwen-cua")._model == "qwen3-vl-plus"
+
+
+def test_router_provider_override_isolated_from_main_provider(tmp_path, monkeypatch):
+    from foxclaw.core.model_router import ModelRouter
+
+    for k in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_API_KEY",
+              "LLM_API_KEY", "LLM_BASE_URL", "FOXCLAW_PROVIDER"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("LLM_PROVIDER", "deepseek")
+    monkeypatch.setenv("LLM_MODEL", "")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-deepseek-test")
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "sk-qwen-test")
+    monkeypatch.setenv("FOXCLAW_DATA_DIR", str(tmp_path))
+    router = ModelRouter()
+    assert router.provider == "deepseek"
+    calls = []
+
+    def fake(*args):
+        calls.append(args)
+        return "OK", None
+
+    router._call_provider = fake
+    out = router.complete(
+        "sys", [{"role": "user", "content": "hi"}],
+        model="qwen3.7-plus", provider_override="qwen",
+        images=[{"media_type": "image/png", "data": "abc"}])
+    assert out == "OK"
+    assert router.provider == "deepseek"  # 主 provider 不被切换
+    assert calls and calls[0][0] == "qwen" and calls[0][2] == "qwen3.7-plus"
+    assert calls[0][6] == [{"media_type": "image/png", "data": "abc"}]
+
+    # 指定 provider 缺凭证时 fail-closed，不静默回退主 provider
+    monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
+    router2 = ModelRouter()
+    router2._call_provider = fake
+    calls.clear()
+    bad = router2.complete("sys", [{"role": "user", "content": "hi"}],
+                           provider_override="qwen")
+    assert "全部模型失败" in bad and calls == []
 
 
 def test_backend_passes_model_override_only_when_caller_accepts():
@@ -142,3 +184,43 @@ def test_backend_engine_no_action_is_not_approved():
     eng = BackendEngine(reg)
     p = eng.propose(_png(), "打开设置")
     assert p.approved is False
+
+
+def test_foxclaw_cua_provider_override_uses_qwen_caller(tmp_path, monkeypatch):
+    monkeypatch.setenv("FOXCLAW_SKIP_DOTENV", "1")
+    monkeypatch.setenv("FOXCLAW_EMBEDDING_MODEL", "foxclaw-nonexistent-fast")
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    monkeypatch.setenv("TRANSFORMERS_OFFLINE", "1")
+    monkeypatch.setenv("HKC_EMBEDDING", "stub")
+    monkeypatch.setenv("LLM_PROVIDER", "deepseek")
+    monkeypatch.setenv("LLM_MODEL", "")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-deepseek-test")
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "sk-qwen-test")
+    monkeypatch.setenv("FOXCLAW_CUA_BACKEND", "1")
+    monkeypatch.setenv("FOXCLAW_CUA_ALLOW_CLOUD", "1")
+    monkeypatch.setenv("FOXCLAW_CUA_PROVIDER", "qwen")
+    monkeypatch.setenv("FOXCLAW_CUA_BACKEND_MODEL", "qwen3.7-plus")
+    monkeypatch.delenv("FOXCLAW_EDGE_CLOUD_ADVISORY", raising=False)
+    monkeypatch.delenv("FOXCLAW_CUA_LIVE_ENABLED", raising=False)
+    import asyncio
+    from foxclaw import Foxclaw
+
+    os_inst = Foxclaw(data_dir=tmp_path)
+    try:
+        assert os_inst.router.provider == "deepseek"
+        assert os_inst.cua_registry.names() == ["qwen-cua"]
+        assert os_inst.cua_engine._strongest == "qwen-cua"
+        called = {}
+
+        def fake_complete(system, messages, images=None, model=None,
+                          provider_override=None):
+            called.update({"model": model, "provider_override": provider_override})
+            return '[{"action":"click","x":1,"y":2}]'
+
+        os_inst.router.complete = fake_complete
+        backend = os_inst.cua_registry.get("qwen-cua")
+        actions = backend.decide(_png(), "打开设置")
+        assert [a.type for a in actions] == ["mouse:click"]
+        assert called == {"model": "qwen3.7-plus", "provider_override": "qwen"}
+    finally:
+        asyncio.run(os_inst.aclose())

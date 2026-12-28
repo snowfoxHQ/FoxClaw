@@ -561,17 +561,40 @@ class Foxclaw :
                     out ["ocr"]={"ok":False }
                 return out
             _cua_provider =getattr (self .router ,"provider","")
+            _cua_forced =os .environ .get ("FOXCLAW_CUA_PROVIDER","").strip ().lower ()
+            _cua_override_ok =False
+            if _cua_forced and _cua_forced != _cua_provider :
+                try :
+                    _provs =self .router .info ().get ("available_providers")or []
+                except Exception :
+                    _provs =[]
+                _cua_override_ok =any (
+                    isinstance (p ,dict )and p .get ("provider")==_cua_forced
+                    and p .get ("configured")for p in _provs )
+                if _cua_override_ok :
+                    _cua_provider =_cua_forced
+                else :
+                    print (f"[Foxclaw] ? FOXCLAW_CUA_PROVIDER={_cua_forced} 未配置凭证,回退主模型 provider")
+            _cua_model =os .environ .get ("FOXCLAW_CUA_BACKEND_MODEL","").strip ()
+            if _cua_provider !=getattr (self .router ,"provider",""):
+                def _cua_caller (system ,messages ,images =None ,model =None ,_p =_cua_provider ):
+                    return self .router .complete (
+                        system ,messages ,images =images ,model =model ,
+                        provider_override =_p )
+            else :
+                _cua_caller =self .router .complete
             _cua_cloud_backend =cloud_backend_for_provider (_cua_provider )
             self .cua_registry =default_registry (
-                self .router .complete ,sensitive_regions =_mask_regions ,
+                _cua_caller ,sensitive_regions =_mask_regions ,
                 observe_text =_observe_cua_text ,
                 observe_uia =lambda :_ui_tree_sync (),
-                provider =_cua_provider )
+                provider =_cua_provider ,backend_model =_cua_model )
             self .cua_engine =BackendEngine (
                 self .cua_registry ,auditor =self .governance_auditor ,
                 strongest_name =_cua_cloud_backend or "claude-cua",
                 default_name =_cua_cloud_backend or "local",
-                gate_probe =lambda :bool (self .router .info ().get ("active")))
+                gate_probe =lambda :(bool (self .router .info ().get ("active"))
+                                     or _cua_override_ok ))
         self .cua_act =partial (_cua_act ,self .desktop_act ,self .cua_engine )
         self .capabilities .register ("cua_act",self .cua_act )
 
