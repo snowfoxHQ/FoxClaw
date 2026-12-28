@@ -82,5 +82,14 @@ def instant_allowed(matched: dict, allowed) -> bool:
     return command_key(matched.get("command")) in allow
 
 
+def action_allowed(action: str, allowed) -> bool:
+    """桌面动作名对照命令级白名单；未映射动作 fail-closed。"""
+    allow = set(allowed if allowed is not None else DEFAULT_CUA_COMMANDS)
+    if not allow:
+        return False
+    key = _ACTION_TO_COMMAND.get(str(action or "").strip(), "")
+    return bool(key) and key in allow
+
+
 __all__ = ["DEFAULT_CUA_COMMANDS", "cua_command_allow_rules",
-           "filter_commands", "instant_allowed"]
+           "filter_commands", "instant_allowed", "action_allowed"]

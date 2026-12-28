@@ -16,6 +16,13 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
+from urllib.parse import urlparse
+
+from .cua_backends import BackendMeta, TIER_STRONGEST
+from .cua_evidence import record_cua_call
+from .cua_mask import (
+    auto_sensitive_regions, mask_sensitive_regions, merge_regions, minimal_disclosure,
+)
 
 # 视觉通道动作（与 core/channel_policy 的 VISUAL 集合对齐；这里本地判定避免循环依赖）
 _VISUAL_PREFIXES = ("mouse:", "keyboard:", "window:")
@@ -82,11 +89,51 @@ class CuaEngine:
     原路径本身仍走完整 PolicyGate，因此「回退」不等于绕过安全。
     """
 
-    def __init__(self, config: CuaConfig | None = None, opener=None):
+    def __init__(self, config: CuaConfig | None = None, opener=None, *,
+                 auditor=None, sensitive_regions=None, observe_uia=None):
         self.config = config or CuaConfig.from_env()
         self._opener = opener or self._http
         self._last_probe = 0.0
         self._probe_ok = False
+        self._auditor = auditor
+        self._regions = sensitive_regions or []
+        self._observe_uia = observe_uia
+
+    def _auto_regions(self) -> list[dict]:
+        if not callable(self._observe_uia):
+            return []
+        try:
+            data = self._observe_uia()
+        except Exception:
+            return []
+        tree = data.get("uia") if isinstance(data, dict) and "uia" in data else data
+        return auto_sensitive_regions(tree)
+
+    def _mask_frame(self, frame_b64: str) -> tuple[str, bool]:
+        if not frame_b64:
+            return frame_b64, True
+        regions = merge_regions(self._regions, self._auto_regions())
+        if not regions:
+            return frame_b64, True
+        use_minimal = any(
+            isinstance(r, dict) and r.get("action") in ("keep", "abstract", "redact")
+            for r in regions)
+        masked = (minimal_disclosure(frame_b64, regions) if use_minimal
+                  else mask_sensitive_regions(frame_b64, regions))
+        if not masked.get("masked"):
+            return "", False
+        return masked.get("image", ""), True
+
+    def _record_call(self, screenshot_b64: str, response: str) -> str:
+        if self._auditor is None:
+            return ""
+        host = urlparse(str(self.config.cua_url or "")).hostname or ""
+        local = host in ("127.0.0.1", "localhost", "::1")
+        meta = BackendMeta(
+            name="cua-legacy", endpoint=host or str(self.config.cua_url or ""),
+            region="local" if local else "remote", local=local,
+            tier=TIER_STRONGEST, version=str(self.config.cua_model or ""))
+        return record_cua_call(self._auditor, meta, screenshot_b64, response)
 
     @staticmethod
     def _http(url: str, payload: dict, token: str, timeout: float) -> dict:
@@ -123,7 +170,10 @@ class CuaEngine:
 
     def gate(self, frame_b64: str = "") -> GateEvent:
         try:
-            data = self._post(self.config.gate_url, {"mode": "gate", "frame": frame_b64})
+            masked, ok = self._mask_frame(frame_b64)
+            if not ok:
+                return GateEvent("WAIT", reason="screenshot mask failed")
+            data = self._post(self.config.gate_url, {"mode": "gate", "frame": masked})
             decision = str(data.get("decision", "")).upper()
             if decision not in ("WAIT", "ANSWER"):
                 return GateEvent("WAIT", reason="gate returned unknown decision")
@@ -140,14 +190,17 @@ class CuaEngine:
             return CuaProposal(approved=False, reason="显式后端选择需使用可插拔后端模式",
                                source="cua")
         goal = f"{risk_hint} {task_goal}".strip()
-        ev = self.gate(frame_b64)
+        masked, ok = self._mask_frame(frame_b64)
+        if not ok:
+            return CuaProposal(approved=False, reason="screenshot mask failed", source="cua")
+        ev = self.gate(masked)
         if ev.decision != "ANSWER":
             return CuaProposal(approved=False, reason=ev.reason or "gate WAIT", source="gate")
         try:
             data = self._post(self.config.cua_url, {
                 "model": self.config.cua_model,
                 "task": goal,
-                "frame": frame_b64,
+                "frame": masked,
                 "trigger": ev.reason,
                 "history": (history or [])[-5:],
             })
@@ -167,5 +220,6 @@ class CuaEngine:
             actions.append((action, args))
         if not actions:
             return CuaProposal(approved=False, reason="no visual action proposed", source="cua")
+        self._record_call(masked, str(actions))
         return CuaProposal(actions=actions, approved=True,
                            reason=ev.reason, source="cua")

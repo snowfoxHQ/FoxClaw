@@ -355,7 +355,7 @@ class CuaLiveSession:
 
     def __init__(self, config: LiveConfig | None = None, *, transport=None,
                  voice_config=None, validator=None, sensitive_regions=None,
-                 observe_uia=None):
+                 observe_uia=None, auditor=None):
         self.config = config or LiveConfig()
         self._transport = transport if transport is not None \
             else build_qwen_realtime_transport(self.config)
@@ -363,6 +363,7 @@ class CuaLiveSession:
         self.validator = validator
         self._mask_regions = sensitive_regions or []
         self._observe_uia = observe_uia
+        self._auditor = auditor
 
     def active(self) -> bool:
         if not self.config.configured:
@@ -446,8 +447,31 @@ class CuaLiveSession:
             return iter(())
         return self._iter_transport(prompt, cancel_check, audio, images)
 
+    def _record_model_call(self, images: list[str], texts: list[str],
+                           results: list[dict]) -> str:
+        if self._auditor is None:
+            return ""
+        from urllib.parse import urlparse
+        from .cua_backends import BackendMeta, TIER_STRONGEST
+        from .cua_evidence import record_cua_call
+
+        host = urlparse(str(self.config.url or "")).hostname or ""
+        local = host in ("127.0.0.1", "localhost", "::1")
+        meta = BackendMeta(
+            name="realtime-live", endpoint=host or str(self.config.url or ""),
+            region="local" if local else "remote", local=local,
+            tier=TIER_STRONGEST, version=str(self.config.model or ""))
+        shot = images[0] if images else ""
+        resp = json.dumps({
+            "texts_len": sum(len(t) for t in texts),
+            "actions": [r.get("action", "") for r in results],
+            "statuses": [r.get("status", "") for r in results],
+        }, ensure_ascii=False)
+        return record_cua_call(self._auditor, meta, shot, resp)
+
     async def apply_tool_call(self, desktop_act_fn, event: dict, *, mode: str = "",
-                              validator=None, task_context=None, **act_kwargs) -> dict:
+                              validator=None, task_context=None,
+                              allowed_commands=None, **act_kwargs) -> dict:
         if not self.active():
             return {"ok": False, "status": "live_inactive",
                     "reason": "Live 未启用或与本地 STT 冲突"}
@@ -457,6 +481,11 @@ class CuaLiveSession:
         args = event.get("args") if isinstance(event.get("args"), dict) else {}
         if not action:
             return {"ok": False, "status": "invalid_event", "reason": "缺少 action"}
+        if allowed_commands is not None:
+            from .cua_command_policy import action_allowed
+            if not action_allowed(action, allowed_commands):
+                return {"ok": False, "status": "rejected_command",
+                        "reason": f"命令不在允许清单内: {action}", "action": action}
         val = validator if validator is not None else self.validator
         if val is not None:
             try:
@@ -507,7 +536,7 @@ class CuaLiveSession:
     async def run(self, desktop_act_fn, *, prompt: str = "", mode: str = "",
                   validator=None, cancel_check=None, task_context=None,
                   audio_pcm: bytes = b"", frame_images=None,
-                  **act_kwargs) -> dict:
+                  allowed_commands=None, **act_kwargs) -> dict:
         if not self.active():
             return {"ok": False, "status": "live_inactive",
                     "reason": "Live 未启用或与本地 STT 冲突",
@@ -533,38 +562,42 @@ class CuaLiveSession:
         results: list[dict] = []
         texts: list[str] = []
         events = 0
-        for ev in events_iter:
-            if _cancel_requested(cancel_check):
-                return {"ok": False, "status": "cancelled", "reason": "已取消",
-                        "results": results, "events": events, "texts": texts}
-            if not isinstance(ev, dict):
-                continue
-            events += 1
-            typ = ev.get("type")
-            if typ == "text":
-                t = ev.get("text")
-                if isinstance(t, str) and t:
-                    texts.append(t[:2000])
-                continue
-            if typ == "done":
-                if task_context is not None:
-                    try:
-                        task_context.set_candidate_terminal("done")
-                    except Exception:
-                        pass
-                return {"ok": True, "status": "done_candidate",
-                        "candidate_terminal": "done", "results": results,
-                        "events": events, "texts": texts}
-            if typ == "tool_call":
-                out = await self.apply_tool_call(
-                    desktop_act_fn, ev, mode=mode, validator=validator,
-                    task_context=task_context, **act_kwargs)
-                results.append(out)
-                if not out.get("ok"):
-                    return {"ok": False, "status": out.get("status", "blocked"),
-                            "reason": out.get("reason", ""),
-                            "pending_actions": out.get("pending_actions", []),
+        try:
+            for ev in events_iter:
+                if _cancel_requested(cancel_check):
+                    return {"ok": False, "status": "cancelled", "reason": "已取消",
                             "results": results, "events": events, "texts": texts}
-                continue
-        return {"ok": True, "status": "completed", "results": results,
-                "events": events, "texts": texts}
+                if not isinstance(ev, dict):
+                    continue
+                events += 1
+                typ = ev.get("type")
+                if typ == "text":
+                    t = ev.get("text")
+                    if isinstance(t, str) and t:
+                        texts.append(t[:2000])
+                    continue
+                if typ == "done":
+                    if task_context is not None:
+                        try:
+                            task_context.set_candidate_terminal("done")
+                        except Exception:
+                            pass
+                    return {"ok": True, "status": "done_candidate",
+                            "candidate_terminal": "done", "results": results,
+                            "events": events, "texts": texts}
+                if typ == "tool_call":
+                    out = await self.apply_tool_call(
+                        desktop_act_fn, ev, mode=mode, validator=validator,
+                        task_context=task_context,
+                        allowed_commands=allowed_commands, **act_kwargs)
+                    results.append(out)
+                    if not out.get("ok"):
+                        return {"ok": False, "status": out.get("status", "blocked"),
+                                "reason": out.get("reason", ""),
+                                "pending_actions": out.get("pending_actions", []),
+                                "results": results, "events": events, "texts": texts}
+                    continue
+            return {"ok": True, "status": "completed", "results": results,
+                    "events": events, "texts": texts}
+        finally:
+            self._record_model_call(images, texts, results)

@@ -322,6 +322,13 @@ async def desktop_cua_live(p: CuaLivePayload):
     extra = {}
     if audio_pcm or frame_images:
         extra = {"audio_pcm": audio_pcm, "frame_images": frame_images}
+    rt = _cua_runtime(os_inst)
+    validator = getattr(rt, "validator", None)
+    if validator is not None:
+        extra["validator"] = validator
+    allowed = getattr(rt, "allowed_commands", None)
+    if allowed is not None:
+        extra["allowed_commands"] = allowed
     return await live.run(os_inst.desktop_act, prompt=p.prompt,
                           mode=live_mode, session=p.session, **extra)
 

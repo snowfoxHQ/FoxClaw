@@ -582,6 +582,62 @@ async def test_live_run_keeps_event_loop_responsive():
     assert ticks >= 3
 
 
+async def test_live_audits_model_call_and_enforces_command_policy():
+    class _Auditor:
+        def __init__(self):
+            self.records = []
+
+        def record(self, **kw):
+            self.records.append(kw)
+            return "d1"
+
+    calls = []
+    transport = _fake_live_transport([
+        {"type": "text", "text": "ok"},
+        {"type": "tool_call", "action": "mouse:click", "args": {"x": 1, "y": 2}},
+    ], calls)
+    cfg = LiveConfig(enabled=True, url="http://127.0.0.1:9000/live", model="m")
+    aud = _Auditor()
+    session = CuaLiveSession(cfg, transport=transport, auditor=aud)
+    boundary = _Boundary()
+    out = await session.run(boundary, prompt="t", mode="dry_run",
+                            allowed_commands=["scroll"])
+    assert out["status"] == "rejected_command" and boundary.calls == []
+    assert len(aud.records) == 1
+    rec = aud.records[0]
+    assert rec["layer"] == "cua" and rec["action"] == "cua_api_call"
+    assert rec["detail"]["backend"] == "realtime-live" and rec["detail"]["local"] is True
+
+
+async def test_live_route_passes_runtime_validator_and_command_policy(monkeypatch):
+    import foxclaw.api as _api
+    from foxclaw.api.routes import desktop as route
+
+    calls = {}
+
+    class _Live:
+        def active(self):
+            return True
+
+        async def run(self, desktop_act, *, prompt="", mode="", session="",
+                      audio_pcm=b"", frame_images=None, validator=None,
+                      allowed_commands=None):
+            calls.update(mode=mode, validator=validator,
+                         allowed_commands=allowed_commands)
+            return {"ok": True, "status": "completed"}
+
+    val = object()
+    os_obj = type("OS", (), {
+        "desktop_act": object(), "cua_live": _Live(), "frame_stream": None,
+        "cua_runtime": type("RT", (), {
+            "validator": val, "allowed_commands": ["click"]})(),
+    })()
+    monkeypatch.setattr(_api, "os_instance", lambda: os_obj)
+    r = await route.desktop_cua_live(route.CuaLivePayload(prompt="hi"))
+    assert r["ok"] is True and calls["mode"] == "dry_run"
+    assert calls["validator"] is val and calls["allowed_commands"] == ["click"]
+
+
 async def test_live_route_audio_and_frame_authorization(monkeypatch):
     import base64
     import foxclaw.api as _api

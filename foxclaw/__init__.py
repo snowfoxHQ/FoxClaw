@@ -530,7 +530,23 @@ class Foxclaw :
         from .desktop .cua import CuaConfig ,CuaEngine
         from .skills .cua_act import cua_act as _cua_act
         _cua_cfg =CuaConfig .from_env ()
-        self .cua_engine =(CuaEngine (_cua_cfg )if _cua_cfg .configured else None )
+        if _cua_cfg .configured :
+            import json as _legacy_json
+            from .desktop .uia import ui_tree_sync as _legacy_ui_tree_sync
+            _legacy_regions =[]
+            try :
+                _legacy_regions =_legacy_json .loads (
+                    os .environ .get ("FOXCLAW_CUA_MASK_REGIONS","")or "[]")or []
+                if not isinstance (_legacy_regions ,list ):
+                    _legacy_regions =[]
+            except Exception :
+                _legacy_regions =[]
+            self .cua_engine =CuaEngine (
+                _cua_cfg ,auditor =self .governance_auditor ,
+                sensitive_regions =_legacy_regions ,
+                observe_uia =lambda :_legacy_ui_tree_sync ())
+        else :
+            self .cua_engine =None
         # 可插拔后端模式(FOXCLAW_CUA_BACKEND=1):用 BackendEngine 替换 HTTP 引擎，
         # 后端注册表默认只含本地 Qwen；闭源后端需 FOXCLAW_CUA_ALLOW_CLOUD=1 显式 opt-in。
         # 两阶段确认/安全边界完全复用，下游 cua_act 不需要改。
@@ -598,12 +614,24 @@ class Foxclaw :
                 provider =_cua_provider ,backend_model =_cua_model )
             _cua_strongest =(_cua_cloud_backend or
                              ("local" if _cua_cloud_blocked else "claude-cua"))
+            def _cua_gate_probe (_forced =_cua_forced ,_override_ok =_cua_override_ok ):
+                try :
+                    _provs =self .router .info ().get ("available_providers")or []
+                except Exception :
+                    return False
+                if _override_ok :
+                    return any (
+                        isinstance (p ,dict )and p .get ("provider")==_forced
+                        and p .get ("configured")for p in _provs )
+                try :
+                    return bool (self .router .info ().get ("active"))
+                except Exception :
+                    return False
             self .cua_engine =BackendEngine (
                 self .cua_registry ,auditor =self .governance_auditor ,
                 strongest_name =_cua_strongest ,
                 default_name =_cua_cloud_backend or "local",
-                gate_probe =lambda :(bool (self .router .info ().get ("active"))
-                                     or _cua_override_ok ))
+                gate_probe =_cua_gate_probe )
         self .cua_act =partial (_cua_act ,self .desktop_act ,self .cua_engine )
         self .capabilities .register ("cua_act",self .cua_act )
 
@@ -630,7 +658,8 @@ class Foxclaw :
             from .desktop .uia import ui_tree_sync as _live_ui_tree_sync
             self .cua_live =CuaLiveSession (
                 _live_cfg ,sensitive_regions =_live_regions ,
-                observe_uia =lambda :_live_ui_tree_sync ())
+                observe_uia =lambda :_live_ui_tree_sync (),
+                auditor =self .governance_auditor )
         self .capabilities .register ("cua_live",self .cua_live )
 
         # HKC 知识核心(vendor/hkc,同进程 DirectClient)。**惰性装配**:首次访问 self.hkc

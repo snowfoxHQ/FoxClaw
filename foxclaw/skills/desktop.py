@@ -294,10 +294,6 @@ require_confirm :bool =False ,mode :str ="" ,takeover_guard =None )->dict :
         out ={"ok":False ,"denied":True ,"reason":verdict .reason ,
         "level":verdict .level ,"decision_id":verdict .decision_id ,
         "execution_backend":"blocked"}
-        if confirms is not None and verdict .level =="confirm":
-            ch =confirms .issue (session ,spec .id ,args )
-            out ["confirm_nonce"]=ch ["nonce"]
-            out ["confirm_expires_at"]=ch ["expires_at"]
         if nonce_reject :
             out ["nonce_reject"]=nonce_reject
         return out

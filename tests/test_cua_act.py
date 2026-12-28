@@ -263,6 +263,50 @@ def test_probe_and_gate_protocol(monkeypatch):
     assert [c[1] for c in calls] == ["probe", "gate"]
 
 
+def test_old_cua_engine_masks_audits_and_fails_closed():
+    import base64
+    import io
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (4, 4), (200, 10, 10)).save(buf, format="PNG")
+    frame_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    sent = []
+
+    def opener(url, payload, token, timeout):
+        sent.append((url, payload))
+        if payload.get("mode") == "gate":
+            return {"decision": "ANSWER", "reason": "r"}
+        return {"actions": [{"action": "mouse:click", "args": {"x": 1, "y": 2}}]}
+
+    class Auditor:
+        def __init__(self):
+            self.records = []
+
+        def record(self, **kw):
+            self.records.append(kw)
+            return "d1"
+
+    cfg = CuaConfig(gate_url="http://g", cua_url="http://c", cua_model="m")
+    aud = Auditor()
+    eng = CuaEngine(cfg, opener=opener,
+                    sensitive_regions=[{"x": 0, "y": 0, "width": 4, "height": 4}],
+                    auditor=aud)
+    p = eng.propose(frame_b64, "任务")
+    assert p.approved is True and p.actions == [("mouse:click", {"x": 1, "y": 2})]
+    frames = [payload.get("frame") for url, payload in sent
+              if payload.get("frame")]
+    assert frames and all(f != frame_b64 for f in frames)
+    img = Image.open(io.BytesIO(base64.b64decode(frames[-1]))).convert("RGB")
+    assert img.getpixel((1, 1)) == (0, 0, 0)
+    assert len(aud.records) == 1 and aud.records[0]["action"] == "cua_api_call"
+
+    # 有效区域但截图无法解码 → fail-closed 不外发
+    bad = CuaEngine(cfg, opener=opener,
+                    sensitive_regions=[{"x": 0, "y": 0, "width": 4, "height": 4}])
+    assert bad.propose("not-a-png", "任务").approved is False
+
+
 def test_propose_filters_non_visual_and_bad_actions():
     def opener(url, payload, token, timeout):
         if payload.get("mode") == "gate":
