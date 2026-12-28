@@ -135,8 +135,7 @@ class GovernanceAuditor:
                     self._last_hash = audit_chain.tail_hash(self._path)
                 chained = audit_chain.link(
                     rec, self._last_hash, key=audit_chain.chain_key())
-                with open(self._path, "a", encoding="utf-8") as f:
-                    f.write(json.dumps(chained, ensure_ascii=False) + "\n")
+                audit_chain.append_record(self._path, chained)
                 self._last_hash = chained["hash"]
         except Exception:
             pass

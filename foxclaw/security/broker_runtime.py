@@ -178,6 +178,8 @@ def ensure_preset_upstream(provider: str) -> dict:
     style = _PRESET_AUTH_STYLE.get(provider)
     if style is None:
         raise BrokerUnavailable(f"{provider} 不支持凭证收编(非收编家族)")
+    if provider in _mirrored_presets:
+        return chat_proxy_for(f"preset:{provider}")
     key, base = _preset_env(provider)
     if not key or not base:
         raise BrokerUnavailable(f"{provider} 未配置 API Key 或 BASE_URL,无法收编")

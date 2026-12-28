@@ -261,6 +261,11 @@ async def list_models():
     for p in _PRESET_PROVIDERS:
         env_key = _PROVIDER_KEY_ENV[p["provider"]]
         configured = bool(os.environ.get(env_key, "").strip())
+        if not configured:
+            try:
+                configured = broker_runtime.preset_mirrored(p["provider"])
+            except Exception:
+                configured = False
         available.append({**p, "configured": configured, "source": "preset"})
     custom = []
     for m in _load_custom():
@@ -307,7 +312,13 @@ async def select_model(req: _SelectReq):
         if not req.provider or req.provider not in _PROVIDER_KEY_ENV:
             raise HTTPException(400, f"未知 provider: {req.provider}")
         env_key = _PROVIDER_KEY_ENV[req.provider]
-        if not os.environ.get(env_key, "").strip():
+        _ok_preset = bool(os.environ.get(env_key, "").strip())
+        if not _ok_preset:
+            try:
+                _ok_preset = broker_runtime.preset_mirrored(req.provider)
+            except Exception:
+                _ok_preset = False
+        if not _ok_preset:
             raise HTTPException(400, f"{req.provider} 未在 .env 配置 Key({env_key})")
         data = {"source": "preset", "provider": req.provider}
     elif req.source == "custom":
@@ -488,6 +499,22 @@ async def update_custom_model(name: str, req: _CustomUpdateReq):
 
     target["updated"] = time.time()
     _save_custom(models)
+    if req.base_url is not None:
+        _k = _secrets.load(target["name"], target.get("api_key_obf", "") or "")
+        if _k:
+            _mirror_to_broker_vault(target["name"], _k,
+                                    str(target.get("base_url") or ""))
+    try:
+        _inst = _api.current_os()
+        _router = getattr(_inst, "router", None) if _inst is not None else None
+        if _router is not None and CURRENT_MODEL_PATH.exists():
+            _cur = json.loads(CURRENT_MODEL_PATH.read_text(encoding="utf-8"))
+            if _cur.get("source") == "custom" and _cur.get("name") == target["name"]:
+                CURRENT_MODEL_PATH.write_text(
+                    json.dumps(_cur, ensure_ascii=False), encoding="utf-8")
+                _router._maybe_reload_selection()
+    except Exception:
+        pass
     return {"ok": True, "name": target["name"]}
 
 

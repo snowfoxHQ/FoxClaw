@@ -175,7 +175,14 @@ async def run(
         status_code, outcome = exc.status_code, "failure"
         finish(guard, decision, response, outcome, status_code)
         return JSONResponse(_wrapped(response, "created", outcome), status_code=status_code)
-    except Exception as exc:
+    except BaseException as exc:
+        if not isinstance(exc, Exception):
+            # 取消/中断必须落记账，避免 processing 永久卡死。
+            try:
+                finish(guard, decision, {"error": "cancelled"}, "uncertain", 499)
+            except Exception:
+                pass
+            raise
         response = {"error": f"{type(exc).__name__}: {exc}"}
         status_code, outcome = 500, "failure"
         finish(guard, decision, response, outcome, status_code)

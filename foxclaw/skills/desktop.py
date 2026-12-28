@@ -260,9 +260,26 @@ require_confirm :bool =False ,mode :str ="" ,takeover_guard =None )->dict :
                 out = _takeover_blocked()
                 out.update({"results": results, "plan_id": plan_id})
                 return out
-            v = policy_gate.check_action(one_spec, op_args, rules=rules, confirmed=False)
-            if v.level in ("deny", "confirm", "ask"):
-                results.append({"ok": False, "denied": True, "level": v.level,
+            _gate_kw = {"rules": rules, "confirmed": False}
+            try:
+                import inspect as _inspect
+                _params = _inspect.signature(policy_gate.check_action).parameters
+                if "taint_level" in _params:
+                    _gate_kw["taint_level"] = taint_level
+                if "taint_threshold" in _params:
+                    _gate_kw["taint_threshold"] = taint_threshold
+            except (TypeError, ValueError):
+                pass
+            v = policy_gate.check_action(one_spec, op_args, **_gate_kw)
+            _effective_level = v.level
+            if _effective_level == "confirm":
+                _raw = getattr(v, "raw", None)
+                if getattr(_raw, "reason_code", "") == "SIDE_EFFECT_CONFIRM":
+                    # 用户已用一次性 nonce 确认整批锁定操作；常规写副作用不再重复询问，
+                    # 显式 ask 规则/外部调用/高危 destructive 仍由 PolicyGate 独立拦下。
+                    _effective_level = "allow"
+            if _effective_level in ("deny", "confirm", "ask"):
+                results.append({"ok": False, "denied": True, "level": _effective_level,
                                 "reason": v.reason, "decision_id": v.decision_id})
                 continue
             if _plan_control and _guard is not None:

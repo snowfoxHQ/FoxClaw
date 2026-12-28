@@ -556,11 +556,17 @@ class SkillAdapter :
         from ..core .execution_context import _active_tc
 
         try :
-            self .executor .mark_executing (contract_id )
+            _marked =self .executor .mark_executing (contract_id )
         except Exception as exc :
             reason =f"执行状态落盘失败({type (exc ).__name__ }),未产生本地副作用"
             return self ._report_claimed (skill ,contract_id ,grant ,steps ,
             "failed",reason ,None ,idempotency_key =idempotency_key )
+        if _marked is False :
+            return SkillResult (
+            skill .id ,False ,status ="execution_uncertain" ,
+            message ="契约已被其他执行者占用或状态已变化，未执行本地动作" ,
+            execution_backend ="serve-claim" ,contract_id =contract_id ,
+            idempotency_key =idempotency_key )
 
         _tc_token =_active_tc .set (_ClaimedTask (contract_id ))
         _sess_token =set_loop_session (contract_id )

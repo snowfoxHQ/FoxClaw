@@ -48,8 +48,13 @@ class ServeExecutionClient :
             f"认领请求结果不确定({type (exc ).__name__ })；未自动重试")
         status =str (data .get ("status")or "unknown")
         if status =="executing":
-            self .journal .complete_claim (
+            ok_done =self .journal .complete_claim (
             cid ,str (data .get ("execution_grant")or ""),data .get ("steps")or [])
+            if not ok_done :
+                return ServeResult (
+                "execution_uncertain",ServeCategory .EXECUTION_UNCERTAIN ,
+                {"contract_id":cid },
+                "认领结果落盘状态已变化，未获得执行权；不自动重试")
         elif (status in UNCERTAIN_RESULT_STATUSES
         or self ._category (status)==ServeCategory .EXECUTION_UNCERTAIN):
             self .journal .mark_uncertain (cid ,f"claim_status:{status }")

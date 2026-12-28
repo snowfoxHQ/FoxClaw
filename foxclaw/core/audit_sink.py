@@ -66,8 +66,7 @@ class SharedWriteAuditSink:
                     self._last_hash = audit_chain.tail_hash(self.path)
                 rec = audit_chain.link(
                     rec, self._last_hash, key=audit_chain.chain_key())
-                with open(self.path, "a", encoding="utf-8") as f:
-                    f.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
+                audit_chain.append_record(self.path, rec)
                 self._last_hash = rec["hash"]
         except Exception:
             pass

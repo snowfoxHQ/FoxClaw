@@ -19,6 +19,10 @@ BLOCKING_STATES ={"claiming","claimed","executing","reporting","reported","uncer
 RECLAIMABLE_STATES ={"rejected","expired"}
 UNCERTAIN_STATES ={"claiming","uncertain"}
 REPORTED_STATES ={"succeeded","failed","partial","executed_unaudited","already_reported"}
+PERMANENT_REJECT_STATES ={
+"violation","invalid_grant","invalid_outcome","invalid_evidence","evidence_too_large",
+"report_conflict","rejected","rejected_unaudited","not_executed","halted","expired",
+}
 UNCERTAIN_RESULT_STATUSES ={
 "execution_unknown","executing","pending_missing",
 "execution_state_unpersisted","evidence_write_failed","unknown",
@@ -305,6 +309,11 @@ class ServeExecutionJournal :
         "evidence":entry .get ("evidence")or {}}
 
     def finish_report (self ,contract_id :str ,status :str ,reason :str ="")->bool :
-        state ="reported"if status in REPORTED_STATES else "uncertain"
+        if status in REPORTED_STATES :
+            state ="reported"
+        elif status in PERMANENT_REJECT_STATES :
+            state ="rejected"
+        else :
+            state ="uncertain"
         return self ._update (contract_id ,allowed_states ={"reporting","uncertain"},
         state =state ,reason =str (reason or ""))

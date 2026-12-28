@@ -29,12 +29,14 @@ import hashlib
 import hmac
 import json
 import os
+import threading
 from pathlib import Path
 
 GENESIS = "0" * 64
 KEY_ENV = "FOXCLAW_AUDIT_CHAIN_KEY"
 
 _TAIL_WINDOW = 65536
+_APPEND_LOCK = threading.Lock()
 
 
 def chain_key(key=None) -> bytes:
@@ -67,6 +69,45 @@ def link(rec: dict, prev_hash: str = GENESIS, key=None) -> dict:
     return body
 
 
+def _repair_tail(path: Path) -> None:
+    """若文件尾部有崩溃留下的半行，截断到最后一条完整行边界再追加。"""
+    if not path.exists():
+        return
+    try:
+        with open(path, "rb+") as f:
+            f.seek(0, 2)
+            size = f.tell()
+            if size == 0:
+                return
+            f.seek(size - 1)
+            if f.read(1) == b"\n":
+                return
+            start = max(0, size - _TAIL_WINDOW)
+            f.seek(start)
+            chunk = f.read()
+            idx = chunk.rfind(b"\n")
+            cut = (start + idx + 1) if idx >= 0 else 0
+            f.truncate(cut)
+    except OSError:
+        pass
+
+
+def append_record(path, record: dict) -> None:
+    """线程安全追加一行 JSONL：先修复尾部残行，再写入并 fsync。"""
+    p = Path(path)
+    line = json.dumps(record, ensure_ascii=False, default=str) + "\n"
+    with _APPEND_LOCK:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        _repair_tail(p)
+        with open(p, "a", encoding="utf-8") as f:
+            f.write(line)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
+
+
 def tail_hash(path) -> str:
     """读文件最后一条带 hash 的记录的 hash;不存在/空/无链 → GENESIS。
 
@@ -96,6 +137,21 @@ def tail_hash(path) -> str:
         h = rec.get("hash")
         if isinstance(h, str) and h:
             return h
+    if size > _TAIL_WINDOW:
+        try:
+            with open(p, encoding="utf-8", errors="replace") as f:
+                lines = f.readlines()
+        except OSError:
+            return GENESIS
+        for line in reversed(lines):
+            line = line.strip()
+            try:
+                rec = json.loads(line)
+            except Exception:
+                continue
+            h = rec.get("hash") if isinstance(rec, dict) else None
+            if isinstance(h, str) and h:
+                return h
     return GENESIS
 
 

@@ -679,8 +679,8 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
         """创建/恢复 TaskContext。
 
         恢复路径:约束与验收条件以**已落盘快照**为权威——续跑调用方传新约束不生效,
-        防「恢复时放宽约束」。fail-safe:快照损坏/缺失时按新建处理,不阻塞任务。
-        diag 只记录可见性诊断,不改变恢复行为。
+        防「恢复时放宽约束」。快照损坏/缺失时不接受调用方新约束(以空约束新建),
+        不阻塞任务。diag 只记录可见性诊断,不改变恢复行为。
         """
         from ..core.task_context import TaskContext
         if diag is None:
@@ -701,6 +701,8 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
                     return TaskContext.from_resumed(prev, session_id)
                 except Exception as e:
                     diag["context_resume_failed"] = f"{type(e).__name__}: {e}"[:200]
+            # 恢复请求缺有效快照:不采用本次调用方提交的 constraints/channel_plan。
+            return TaskContext.create(session_id, task, None)
         return TaskContext.create(session_id, task, constraints, channel_plan=channel_plan)
 
     def _emit_recovery_process(self, topic: str, payload: dict) -> None:
@@ -1096,6 +1098,14 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
             except Exception:
                 pass
             self._on_task_settled(session_id, task_status)
+            if _resume_tid and _resume_tid != session_id:
+                _rec = getattr(self, "_recovery", None)
+                _fin = getattr(_rec, "task_finished", None)
+                if callable(_fin):
+                    try:
+                        _fin(_resume_tid, status="resumed")
+                    except Exception:
+                        pass
             _release_outcome = "released"
             return resp
         except ResumeClaimLostError as e:

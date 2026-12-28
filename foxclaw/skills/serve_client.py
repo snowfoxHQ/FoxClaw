@@ -298,10 +298,12 @@ class ServeClient :
         data =self ._call ("serve_query_by_idempotency_key",
         {"idempotency_key":key })
         status =str (data .get ("status")or "unknown")
-        normalized ={"contract_id":data .get ("contract_id")or None ,
-        "status":status ,
-        "request_fingerprint_truncated":data .get ("request_fingerprint")or None ,
-        "not_found":status == "not_found"}
+        normalized =dict (data )
+        normalized .pop ("request_fingerprint",None )
+        normalized ["contract_id"]=data .get ("contract_id")or None
+        normalized ["status"]=status
+        normalized ["request_fingerprint_truncated"]=data .get ("request_fingerprint")or None
+        normalized ["not_found"]=status == "not_found"
         return ServeResult (status ,self ._category (status ),normalized ,
         str (data .get ("reason")or ""),key )
 

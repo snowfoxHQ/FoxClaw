@@ -62,6 +62,12 @@ def verified_resume_task_id (state ,request_subject ="" )->str :
     return str (state .get ("task_id")or "")
 
 
+def verified_resume_state (state ,request_subject ="" )->dict |None :
+    if not isinstance (state ,dict )or resume_binding_error (state ,request_subject ):
+        return None
+    return dict (state )
+
+
 @dataclass
 class RouteResult :
     primary :Optional [str ]=None
@@ -220,13 +226,13 @@ def _rollback (executed ,registry ,res :CompositionResult ,adapter =None ):
                 if adapter is not None :
                     executor =getattr (adapter ,"executor",None )
                     route =executor .route (skill )if executor is not None else None
-                    if route is not None and route .backend !="local":
+                    if route is not None and route .backend =="blocked":
                         raise RuntimeError (route .message or "补偿操作未获准本地执行")
                     gate =getattr (adapter ,"policy_gate",None )
                     if gate is not None :
                         verdict =gate .check_action (
                         skill ,{"output":output },rules =adapter .rules ,
-                        confirmed =False )
+                        confirmed =True )
                         if verdict .level !="allow":
                             raise RuntimeError (
                             f"补偿操作权限裁决为 {verdict .level }: {verdict .reason }")
@@ -335,16 +341,20 @@ resume_state :dict |None =None ,request_subject :str ="")->CompositionResult :
         resume_at =resume_task_id
 
     for i ,t in enumerate (plan_obj .tasks ,1 ):
+        is_resume_step =False
         if resume_at :
             if t .id !=resume_at :
                 continue
             resume_at =None
+            is_resume_step =True
         sid =t .suggested_skill
         if not sid or not registry .get (sid ):
             res .failed .append (t .id );continue
         skill =registry .get (sid )
         call_args =_build_args (skill ,t .name ,upstream )
-        _nonce =(resume_state or {}).get ("confirm_nonce","")or ""
+        # 恢复确认态只覆盖待确认那一步,不得扩展到后续步骤。
+        _step_confirmed =confirmed if (not resume_state or is_resume_step )else False
+        _nonce =((resume_state or {}).get ("confirm_nonce","")or "")if is_resume_step else ""
         binding_error =""
         if t .id ==resume_task_id :
             binding_error =_resume_binding_error (resume_state ,t .id ,sid ,adapter =adapter )
@@ -412,7 +422,7 @@ resume_state :dict |None =None ,request_subject :str ="")->CompositionResult :
                 contract_id =resume_pending ["contract_id"] ,
                 idempotency_key =str (resume_pending .get ("idempotency_key")or "") )
         else :
-            out =_invoke (adapter ,skill ,call_args ,confirmed ,_nonce )
+            out =_invoke (adapter ,skill ,call_args ,_step_confirmed ,_nonce )
         res .stages .append (StageResult (stage =i ,skill_id =sid ,result =out .to_dict ()))
         if out .status =="expired":
             res .expired .append (t .id )
@@ -431,10 +441,16 @@ resume_state :dict |None =None ,request_subject :str ="")->CompositionResult :
             executed .append ((sid ,out .output ))
             res .completed_steps .append ((t .id ,sid ,out .output ))
         elif out .status in ("needs_confirmation","needs_approval"):
+            try :
+                from . import _loop_session as _ls
+                _pending_session =str (_ls .get ()or "")
+            except Exception :
+                _pending_session =""
             pending ={
             "task_id":t .id ,
             "skill_id":sid ,
             "stage":i ,
+            "session_id":_pending_session ,
             "message":out .message ,
             "args":call_args ,
             "completed_steps":list (res .completed_steps ),
