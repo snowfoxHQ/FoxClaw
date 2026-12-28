@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import { API, delJSON, getJSON, getRaw, postForm, postFormRaw, postJSON } from '../api.js'
+import { API, delJSON, getApiKey, getJSON, getRaw, postForm, postFormRaw, postJSON } from '../api.js'
 import { loadSessions, state as app } from './app.js'
 import { t } from '../lib/i18n.js'
 
@@ -104,7 +104,10 @@ async function pollIngest(jobId) {
           ? 100
           : 0
       chat.ingest = { name: j.filename, pct, status: j.status, ku: j.ku_count, msg: j.error }
-      if (j.status === 'done') return say(`${j.filename} 摄入完成 · ${j.ku_count} 条`)
+      if (j.status === 'done') {
+        chat.ingest = null
+        return say(`${j.filename} 摄入完成 · ${j.ku_count} 条`)
+      }
       if (j.status === 'error') return say(`${j.filename} 摄入失败:${j.error || '未知'}`)
     } catch (e) {
       chat.ingest = null
@@ -318,9 +321,18 @@ function dataURLToImage(url) {
 
 export async function send(rawText) {
   const text = String(rawText ?? '').trim()
-  if (chat.streamState === 'streaming') return say('正在生成,先点停止')
+  if (sending || chat.streamState === 'streaming') return say('正在生成,先点停止')
   if (!text && !chat.attachments.length && !chat.images.length) return
+  sending = true
+  try {
+    await _sendInner(text)
+  } finally {
+    sending = false
+  }
+}
 
+let sending = false
+async function _sendInner(text) {
   const sid = await ensureSession()
   if (!sid) return
 
@@ -361,15 +373,18 @@ async function streamTask(url, body, reply) {
   const my = ++gen
   ctrl = new AbortController()
   try {
+    const headers = { 'Content-Type': 'application/json' }
+    const key = getApiKey()
+    if (key) headers['X-API-Key'] = key
     const r = await fetch(API + url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(body),
       signal: ctrl.signal,
     })
     if (!r.ok) throw new Error(`${url} -> ${r.status}`)
     await readSSE(r, (name, ev) => applyEvent(reply, name, ev))
-    if (my !== gen) return
+    if (my !== gen) { reply.streaming = false; return }
     reply.streaming = false
     chat.streamState = 'done'
   } catch (e) {
@@ -518,6 +533,7 @@ export async function confirmDesktop(card) {
       args: card.args,
       confirmed: true,
       confirm_nonce: card.confirm_nonce,
+      session: chat.sessionId || app.sessionId || '',
     })
     card.confirm_nonce = '' // 一次性:无论成败都不再复用
     if (r && r.ok !== false && !r.denied && !r.needs_confirmation) {

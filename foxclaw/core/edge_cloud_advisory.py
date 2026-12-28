@@ -69,7 +69,7 @@ class AdvisoryChannel:
             return None
         decision = self.router.route(StepContext(
             agent_id=agent_id, conf=conf, harness_status=harness_status), skill)
-        if decision.action == "blocked":
+        if decision.action == "blocked" or decision.degraded:
             return None
         adv = self._normalize(self.advisor(task, agent_id=agent_id))
         if adv is not None:
@@ -86,6 +86,7 @@ class AdvisoryChannel:
                 sensitive=bool(ctx.get("sensitive")),
                 unmasked_screenshot=bool(ctx.get("unmasked_screenshot")),
                 secret_ref=str(ctx.get("secret_ref") or ""),
+                skill=ctx.get("skill"),
             )
             return {"additional_context": adv.render()} if adv else {}
 

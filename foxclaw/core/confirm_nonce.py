@@ -135,7 +135,7 @@ class ConfirmationBroker :
                 return False ,"unknown_nonce"
             if item .used :
                 return False ,"already_used"
-            if item .session and session and item .session !=session :
+            if item .session and item .session !=(session or ""):
                 return False ,"session_mismatch"
             if action and item .action and item .action !=action :
                 return False ,"action_mismatch"

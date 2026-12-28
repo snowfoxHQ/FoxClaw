@@ -223,9 +223,14 @@ class EdgeCloudRouter:
     def route(self, ctx: StepContext, skill=None) -> StepDecision:
         did = uuid.uuid4().hex[:16]
         cap = self.capability_view.snapshot() if self.capability_view is not None else None
-        critical = bool(getattr(skill, "secret_ref", "")
-                        or getattr(skill, "requires_audit", False))
-        if getattr(skill, "secret_ref", ""):
+
+        def _sf(name: str, default=""):
+            if isinstance(skill, dict):
+                return skill.get(name, default)
+            return getattr(skill, name, default)
+
+        critical = bool(_sf("secret_ref", "") or _sf("requires_audit", False))
+        if _sf("secret_ref", ""):
             decision = self._blocking(did, "secret_ref 绑定技能禁止交云端")
         elif self.executor is None:
             if critical:
@@ -275,6 +280,8 @@ class EdgeCloudRouter:
         return decision
 
     def attach(self, hooks, *, thought_chain=None):
+        current_decision_id.set("")
+
         def _on_before_tool_call(ctx):
             step = StepContext(
                 step_id=str(ctx.get("step_id") or ""),
@@ -294,6 +301,15 @@ class EdgeCloudRouter:
             if thought_chain is not None and ctx.get("node_id"):
                 thought_chain.update_metadata(
                     str(ctx["node_id"]), {"edge_cloud": decision.to_dict()})
+            if decision.action == "blocked":
+                if thought_chain is not None and ctx.get("node_id"):
+                    thought_chain.update_metadata(
+                        str(ctx["node_id"]), {"edge_cloud": decision.to_dict()})
+                token = getattr(self._local, "token", None)
+                if token is not None:
+                    current_decision_id.reset(token)
+                    self._local.token = None
+                return {"block": True, "reason": decision.reason or "端云路由阻断"}
             return {}
 
         def _on_after_tool_call(_ctx):

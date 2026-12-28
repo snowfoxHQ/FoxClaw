@@ -341,10 +341,13 @@ async def md_install (p :MdSkillPayload ):
     if not p .acknowledged :
         raise HTTPException (409 ,detail ={"needs_ack":True ,"warnings":[
         "此技能会把内容注入你 AI 的提示词、影响其行为,仅从可信来源安装"]})
-    from foxclaw .skills .validation import SkillValidationGate ,get_active as _get_evidence
+    from foxclaw .skills .validation import (
+        SkillValidationGate ,get_active as _get_evidence ,skill_content_hash ,
+    )
     report =SkillValidationGate ().validate (content ,skill_id =skill .id )
     if not report .ok :
         raise HTTPException (422 ,detail ={"validation":report .to_dict ()})
+    skill .content_hash =skill_content_hash (skill )
     reg =_api .os_instance ().md_skills
     existed =reg .get (skill .id )is not None
     reg .register (skill )
@@ -382,7 +385,16 @@ async def md_patch (skill_id :str ,p :MdSkillPatchPayload ):
     if p .enabled is not None :
         s .enabled =bool (p .enabled )
     if p .triggers is not None :
+        old_triggers =list (s .triggers or [])
         s .triggers =[str (t ).strip ()for t in p .triggers if str (t ).strip ()]
+        from foxclaw .skills .validation import (
+            SkillValidationGate ,render_skill_md ,skill_content_hash ,
+        )
+        report =SkillValidationGate ().validate (render_skill_md (s ),skill_id =s .id )
+        if not report .ok :
+            s .triggers =old_triggers
+            raise HTTPException (422 ,detail ={"validation":report .to_dict ()})
+        s .content_hash =skill_content_hash (s )
     _api .os_instance ().md_store .save (reg )
     return {"ok":True ,"skill":s .to_meta ()}
 

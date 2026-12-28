@@ -33,6 +33,25 @@ def _is_internal_host(host: str) -> bool:
     return False
 
 
+_METADATA_ADDRS = {"169.254.169.254", "100.100.100.200", "fd00:ec2::254"}
+
+
+def _is_metadata_host(host: str) -> bool:
+    h = (host or "").strip().lower().rstrip(".")
+    if not h:
+        return False
+    if h in ("metadata.google.internal",) or h in _METADATA_ADDRS:
+        return True
+    try:
+        addrs = [ipaddress.ip_address(h)]
+    except ValueError:
+        try:
+            addrs = [ipaddress.ip_address(i[4][0]) for i in socket.getaddrinfo(h, None)]
+        except Exception:
+            return False
+    return any(str(a) in _METADATA_ADDRS or a.is_link_local for a in addrs)
+
+
 def review_install(spec) -> dict:
     """返回 {verdict: allow|warn|deny, reasons: [...], warnings: [...]}。"""
     reasons, warnings = [], []
@@ -45,7 +64,9 @@ def review_install(spec) -> dict:
         host = (urlparse(spec.endpoint).hostname or "").lower()
         if host in _host_deny():
             reasons.append(f"域名 {host} 在黑名单")
-        if not spec.allow_local and _is_internal_host(host):
+        if _is_metadata_host(host):
+            reasons.append(f"endpoint 指向云元数据/链路本地地址({host or '?'}),已拦截(SSRF)")
+        elif not spec.allow_local and _is_internal_host(host):
             reasons.append(f"endpoint 指向内网/本地/元数据地址({host or '?'}),已拦截(SSRF)")
         if spec.endpoint.startswith("http://"):
             warnings.append("使用明文 HTTP,传输不加密")
@@ -67,7 +88,7 @@ def review_mcp_server(url: str) -> dict:
     host = (urlparse(url).hostname or "").lower()
     if host in _host_deny():
         reasons.append(f"域名 {host} 在黑名单")
-    if _is_internal_host(host):
+    if _is_metadata_host(host) or _is_internal_host(host):
         reasons.append(f"MCP url 指向内网/本地/元数据地址({host or '?'}),已拦截(SSRF)")
     if url.startswith("http://"):
         warnings.append("使用明文 HTTP,传输不加密")

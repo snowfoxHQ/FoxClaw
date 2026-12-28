@@ -58,23 +58,28 @@ class _Spawn:
     __slots__ = ("done", "box", "thread")
 
     def __init__(self, fn):
+        import contextvars
         from ...core.call_status import bind_collector, current_collector, reset_collector
         self.done = threading.Event()
         self.box: dict = {}
-        # 裸 threading.Thread 不继承 contextvars:把本任务的调用状态收集器带进工作线程,
-        # 工具内登记的待确认动作(add_pending)才能回到 run_task 返回体。只带收集器这一个
-        # (可变对象引用,写入即主线程可见);污点仍走 taint_sink,语义不变。
+        # 裸 threading.Thread 不继承 contextvars:复制调用线程上下文(含任务 TaskContext、
+        # 污点、调用状态收集器等),工具内的 _active_tc / 收集器 / 探测证据回写才可用。
         _col = current_collector()
+        _ctx = contextvars.copy_context()
 
         def _run():
-            tok = bind_collector(_col)[1] if _col is not None else None
+            def _call():
+                tok = bind_collector(_col)[1] if _col is not None else None
+                try:
+                    self.box["v"] = fn()
+                except BaseException as e:
+                    self.box["e"] = e
+                finally:
+                    if tok is not None:
+                        reset_collector(tok)
             try:
-                self.box["v"] = fn()
-            except BaseException as e:
-                self.box["e"] = e
+                _ctx.run(_call)
             finally:
-                if tok is not None:
-                    reset_collector(tok)
                 self.done.set()
 
         self.thread = threading.Thread(target=_run, daemon=True, name="sf-tool")
@@ -312,7 +317,8 @@ def _invoke_desktop_act(agent, args: dict, _raise, inherited_taint: int = 0) -> 
             _taint = max(_taint, _ig.TAINT_PERSONAL)
         res = asyncio.run(cap(action=action, args=inner, confirmed=False,
                               taint_level=_taint,
-                              taint_threshold=_ig.TAINT_PERSONAL))
+                              taint_threshold=_ig.TAINT_PERSONAL,
+                              session=str(getattr(agent, "_session_id", "") or "")))
     except Exception as e:
         return f"(工具 desktop_act 执行异常:{type(e).__name__})"
     if not isinstance(res, dict):

@@ -100,6 +100,20 @@ def test_blocked_route_does_not_request_advisory():
     assert calls == []
 
 
+def test_degraded_decision_does_not_call_cloud_advisor():
+    from types import SimpleNamespace
+    from foxclaw.core.edge_cloud import StepDecision
+
+    calls = []
+    router = SimpleNamespace(route=lambda *a, **k: StepDecision(
+        "local_act", "local", "fast", "degraded", True, "d1", "balanced"))
+    ch = AdvisoryChannel(
+        advisor=lambda task, agent_id="": calls.append(task) or "建议",
+        router=router, enabled=True)
+    assert ch.request("写周报", conf=0.1) is None
+    assert calls == []
+
+
 def test_normalization_truncates_and_clamps():
     ch = AdvisoryChannel(
         advisor=lambda task, agent_id="": {"text": "x" * 5000, "confidence": 9.0},

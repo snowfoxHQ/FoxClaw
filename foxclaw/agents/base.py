@@ -877,7 +877,13 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
         _hooks = getattr(self, "hooks", None)
         _inject_parts = []
         if _hooks is not None:
-            _hr = _hooks.fire("agent_start", "", {"task": task, "agent_id": self.AGENT_ID})
+            _hr = _hooks.fire("agent_start", "", {
+                "task": task, "agent_id": self.AGENT_ID,
+                "sensitive": bool((context or {}).get("sensitive")
+                                  or (context or {}).get("untrusted_source")),
+                "unmasked_screenshot": bool((context or {}).get("unmasked_screenshot")),
+                "secret_ref": str((context or {}).get("secret_ref") or ""),
+            })
             if _hr.additional_context:
                 _inject_parts.append(_hr.additional_context)
         _pref = self._prefs_context()

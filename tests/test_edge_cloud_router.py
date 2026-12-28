@@ -115,6 +115,23 @@ def test_policy_env_and_invalid_value(monkeypatch):
         EdgeCloudRouter()
 
 
+def test_attach_blocks_secret_skill_dict_and_allows_normal_skill():
+    from foxclaw.core.edge_cloud import current_decision_id
+    from foxclaw.skills.lifecycle import HookManager
+
+    hooks = HookManager()
+    router = EdgeCloudRouter(_executor("serve", "ok"), policy="performance")
+    router.attach(hooks)
+    res = hooks.fire("before_tool_call", "send_report",
+                     {"skill": {"id": "send_report", "secret_ref": "vault:k"}})
+    assert res.blocked is True and res.reason
+    assert current_decision_id.get() == ""
+    res2 = hooks.fire("before_tool_call", "write_report", {
+        "skill": {"id": "write_report", "secret_ref": "",
+                  "requires_audit": False}})
+    assert res2.blocked is False
+
+
 def test_attach_writes_decision_to_thoughtchain(tmp_path):
     from foxclaw.core.thought_chain import ThoughtChain, ThoughtNode
     from foxclaw.skills.lifecycle import HookManager

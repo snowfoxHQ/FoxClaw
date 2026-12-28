@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import PanelBox from './PanelBox.vue'
-import { getJSON } from '../../api.js'
+import { getJSON, getApiKey, setApiKey } from '../../api.js'
 import { currentLabel, loadModels, modelOptions, selectModel } from '../../stores/model.js'
 import { setModule } from '../../stores/app.js'
 import { setMode, chat, say } from '../../stores/chat.js'
@@ -43,6 +43,13 @@ const KEYS = computed(() => [
 ])
 
 const nickDraft = ref('')
+const apiKeyDraft = ref(getApiKey())
+
+function saveApiKey() {
+  setApiKey(apiKeyDraft.value)
+  apiKeyDraft.value = getApiKey()
+  say(apiKeyDraft.value ? t('settings.saidApiKey') : t('settings.saidApiKeyCleared'))
+}
 
 onMounted(() => {
   loadModels()
@@ -238,6 +245,28 @@ const icon = (n) => ICONS[n] || ICONS.gear
           <button class="nick-save" :disabled="profile.saving" @click="saveNick">{{ t('common.save') }}</button>
         </div>
         <p class="tip">{{ t('settings.nicknameNote') }}</p>
+      </div>
+
+      <button class="row" :aria-expanded="open === 'apikey'" @click="open = open === 'apikey' ? '' : 'apikey'">
+        <span class="ic"><svg viewBox="0 0 24 24"><path v-for="(d, i) in icon('keys')" :key="i" :d="d" /></svg></span>
+        <span class="m"><b>{{ t('settings.apiKey') }}</b><span>{{ t('settings.apiKeySub') }}</span></span>
+        <span class="hint">{{ getApiKey() ? t('settings.apiKeySet') : t('common.notSet') }}</span>
+        <span class="chev" :class="{ open: open === 'apikey' }">›</span>
+      </button>
+
+      <div v-if="open === 'apikey'" class="sub">
+        <div class="nick-edit">
+          <input
+            v-model="apiKeyDraft"
+            class="nick-in"
+            type="password"
+            autocomplete="off"
+            :placeholder="t('settings.apiKeyPh')"
+            @keydown.enter.prevent="saveApiKey"
+          />
+          <button class="nick-save" @click="saveApiKey">{{ t('common.save') }}</button>
+        </div>
+        <p class="tip">{{ t('settings.apiKeyNote') }}</p>
       </div>
 
       <button class="row" :aria-expanded="open === 'keys'" @click="open = open === 'keys' ? '' : 'keys'">

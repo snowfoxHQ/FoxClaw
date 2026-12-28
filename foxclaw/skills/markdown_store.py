@@ -13,7 +13,7 @@ class MarkdownStore:
         self._path = Path(data_dir) / "markdown_skills.json"
         self._lock = threading.Lock()
 
-    def load(self, reg: MarkdownSkillRegistry):
+    def load(self, reg: MarkdownSkillRegistry, ledger=None):
         if not self._path.exists():
             return
         try:
@@ -23,7 +23,26 @@ class MarkdownStore:
         allowed = {f.name for f in _fields(MarkdownSkill)}
         for d in data.get("skills", []):
             try:
-                reg.register(MarkdownSkill(**{k: v for k, v in d.items() if k in allowed}))
+                skill = MarkdownSkill(**{k: v for k, v in d.items() if k in allowed})
+                sid = skill.id
+                if ledger is not None and ledger.is_retired(sid):
+                    continue
+                from .validation import (
+                    SkillValidationGate, render_skill_md, skill_content_hash,
+                )
+                sig = skill_content_hash(skill)
+                if skill.content_hash and skill.content_hash != sig:
+                    continue
+                report = SkillValidationGate().validate(
+                    render_skill_md(skill), skill_id=sid)
+                if not report.ok:
+                    continue
+                if ledger is not None and skill.content_hash \
+                        and not ledger.verified(sid):
+                    continue
+                if not skill.content_hash:
+                    skill.content_hash = sig
+                reg.register(skill)
             except Exception:
                 continue
 

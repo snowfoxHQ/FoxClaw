@@ -116,7 +116,7 @@ def _is_guarded_path(path: str) -> bool:
     数据面受 FOXCLAW_API_KEY 保护。
     """
     return (path.startswith("/api") or path.startswith("/knowledge")
-            or path.startswith("/config")
+            or path.startswith("/config") or path.startswith("/ws")
             or path == "/stats" or path.startswith("/stats/"))
 
 

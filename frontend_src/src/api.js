@@ -1,5 +1,26 @@
 export const API = '/api'
 
+const API_KEY_STORAGE = 'foxclawApiKey'
+
+export function getApiKey() {
+  try { return String(localStorage.getItem(API_KEY_STORAGE) || '').trim() } catch { return '' }
+}
+
+export function setApiKey(value) {
+  try {
+    const v = String(value || '').trim()
+    if (v) localStorage.setItem(API_KEY_STORAGE, v)
+    else localStorage.removeItem(API_KEY_STORAGE)
+  } catch {}
+}
+
+export function withAuth(init = {}) {
+  const headers = new Headers(init.headers || {})
+  const key = getApiKey()
+  if (key) headers.set('X-API-Key', key)
+  return { ...init, headers }
+}
+
 function detailMsg(d) {
   if (typeof d === 'string') return d
   if (d && typeof d === 'object') {
@@ -30,7 +51,7 @@ async function toError(r, path) {
 }
 
 export async function getJSON(path, init) {
-  const r = await fetch(API + path, init)
+  const r = await fetch(API + path, withAuth(init))
   if (!r.ok) throw await toError(r, path)
   return r.json()
 }
@@ -64,19 +85,19 @@ export async function putJSON(path, body) {
 }
 
 export async function postForm(path, form) {
-  const r = await fetch(API + path, { method: 'POST', body: form })
+  const r = await fetch(API + path, withAuth({ method: 'POST', body: form }))
   if (!r.ok) throw await toError(r, path)
   return r.json()
 }
 
 export async function getRaw(path, init) {
-  const r = await fetch(path, init)
+  const r = await fetch(path, withAuth(init))
   if (!r.ok) throw await toError(r, path)
   return r.json()
 }
 
 export async function postFormRaw(path, form) {
-  const r = await fetch(path, { method: 'POST', body: form })
+  const r = await fetch(path, withAuth({ method: 'POST', body: form }))
   if (!r.ok) throw await toError(r, path)
   return r.json()
 }

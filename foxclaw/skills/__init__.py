@@ -825,12 +825,14 @@ class SkillAdapter :
 
 
 def ssrf_check (url :str ,allow_local :bool =False )->str |None :
-    """SSRF 防护(单一真源):返回拦截原因(非空=拒绝),None=放行。拦截非 http(s)/内网/环回/元数据。
+    """SSRF 防护(单一真源):返回拦截原因(非空=拒绝),None=放行。
 
-    主进程 SkillAdapter 与守门人进程共用 —— 两者采用同一校验标准，
-    allow_local=True 放行本地/内网(对接本地服务,默认关)。
+    主进程 SkillAdapter 与守门人进程共用 —— 两者采用同一校验标准;
+    allow_local=True 仅放行本地/私网服务,云元数据与链路本地地址始终拒绝;
+    域名做 DNS 解析并逐个校验解析结果,防解析到内网/元数据。
     """
     import ipaddress
+    import socket
     from urllib .parse import urlparse
     try :
         u =urlparse (url )
@@ -838,26 +840,51 @@ def ssrf_check (url :str ,allow_local :bool =False )->str |None :
         return "URL 解析失败"
     if u .scheme not in ("http","https"):
         return f"不允许的协议: {u .scheme }"
-    host =u .hostname or ""
+    host =(u .hostname or "").strip ().lower ().rstrip (".")
     if not host :
         return "缺少 host"
-    if allow_local :
-        return None
-    if host .lower ()in ("localhost","metadata.google.internal"):
+    if host =="metadata.google.internal":
         return f"内部主机: {host }"
-    CLOUD_METADATA ={"169.254.169.254","100.100.100.200",
-    "fd00:ec2::254"}
+    if host =="localhost":
+        return None if allow_local else f"内部主机: {host }"
+    CLOUD_METADATA ={"169.254.169.254","100.100.100.200","fd00:ec2::254"}
     if host in CLOUD_METADATA :
         return f"云元数据地址: {host }"
+
+    def _ip_reason (ip )->str |None :
+        if str (ip )in CLOUD_METADATA or ip .is_link_local :
+            return f"云元数据/链路本地地址: {ip }"
+        if ip .is_reserved or ip .is_multicast :
+            return f"保留/组播地址: {ip }"
+        if ip .is_loopback or ip .is_private or (
+        isinstance (ip ,ipaddress .IPv4Address )
+        and ip in ipaddress .ip_network ("100.64.0.0/10")):
+            if not allow_local :
+                return f"内网/保留地址: {ip }"
+        return None
+
     try :
-        ip =ipaddress .ip_address (host )
-        if (ip .is_private or ip .is_loopback or ip .is_link_local
-        or ip .is_reserved or ip .is_multicast ):
-            return f"内网/保留地址: {host }"
-        if isinstance (ip ,ipaddress .IPv4Address )and ip in ipaddress .ip_network ("100.64.0.0/10"):
-            return f"运营商级 NAT 段: {host }"
+        literal =ipaddress .ip_address (host )
     except ValueError :
-        pass
+        literal =None
+    if literal is not None :
+        return _ip_reason (literal)
+    try :
+        infos =socket .getaddrinfo (host ,None )
+    except Exception :
+        return f"域名无法解析(SSRF 防护 fail-closed): {host }"
+    addrs =[]
+    for info in infos :
+        try :
+            addrs .append (ipaddress .ip_address (info [4 ][0 ]))
+        except (ValueError ,IndexError ):
+            continue
+    if not addrs :
+        return f"域名无有效解析结果(SSRF 防护 fail-closed): {host }"
+    for ip in addrs :
+        why =_ip_reason (ip )
+        if why :
+            return f"{why}({host})"
     return None
 
 

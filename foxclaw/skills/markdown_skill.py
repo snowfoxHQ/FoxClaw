@@ -18,6 +18,7 @@ class MarkdownSkill:
     source: str = "user"
     version: str = ""
     builtin: bool = False
+    content_hash: str = ""
 
     def to_dict(self) -> dict:
         d = asdict(self); d["trust"] = "low"; return d
@@ -58,7 +59,7 @@ def parse_skill_md(text: str, id: str | None = None) -> MarkdownSkill:
                          builtin=builtin)
 
 
-def load_builtin_dir(reg: MarkdownSkillRegistry, root) -> list:
+def load_builtin_dir(reg: MarkdownSkillRegistry, root, ledger=None) -> list:
     """加载随包分发的指令技能:`<root>/<name>/SKILL.md` 中 **frontmatter 标了 builtin: true** 的。
 
     为什么只认 builtin 标记:仓库 `skills/` 下还有 `execution-contract` 之类的**开发者文档**,
@@ -77,6 +78,8 @@ def load_builtin_dir(reg: MarkdownSkillRegistry, root) -> list:
             except Exception:
                 continue
             if not s.builtin or reg.get(s.id) is not None:
+                continue
+            if ledger is not None and ledger.is_retired(s.id):
                 continue
             reg.register(s)
             loaded.append(s.id)

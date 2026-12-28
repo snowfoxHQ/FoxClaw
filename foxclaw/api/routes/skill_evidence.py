@@ -32,7 +32,8 @@ async def retire_skill(skill_id: str, body: RetireIn):
     rec = ledger.retire(skill_id, body.reason)
     try:
         inst = _api.os_instance()
-        if inst is not None and inst.md_skills.unregister(skill_id):
+        if inst is not None and getattr(inst, "md_skills", None) is not None \
+                and inst.md_skills.unregister(skill_id):
             inst.md_store.save(inst.md_skills)
     except HTTPException:
         pass

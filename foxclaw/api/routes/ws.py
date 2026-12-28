@@ -8,7 +8,8 @@ import os
 
 from fastapi import WebSocket, WebSocketDisconnect
 
-from ..middleware import _constant_time_eq, _loopback_bypass_on, _is_loopback_client
+from ..middleware import (_constant_time_eq, _host_header_allowed,
+                          _loopback_bypass_on, _is_loopback_client)
 
 
 class ConnectionManager:
@@ -44,6 +45,20 @@ async def harness_websocket(websocket: WebSocket):
     客户端也免 ?key=(与 HTTP 中间件同口径的 loopback bypass)。
     """
     api_key = os.environ.get("FOXCLAW_API_KEY", "").strip()
+    host_header = websocket.headers.get("host", "")
+    if not _host_header_allowed(host_header):
+        await websocket.close(code=1008)
+        return
+    origin = (websocket.headers.get("origin") or "").strip()
+    if origin:
+        from urllib.parse import urlparse
+        oh = (urlparse(origin).hostname or "").lower()
+        allowed = [h.strip().lower() for h in
+                   os.environ.get("FOXCLAW_ALLOWED_HOSTS", "").split(",") if h.strip()]
+        if not (_is_loopback_client(oh) or oh in allowed or
+                any(pat.startswith("*.") and oh.endswith(pat[1:]) for pat in allowed)):
+            await websocket.close(code=1008)
+            return
     if api_key:
         ws_host = websocket.client.host if websocket.client else ""
         if not (_loopback_bypass_on() and _is_loopback_client(ws_host)):

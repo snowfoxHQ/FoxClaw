@@ -4,6 +4,15 @@ import sys, os, tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+def test_ssrf_metadata_blocked_even_with_allow_local():
+    from foxclaw.skills import ssrf_check
+    assert ssrf_check("http://169.254.169.254/latest/meta-data/") is not None
+    assert ssrf_check("http://169.254.169.254/latest/meta-data/", allow_local=True) is not None
+    assert ssrf_check("http://localhost:8000/x") is not None
+    assert ssrf_check("http://localhost:8000/x", allow_local=True) is None
+    assert ssrf_check("http://127.0.0.1:8000/x", allow_local=True) is None
+
+
 def test_tool_center():
     os.environ["FOXCLAW_SHADOW_ROUNDS"] = "6"
     _DATA = tempfile.mkdtemp(prefix="foxclaw_toolc_")

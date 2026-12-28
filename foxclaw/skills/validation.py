@@ -39,6 +39,26 @@ def skill_hash(text: str) -> str:
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
 
+def render_skill_md(skill) -> str:
+    """把 MarkdownSkill 规范化回 SKILL.md 文本，供加载时复验与哈希绑定。"""
+    triggers = json.dumps(list(getattr(skill, "triggers", []) or []),
+                          ensure_ascii=False)
+    return (
+        "---\n"
+        f"name: {json.dumps(str(getattr(skill, 'name', '') or ''), ensure_ascii=False)}\n"
+        f"description: {json.dumps(str(getattr(skill, 'description', '') or ''), ensure_ascii=False)}\n"
+        f"triggers: {triggers}\n"
+        f"builtin: {'true' if getattr(skill, 'builtin', False) else 'false'}\n"
+        f"version: {json.dumps(str(getattr(skill, 'version', '') or ''), ensure_ascii=False)}\n"
+        "---\n"
+        f"{str(getattr(skill, 'body', '') or '').strip()}\n"
+    )
+
+
+def skill_content_hash(skill) -> str:
+    return skill_hash(render_skill_md(skill))
+
+
 @dataclass
 class ValidationReport:
     ok: bool
@@ -84,12 +104,16 @@ class SkillValidationGate:
         _check("body_contract", 1 <= len(body) <= self.max_body_chars,
                f"body_chars={len(body)}")
 
-        sandbox_hits = [r.pattern for r in _SANDBOX_RE if r.search(body)]
+        surface = "\n".join([
+            str(skill.name or ""), str(skill.description or ""),
+            *[str(t) for t in (skill.triggers or [])], body,
+        ])
+        sandbox_hits = [r.pattern for r in _SANDBOX_RE if r.search(surface)]
         _check("sandbox_directives", not sandbox_hits,
                "命中命令执行/外传模式" if sandbox_hits else "无命令执行指令")
 
-        poisoned, effect = is_memory_poisoning(body)
-        injection_hits = [r.pattern for r in _INJECTION_RE if r.search(body)]
+        poisoned, effect = is_memory_poisoning(surface)
+        injection_hits = [r.pattern for r in _INJECTION_RE if r.search(surface)]
         _check("prompt_injection", not poisoned and not injection_hits,
                effect or ("命中提示词劫持模式" if injection_hits else "无劫持模式"))
 
@@ -153,6 +177,13 @@ class SkillEvidenceLedger:
                     if rec["lifecycle"] != "verified" or rec["status"] != "verified":
                         return False
                     return sha256 is None or rec["sha256"] == sha256
+            return False
+
+    def is_retired(self, skill_id: str) -> bool:
+        with self._lock:
+            for rec in reversed(self._records):
+                if rec.get("skill_id") == skill_id:
+                    return rec.get("lifecycle") == "retired"
             return False
 
     def retire(self, skill_id: str, reason: str = "") -> dict:
