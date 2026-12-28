@@ -22,12 +22,32 @@ class _Boundary:
         return {"ok": True}
 
 
+class _NoopMonitor:
+    """测试用：不监听真实键鼠，避免并行/人工操作触发接管造成偶发失败。"""
+    def __init__(self, mode="drive"):
+        self.mode = mode
+
+    def start(self):
+        return None
+
+    def stop(self):
+        return None
+
+    def is_running(self):
+        return False
+
+    def agent_input(self):
+        from contextlib import nullcontext
+        return nullcontext()
+
+
 def _runtime(boundary, allowed):
     stream = FrameStream(
         PolicyGate(observation_evaluator=evaluate_observation),
         lambda **kw: {"ok": False},
         rules=ObservationRules(allow=["screen:*"]))
     return CuaRuntime(desktop_act=boundary, frame_stream=stream,
+                      monitor_factory=lambda d, c, mode="drive": _NoopMonitor(mode),
                       allowed_commands=allowed)
 
 
