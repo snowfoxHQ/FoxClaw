@@ -4,6 +4,7 @@ from pydantic import BaseModel
 import foxclaw.api as _api
 from ...skills.observation import screen_capture_request
 from ...desktop.cua_runtime import parse_command_lines
+from ...desktop.cua_live import LIVE_MAX_FRAMES, decode_live_audio
 from .. import app
 
 
@@ -177,6 +178,10 @@ class CuaLivePayload(BaseModel):
     prompt: str = ""
     mode: str = ""
     session: str = ""
+    # 麦克风 PCM（16kHz 单声道 16-bit，base64）与经观察租约授权的屏幕帧
+    audio_pcm_b64: str = ""
+    frame_ids: list = []
+    decision_id: str = ""
 
 
 class CuaTakeoverPayload(BaseModel):
@@ -288,8 +293,32 @@ async def desktop_cua_live(p: CuaLivePayload):
     if live is None or not live.active():
         return {"ok": False, "denied": True, "code": "live_unavailable",
                 "reason": "Live 未启用或未配置实时模型/凭证"}
+    audio_pcm, audio_err = decode_live_audio(p.audio_pcm_b64)
+    if audio_err:
+        return {"ok": False, "denied": True, "code": "invalid_audio",
+                "reason": audio_err}
+    frame_ids = [str(f).strip() for f in (p.frame_ids or []) if str(f).strip()]
+    frame_images: list[str] = []
+    if frame_ids:
+        if len(frame_ids) > LIVE_MAX_FRAMES:
+            return {"ok": False, "denied": True, "code": "too_many_frames",
+                    "reason": f"单次最多携带 {LIVE_MAX_FRAMES} 帧画面"}
+        if not audio_pcm:
+            return {"ok": False, "denied": True, "code": "invalid_input",
+                    "reason": "发送屏幕画面需同时提供音频（实时协议要求先发送音频）"}
+        stream = getattr(os_inst, "frame_stream", None)
+        for fid in frame_ids:
+            rec = (stream.resolve_authorized_frame(fid, decision_id=p.decision_id)
+                   if stream is not None else None)
+            if rec is None:
+                return {"ok": False, "denied": True, "code": "frame_unbound",
+                        "reason": "frame_ids 未绑定有效观察授权或 decision_id 不匹配，已拒绝"}
+            frame_images.append(rec.image_b64)
+    extra = {}
+    if audio_pcm or frame_images:
+        extra = {"audio_pcm": audio_pcm, "frame_images": frame_images}
     return await live.run(os_inst.desktop_act, prompt=p.prompt,
-                          mode=p.mode or "dry_run", session=p.session)
+                          mode=p.mode or "dry_run", session=p.session, **extra)
 
 
 @app.post("/api/desktop/cua/takeover")

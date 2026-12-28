@@ -5,11 +5,18 @@
 """
 from __future__ import annotations
 
+import base64
+import inspect
+import io
 import ipaddress
 import json
 import os
 import urllib.parse
 from dataclasses import dataclass
+
+from .cua_mask import (
+    auto_sensitive_regions, mask_sensitive_regions, merge_regions, minimal_disclosure,
+)
 
 _QS_TOOLS = [{
     "type": "function",
@@ -32,6 +39,51 @@ _QS_INSTRUCTIONS = (
     "你是 FoxClaw 桌面操控实时预览助手。需要操作桌面时必须调用 desktop_act 工具；"
     "不要直接声称已执行任何操作；不确定时用 ask/简短文本说明。"
 )
+_PCM_CHUNK_BYTES = 3200
+LIVE_MAX_AUDIO_BYTES = 960_000
+LIVE_MAX_IMAGE_B64 = 256 * 1024
+LIVE_MAX_FRAMES = 4
+
+
+def decode_live_audio(audio_pcm_b64: str) -> tuple[bytes, str]:
+    """校验并解码 16kHz 单声道 16-bit PCM base64；返回 (bytes, 错误原因)。"""
+    text = str(audio_pcm_b64 or "").strip()
+    if not text:
+        return b"", ""
+    if len(text) > LIVE_MAX_AUDIO_BYTES * 2:
+        return b"", "音频超过长度上限"
+    try:
+        raw = base64.b64decode(text, validate=True)
+    except Exception:
+        return b"", "音频不是合法 base64"
+    if not raw:
+        return b"", ""
+    if len(raw) % 2:
+        return b"", "音频需为 16-bit PCM 偶数长度"
+    if len(raw) > LIVE_MAX_AUDIO_BYTES:
+        return b"", "音频超过长度上限"
+    return raw, ""
+
+
+def _frame_to_live_jpeg(image_b64: str) -> str:
+    """把已遮罩截图转成百炼图片缓冲要求的 JPEG base64（≤256KB）。"""
+    try:
+        from PIL import Image
+        img = Image.open(io.BytesIO(base64.b64decode(image_b64))).convert("RGB")
+    except Exception:
+        return ""
+    for max_dim in (1280, 960, 720):
+        frame = img
+        if max(img.size) > max_dim:
+            frame = img.copy()
+            frame.thumbnail((max_dim, max_dim))
+        for quality in (80, 65, 50, 35):
+            buf = io.BytesIO()
+            frame.save(buf, format="JPEG", quality=quality)
+            out = base64.b64encode(buf.getvalue()).decode("ascii")
+            if len(out) <= LIVE_MAX_IMAGE_B64:
+                return out
+    return ""
 
 
 def _truthy(v) -> bool:
@@ -152,9 +204,19 @@ class QwenRealtimeTransport:
         data = json.loads(raw)
         return data if isinstance(data, dict) else {}
 
-    def exchange(self, prompt: str) -> list[dict]:
+    def exchange(self, prompt: str = "", *, audio_pcm: bytes = b"",
+                 images_b64: list | None = None) -> list[dict]:
         if not self.api_key:
             return []
+        audio = bytes(audio_pcm or b"")
+        images = [str(x) for x in (images_b64 or []) if isinstance(x, str) and x]
+        if len(audio) % 2 or len(audio) > LIVE_MAX_AUDIO_BYTES:
+            return []
+        if images and not audio:
+            return []
+        for img in images:
+            if len(img) > LIVE_MAX_IMAGE_B64 or not img.startswith("/9j/"):
+                return []
         events: list[dict] = []
         ws = None
         try:
@@ -170,14 +232,23 @@ class QwenRealtimeTransport:
                     return []
             if not created:
                 return []
+            session_cfg = {
+                "modalities": ["text"],
+                "instructions": _QS_INSTRUCTIONS,
+                "tools": _QS_TOOLS,
+                "turn_detection": None,
+            }
+            if audio:
+                session_cfg["audio"] = {
+                    "input": {"format": {
+                        "type": "pcm", "sample_rate": 16000,
+                        "sample_format": "s16le", "channels": 1,
+                        "packing": "interleaved", "channel_layout": "mono"}},
+                    "output": {"format": {"type": "pcm", "sample_rate": 24000}},
+                }
             ws.send(json.dumps({
                 "type": "session.update",
-                "session": {
-                    "modalities": ["text"],
-                    "instructions": _QS_INSTRUCTIONS,
-                    "tools": _QS_TOOLS,
-                    "turn_detection": None,
-                },
+                "session": session_cfg,
             }))
             updated = False
             for _ in range(8):
@@ -189,14 +260,38 @@ class QwenRealtimeTransport:
                     return []
             if not updated:
                 return []
-            ws.send(json.dumps({
-                "type": "conversation.item.create",
-                "item": {
-                    "type": "message", "role": "user",
-                    "content": [{"type": "input_text",
-                                 "text": str(prompt or "")[:4000]}],
-                },
-            }))
+            if not audio or prompt:
+                ws.send(json.dumps({
+                    "type": "conversation.item.create",
+                    "item": {
+                        "type": "message", "role": "user",
+                        "content": [{"type": "input_text",
+                                     "text": str(prompt or "")[:4000]}],
+                    },
+                }))
+            if audio:
+                for offset in range(0, len(audio), _PCM_CHUNK_BYTES):
+                    chunk = audio[offset:offset + _PCM_CHUNK_BYTES]
+                    ws.send(json.dumps({
+                        "type": "input_audio_buffer.append",
+                        "audio": base64.b64encode(chunk).decode("ascii"),
+                    }))
+                for img in images:
+                    ws.send(json.dumps({
+                        "type": "input_image_buffer.append",
+                        "image": img,
+                    }))
+                ws.send(json.dumps({"type": "input_audio_buffer.commit"}))
+                committed = False
+                for _ in range(8):
+                    ev = self._recv(ws, timeout)
+                    if ev.get("type") == "input_audio_buffer.committed":
+                        committed = True
+                        break
+                    if ev.get("type") == "error":
+                        return []
+                if not committed:
+                    return []
             ws.send(json.dumps({
                 "type": "response.create",
                 "response": {"modalities": ["text"]},
@@ -238,8 +333,9 @@ class QwenRealtimeTransport:
                 except Exception:
                     pass
 
-    def __call__(self, prompt: str = "") -> list[dict]:
-        return self.exchange(prompt)
+    def __call__(self, prompt: str = "", *, audio_pcm: bytes = b"",
+                 images_b64: list | None = None) -> list[dict]:
+        return self.exchange(prompt, audio_pcm=audio_pcm, images_b64=images_b64)
 
 
 def build_qwen_realtime_transport(config: LiveConfig, **kwargs):
@@ -257,12 +353,15 @@ class CuaLiveSession:
     """实时事件消费器：transport(prompt) 可返回事件可迭代（fake/真实适配器注入）。"""
 
     def __init__(self, config: LiveConfig | None = None, *, transport=None,
-                 voice_config=None, validator=None):
+                 voice_config=None, validator=None, sensitive_regions=None,
+                 observe_uia=None):
         self.config = config or LiveConfig()
         self._transport = transport if transport is not None \
             else build_qwen_realtime_transport(self.config)
         self._voice_config = voice_config
         self.validator = validator
+        self._mask_regions = sensitive_regions or []
+        self._observe_uia = observe_uia
 
     def active(self) -> bool:
         if not self.config.configured:
@@ -272,11 +371,52 @@ class CuaLiveSession:
         from .cua_voice import live_allowed_with_local_stt
         return live_allowed_with_local_stt(self._voice_config)
 
-    def stream_events(self, *, prompt: str = "", cancel_check=None):
-        if not self.active():
-            return iter(())
+    def _auto_regions(self) -> list[dict]:
+        if os.environ.get("FOXCLAW_CUA_AUTO_MASK", "1").strip().lower() in (
+                "0", "false", "no", "off"):
+            return []
+        if not callable(self._observe_uia):
+            return []
         try:
-            result = self._transport(prompt)
+            data = self._observe_uia()
+        except Exception:
+            return []
+        tree = data.get("uia") if isinstance(data, dict) and "uia" in data else data
+        return auto_sensitive_regions(tree)
+
+    def _prepare_frames(self, frame_images) -> list[str]:
+        images = [str(x) for x in (frame_images or []) if isinstance(x, str) and x]
+        if not images or len(images) > LIVE_MAX_FRAMES:
+            return []
+        regions = merge_regions(self._mask_regions, self._auto_regions())
+        use_minimal = any(
+            isinstance(r, dict) and r.get("action") in ("keep", "abstract", "redact")
+            for r in regions)
+        out = []
+        for image_b64 in images:
+            masked = (minimal_disclosure(image_b64, regions) if use_minimal
+                      else mask_sensitive_regions(image_b64, regions))
+            if not masked.get("masked"):
+                return []
+            jpg = _frame_to_live_jpeg(masked.get("image", ""))
+            if not jpg:
+                return []
+            out.append(jpg)
+        return out
+
+    def _iter_transport(self, prompt: str, cancel_check, audio: bytes,
+                        images: list[str]):
+        try:
+            if audio or images:
+                params = inspect.signature(self._transport).parameters
+                takes_media = "audio_pcm" in params or any(
+                    p.kind == p.VAR_KEYWORD for p in params.values())
+                if not takes_media:
+                    return iter(())
+                result = self._transport(prompt, audio_pcm=audio,
+                                         images_b64=images)
+            else:
+                result = self._transport(prompt)
         except Exception:
             return iter(())
         if isinstance(result, dict):
@@ -292,6 +432,18 @@ class CuaLiveSession:
                 return
 
         return _gen()
+
+    def stream_events(self, *, prompt: str = "", cancel_check=None,
+                      audio_pcm: bytes = b"", frame_images=None):
+        if not self.active():
+            return iter(())
+        audio = bytes(audio_pcm or b"")
+        images = self._prepare_frames(frame_images) if frame_images else []
+        if frame_images and not images:
+            return iter(())
+        if images and not audio:
+            return iter(())
+        return self._iter_transport(prompt, cancel_check, audio, images)
 
     async def apply_tool_call(self, desktop_act_fn, event: dict, *, mode: str = "",
                               validator=None, task_context=None, **act_kwargs) -> dict:
@@ -351,15 +503,31 @@ class CuaLiveSession:
 
     async def run(self, desktop_act_fn, *, prompt: str = "", mode: str = "",
                   validator=None, cancel_check=None, task_context=None,
+                  audio_pcm: bytes = b"", frame_images=None,
                   **act_kwargs) -> dict:
         if not self.active():
             return {"ok": False, "status": "live_inactive",
                     "reason": "Live 未启用或与本地 STT 冲突",
                     "results": [], "events": 0, "texts": []}
+        audio = bytes(audio_pcm or b"")
+        frames = list(frame_images or [])
+        if frames and not audio:
+            return {"ok": False, "status": "invalid_input",
+                    "reason": "发送屏幕画面需同时提供音频（实时协议要求先发送音频）",
+                    "results": [], "events": 0, "texts": []}
+        if audio and (len(audio) % 2 or len(audio) > LIVE_MAX_AUDIO_BYTES):
+            return {"ok": False, "status": "invalid_input",
+                    "reason": "音频需为 16kHz 单声道 16-bit PCM 且不超过 30 秒",
+                    "results": [], "events": 0, "texts": []}
+        images = self._prepare_frames(frames) if frames else []
+        if frames and not images:
+            return {"ok": False, "status": "mask_failed",
+                    "reason": "截图遮罩或 JPEG 编码失败，已拒绝发送",
+                    "results": [], "events": 0, "texts": []}
         results: list[dict] = []
         texts: list[str] = []
         events = 0
-        for ev in self.stream_events(prompt=prompt, cancel_check=cancel_check):
+        for ev in self._iter_transport(prompt, cancel_check, audio, images):
             if _cancel_requested(cancel_check):
                 return {"ok": False, "status": "cancelled", "reason": "已取消",
                         "results": results, "events": events, "texts": texts}

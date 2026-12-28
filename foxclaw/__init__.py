@@ -607,8 +607,21 @@ class Foxclaw :
         # 可选 Live 实时模型预览：仅在显式启用且配置/opt-in 齐全时装配，不替代默认循环。
         from .desktop .cua_live import CuaLiveSession ,LiveConfig
         _live_cfg =LiveConfig .from_env ()
-        self .cua_live =(CuaLiveSession (_live_cfg )
-                        if _live_cfg .enabled and _live_cfg .configured else None )
+        self .cua_live =None
+        if _live_cfg .enabled and _live_cfg .configured :
+            import json as _live_json
+            _live_regions =[]
+            try :
+                _live_regions =_live_json .loads (
+                    os .environ .get ("FOXCLAW_CUA_MASK_REGIONS","")or "[]")or []
+                if not isinstance (_live_regions ,list ):
+                    _live_regions =[]
+            except Exception :
+                _live_regions =[]
+            from .desktop .uia import ui_tree_sync as _live_ui_tree_sync
+            self .cua_live =CuaLiveSession (
+                _live_cfg ,sensitive_regions =_live_regions ,
+                observe_uia =lambda :_live_ui_tree_sync ())
         self .capabilities .register ("cua_live",self .cua_live )
 
         # HKC 知识核心(vendor/hkc,同进程 DirectClient)。**惰性装配**:首次访问 self.hkc

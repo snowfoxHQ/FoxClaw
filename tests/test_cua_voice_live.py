@@ -411,3 +411,185 @@ async def test_live_session_auto_builds_qwen_transport_and_api_route(monkeypatch
     os_obj.cua_live = None
     out2 = await route.desktop_cua_live(route.CuaLivePayload(prompt="x"))
     assert out2["code"] == "live_unavailable"
+
+
+def _tiny_png_b64(w: int = 64, h: int = 48, color=(240, 240, 240)) -> str:
+    import base64
+    import io
+    from PIL import Image
+    img = Image.new("RGB", (w, h), color)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+def _decode_img(image_b64: str):
+    import base64
+    import io
+    from PIL import Image
+    return Image.open(io.BytesIO(base64.b64decode(image_b64))).convert("RGB")
+
+
+def test_qwen_realtime_transport_audio_and_image_events():
+    import base64
+    cfg = LiveConfig(enabled=True, url="wss://dashscope.aliyuncs.com/api-ws/v1/realtime",
+                     model="qwen3.8-omni-flash-realtime", token="sk-test",
+                     allow_cloud=True, timeout=5)
+    jpg = "/9j/" + "A" * 32
+    ws = _FakeWS([
+        {"type": "session.created"},
+        {"type": "session.updated"},
+        {"type": "input_audio_buffer.committed"},
+        {"type": "response.text.delta", "delta": "收到"},
+        {"type": "response.done"},
+    ])
+    transport = QwenRealtimeTransport(cfg, api_key="sk-test",
+                                      ws_factory=lambda u, h: ws)
+    audio = b"\x01\x02" * 4000
+    events = transport("", audio_pcm=audio, images_b64=[jpg])
+    assert events == [{"type": "text", "text": "收到"}]
+    types = [m["type"] for m in ws.sent]
+    assert types == [
+        "session.update",
+        "input_audio_buffer.append", "input_audio_buffer.append",
+        "input_audio_buffer.append",
+        "input_image_buffer.append",
+        "input_audio_buffer.commit",
+        "response.create",
+    ]
+    cfg_sent = ws.sent[0]["session"]
+    assert cfg_sent["modalities"] == ["text"]
+    assert cfg_sent["audio"]["input"]["format"]["sample_rate"] == 16000
+    chunks = [base64.b64decode(m["audio"]) for m in ws.sent if
+              m["type"] == "input_audio_buffer.append"]
+    assert [len(c) for c in chunks] == [3200, 3200, 1600]
+    assert ws.sent[4]["image"] == jpg
+
+    # 画面无音频 / 非 JPEG / 超限 / 音频奇数长度 / 未确认提交 均 fail-closed
+    def _boom(url, headers):
+        raise AssertionError("不应建立连接")
+
+    assert QwenRealtimeTransport(cfg, api_key="sk-test", ws_factory=_boom)(
+        "", images_b64=[jpg]) == []
+    bad_png = base64.b64encode(b"png").decode()
+    assert QwenRealtimeTransport(cfg, api_key="sk-test", ws_factory=_boom)(
+        "", audio_pcm=b"\x00\x00", images_b64=[bad_png]) == []
+    assert QwenRealtimeTransport(cfg, api_key="sk-test", ws_factory=_boom)(
+        "", audio_pcm=b"\x00\x01", images_b64=[jpg[:300000]]) == []
+    assert QwenRealtimeTransport(cfg, api_key="sk-test", ws_factory=_boom)(
+        "", audio_pcm=b"\x00") == []
+    ws2 = _FakeWS([
+        {"type": "session.created"},
+        {"type": "session.updated"},
+        {"type": "response.done"},
+    ])
+    assert QwenRealtimeTransport(cfg, api_key="sk-test",
+                                 ws_factory=lambda u, h: ws2)(
+        "", audio_pcm=b"\x00\x00") == []
+    assert ws2.closed is True
+
+
+async def test_live_session_audio_and_masked_frame_flow():
+    calls = []
+
+    def transport(prompt, *, audio_pcm=b"", images_b64=None):
+        calls.append((prompt, bytes(audio_pcm), list(images_b64 or [])))
+        return [{"type": "text", "text": "ok"}]
+
+    cfg = LiveConfig(enabled=True, url="http://127.0.0.1:9000/live", model="m")
+    session = CuaLiveSession(
+        cfg, transport=transport,
+        sensitive_regions=[{"x": 0, "y": 0, "width": 20, "height": 20}],
+        observe_uia=lambda: {"ok": True, "elements": [
+            {"type": "edit", "name": "验证码", "rect": [40, 20, 20, 20]}]})
+    audio = b"\x00\x00" * 100
+    out = await session.run(_Boundary(), prompt="", audio_pcm=audio,
+                            frame_images=[_tiny_png_b64()])
+    assert out["ok"] is True and out["texts"] == ["ok"]
+    assert calls[0][0] == "" and calls[0][1] == audio and len(calls[0][2]) == 1
+    jpg = calls[0][2][0]
+    assert jpg.startswith("/9j/") and len(jpg) <= 256 * 1024
+    img = _decode_img(jpg)
+    assert max(img.getpixel((5, 5))) < 40
+    assert max(img.getpixel((45, 25))) < 40
+    assert min(img.getpixel((30, 5))) > 150
+
+    # 无音频带图 / 坏图 / 超帧数 / 不支持媒体的 transport 一律不发送
+    calls.clear()
+    out = await session.run(_Boundary(), frame_images=[_tiny_png_b64()])
+    assert out["status"] == "invalid_input" and calls == []
+    out = await session.run(_Boundary(), audio_pcm=audio, frame_images=["bad"])
+    assert out["status"] == "mask_failed" and calls == []
+    out = await session.run(_Boundary(), audio_pcm=b"\x00",
+                            frame_images=[_tiny_png_b64()])
+    assert out["status"] == "invalid_input" and calls == []
+    out = await session.run(_Boundary(), audio_pcm=audio,
+                            frame_images=[_tiny_png_b64()] * 5)
+    assert out["status"] == "mask_failed" and calls == []
+    legacy = CuaLiveSession(cfg, transport=lambda p: [{"type": "text", "text": "no"}])
+    assert list(legacy.stream_events(prompt="x", audio_pcm=audio)) == []
+
+
+async def test_live_route_audio_and_frame_authorization(monkeypatch):
+    import base64
+    import foxclaw.api as _api
+    from foxclaw.api.routes import desktop as route
+
+    calls = {}
+
+    class _Live:
+        def active(self):
+            return True
+
+        async def run(self, desktop_act, *, prompt="", mode="", session="",
+                      audio_pcm=b"", frame_images=None):
+            calls.update(prompt=prompt, mode=mode, session=session,
+                         audio=audio_pcm, frames=list(frame_images or []))
+            return {"ok": True, "status": "completed"}
+
+    class _Rec:
+        image_b64 = _tiny_png_b64()
+
+    class _Stream:
+        def __init__(self):
+            self.ok = True
+            self.ids = []
+
+        def resolve_authorized_frame(self, fid, decision_id=""):
+            self.ids.append((fid, decision_id))
+            return _Rec() if self.ok else None
+
+    stream = _Stream()
+    os_obj = type("OS", (), {"desktop_act": object(), "cua_live": _Live(),
+                             "frame_stream": stream})()
+    monkeypatch.setattr(_api, "os_instance", lambda: os_obj)
+
+    r = await route.desktop_cua_live(route.CuaLivePayload(prompt="hi"))
+    assert r["ok"] is True and calls["audio"] == b"" and calls["frames"] == []
+
+    audio_b64 = base64.b64encode(b"\x00\x00" * 100).decode()
+    calls.clear()
+    r = await route.desktop_cua_live(route.CuaLivePayload(
+        audio_pcm_b64=audio_b64, frame_ids=["f_1"], decision_id="d1",
+        mode="drive", session="s2"))
+    assert r["ok"] is True
+    assert calls["audio"] == b"\x00\x00" * 100 and len(calls["frames"]) == 1
+    assert calls["mode"] == "drive" and calls["session"] == "s2"
+    assert stream.ids == [("f_1", "d1")]
+
+    calls.clear()
+    r = await route.desktop_cua_live(route.CuaLivePayload(frame_ids=["f_1"]))
+    assert r["code"] == "invalid_input" and calls == {}
+    r = await route.desktop_cua_live(route.CuaLivePayload(
+        audio_pcm_b64=base64.b64encode(b"\x00" * 3).decode()))
+    assert r["code"] == "invalid_audio"
+    r = await route.desktop_cua_live(route.CuaLivePayload(audio_pcm_b64="@@"))
+    assert r["code"] == "invalid_audio"
+    stream.ok = False
+    r = await route.desktop_cua_live(route.CuaLivePayload(
+        audio_pcm_b64=audio_b64, frame_ids=["f_2"]))
+    assert r["code"] == "frame_unbound"
+    r = await route.desktop_cua_live(route.CuaLivePayload(
+        audio_pcm_b64=audio_b64, frame_ids=["f1", "f2", "f3", "f4", "f5"]))
+    assert r["code"] == "too_many_frames"
+    assert calls == {}
