@@ -18,8 +18,8 @@ def _get_router():
 def edge_cloud_decisions(limit: int = 100):
     r = _get_router()
     if r is None or getattr(r, "audit", None) is None:
-        return {"decisions": [], "stats": {}}
-    return {"decisions": r.audit.recent(limit), "stats": r.audit.stats()}
+        return {"decisions": [], "stats": {}, "policy": "conservative"}
+    return {"decisions": r.audit.recent(limit), "stats": r.audit.stats(), "policy": r.policy}
 
 
 @router.post("/plan")

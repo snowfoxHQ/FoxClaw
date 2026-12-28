@@ -2,7 +2,9 @@
 import { computed, onMounted, ref } from 'vue'
 import { getJSON } from '../api.js'
 import { state, setModule } from '../stores/app.js'
+import { panels, loadPanel } from '../stores/panels.js'
 import { system, loadSystemInfo } from '../stores/system.js'
+import { fmtNum } from '../lib/fmt.js'
 import { t } from '../lib/i18n.js'
 
 const uplink = ref('···') // '···' | 'online' | 'offline'
@@ -20,6 +22,8 @@ const uplinkText = computed(() => {
 
 onMounted(async () => {
   loadSystemInfo()
+  loadPanel('usage')
+  loadPanel('edge')
   try {
     await getJSON('/status')
     uplink.value = 'online'
@@ -53,10 +57,23 @@ function openSettings() {
       >↑</button>
     </div>
     <div class="spacer" />
-    <div class="stat">
+    <div class="stat" :title="t('topbar.cost', { n: fmtNum(panels.usage.tokens?.summary?.total_tokens ?? 0) })">
+      <span class="lbl">{{ t('topbar.tokens') }}</span>
+      <span class="val">{{ fmtNum(panels.usage.tokens?.summary?.total_tokens ?? 0) }}</span>
+    </div>
+    <div class="stat" :title="t('topbar.edgePolicy', { policy: panels.edge.policy, ratio: Math.round((panels.edge.stats.cloud_ratio || 0) * 100) })">
       <span class="lbl">{{ t('topbar.systemStatus') }}</span>
       <span class="val" :class="tone">{{ uplinkText }}</span>
+      <span class="sep">·</span>
+      <span class="val">{{ panels.edge.policy }}</span>
+      <span class="dim"> {{ Math.round((panels.edge.stats.cloud_ratio || 0) * 100) }}%</span>
     </div>
+    <button
+      class="tbtn"
+      :class="{ alert: state.inboxCount > 0 }"
+      :title="t('topbar.inbox', { n: state.inboxCount })"
+      @click="setModule('inbox')"
+    >{{ t('nav.inbox') }}<span v-if="state.inboxCount" class="cnt">{{ state.inboxCount }}</span></button>
     <button class="tbtn" :title="t('topbar.planet')" @click="openPlanet">{{ t('topbar.planetBtn') }}</button>
     <button
       class="tbtn"
@@ -107,6 +124,12 @@ function openSettings() {
 .stat .val.ok { color: var(--green); }
 .stat .val.bad { color: var(--amber); }
 .stat .val.dim { color: var(--dim); }
+.stat .sep, .stat .dim { color: var(--faint); font-size: 11.5px; }
+.tbtn.alert { color: var(--amber); border-color: rgba(199, 116, 0, 0.4); }
+.cnt {
+  margin-left: 5px; padding: 1px 5px; border-radius: var(--r-pill);
+  font-size: 10.5px; font-weight: 700; color: #fff; background: var(--amber);
+}
 .tbtn {
   font-size: 12.5px; font-weight: 600; color: var(--ink);
   padding: 6px 11px; border-radius: var(--r-sm);

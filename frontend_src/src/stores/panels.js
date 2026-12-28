@@ -6,6 +6,7 @@ const safe = (p) => p.then((v) => v, () => null)
 
 export const panels = reactive({
   inbox: { state: 'idle', memPending: [], proactive: null, busy: '', err: '' },
+  edge: { state: 'idle', decisions: [], stats: {}, policy: 'conservative', audit: null, thought: null },
   activity: { state: 'idle', events: [], traces: [], thought: null },
   tasks: { state: 'idle', sched: {}, processes: [], procStats: {}, selected: null, detail: null, detailState: 'idle', audit: null },
   agents: { state: 'idle', list: [], info: null },
@@ -39,6 +40,20 @@ const LOADERS = {
     p.proactive = pro && !pro.error ? pro : null
     syncInboxBadge()
     return !!(mem || pro)
+  },
+
+  async edge(p) {
+    const [ec, au, th] = await Promise.all([
+      safe(getJSON('/edge-cloud/decisions?limit=40')),
+      safe(getJSON('/audit/verify')),
+      safe(getJSON('/thoughtchain/supervisor/summary')),
+    ])
+    p.decisions = ec?.decisions || []
+    p.stats = ec?.stats || {}
+    p.policy = ec?.policy || 'conservative'
+    p.audit = au && !au.error ? au : null
+    p.thought = th && !th.error ? th : null
+    return !!(ec || au || th)
   },
 
   async activity(p) {

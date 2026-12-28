@@ -3,17 +3,20 @@ import { computed, onMounted } from 'vue'
 import QuickIngest from './QuickIngest.vue'
 import { state, loadProgress, closeDoc, setModule } from '../stores/app.js'
 import { panels, loadPanel, openKu, startReview } from '../stores/panels.js'
-import { fmtTime } from '../lib/fmt.js'
+import { fmtTime, clip } from '../lib/fmt.js'
+import { t } from '../lib/i18n.js'
 
 onMounted(() => {
   loadProgress()
   loadPanel('knowledge')
   loadPanel('review')
+  loadPanel('edge')
 })
 
 const doc = computed(() => state.doc)
 const kb = panels.knowledge
 const rv = panels.review
+const ec = panels.edge
 
 const reviewTodo = computed(() => (rv.stats.due || 0) + (rv.stats.fresh || 0))
 const masteryPct = computed(() => Math.round((rv.stats.avg_mastery || 0) * 100))
@@ -123,7 +126,42 @@ const outline = computed(() => {
         </section>
         <div class="acts"><button @click="closeDoc()">关闭文档</button></div>
       </template>
-      <div v-else class="empty">在中间舞台点开一份文件<br />这里会显示它的上下文与大纲</div>
+      <template v-else>
+        <section class="sec">
+          <div class="sec-h">{{ t('insp.decisions') }} <em>{{ ec.stats.total ?? 0 }}</em></div>
+          <div class="kpi">
+            <div><b>{{ Math.round((ec.stats.cloud_ratio || 0) * 100) }}%</b><span>{{ t('insp.cloudRatio') }}</span></div>
+            <div><b>{{ ec.stats.degraded ?? 0 }}</b><span>{{ t('insp.degraded') }}</span></div>
+          </div>
+          <div v-if="!ec.decisions.length" class="empty">{{ t('insp.noDecisions') }}</div>
+          <div v-for="(d, i) in ec.decisions.slice(0, 6)" :key="d.decision_id || i" class="dec">
+            <div class="dec-h">
+              <b>{{ d.action }}</b>
+              <span class="tag" :class="d.backend === 'serve' ? 'cloud' : ''">{{ d.backend }}</span>
+            </div>
+            <div class="dec-s">{{ clip(d.reason || d.decision_id || '', 48) }}</div>
+          </div>
+        </section>
+
+        <section class="sec">
+          <div class="sec-h">{{ t('insp.evidence') }}</div>
+          <div v-if="!ec.audit" class="empty">{{ t('insp.noAudit') }}</div>
+          <div v-else>
+            <div v-for="(v, k) in ec.audit" :key="k" class="audit">
+              <span>{{ k }}: <b :class="v.ok === false ? 'bad' : ''">{{ v.ok === null || v.ok === undefined ? t('insp.off') : (v.ok ? 'PASS' : 'FAIL') }}</b></span>
+              <span>{{ t('insp.chain') }}: <b>{{ v.chained ?? 0 }}</b></span>
+            </div>
+          </div>
+        </section>
+
+        <section class="sec">
+          <div class="sec-h">{{ t('insp.thought') }} <em>{{ ec.thought?.total_nodes ?? 0 }}</em></div>
+          <div class="kpi">
+            <div><b>{{ ec.thought ? Math.round((ec.thought.avg_confidence ?? 0) * 100) + '%' : '—' }}</b><span>{{ t('insp.confidence') }}</span></div>
+            <div><b>{{ ec.thought ? Math.round((ec.thought.block_rate ?? 0) * 100) + '%' : '—' }}</b><span>{{ t('insp.blockedRate') }}</span></div>
+          </div>
+        </section>
+      </template>
     </div>
   </aside>
 </template>
@@ -232,4 +270,25 @@ const outline = computed(() => {
   background: rgba(255, 255, 255, 0.8); border: 1px solid var(--line);
 }
 .acts button:hover { color: var(--ink); background: #fff; }
+
+.dec {
+  padding: 7px 9px; margin-bottom: 3px; border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, 0.78); border: 1px solid var(--line-soft);
+}
+.dec-h { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.dec-h b { font-family: var(--mono); font-size: 11.5px; color: var(--w-ink); }
+.dec .tag {
+  font-family: var(--mono); font-size: 10.5px; color: var(--w-dim);
+  padding: 1px 6px; border-radius: var(--r-pill); background: var(--surface-2);
+}
+.dec .tag.cloud { color: var(--green); background: rgba(26, 157, 95, 0.12); }
+.dec-s { margin-top: 3px; font-size: 11.5px; color: var(--w-dim); }
+.audit {
+  display: flex; justify-content: space-between; gap: 6px;
+  padding: 7px 9px; margin-bottom: 3px; border-radius: var(--r-sm);
+  font-size: 11.5px; color: var(--w-dim);
+  background: rgba(255, 255, 255, 0.78); border: 1px solid var(--line-soft);
+}
+.audit b { font-family: var(--mono); color: var(--w-ink); }
+.audit b.bad { color: var(--red); }
 </style>

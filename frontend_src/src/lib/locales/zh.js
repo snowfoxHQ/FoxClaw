@@ -22,8 +22,9 @@ export default {
   'group.system': '系统',
 
   'topbar.inbox': '待确认 {n}',
-  'topbar.cost': '本次 {n}',
-  'topbar.edgePolicy': '端云 {policy}',
+  'topbar.tokens': 'Token',
+  'topbar.cost': '累计 {n} token',
+  'topbar.edgePolicy': '端云策略 {policy} · 云步骤占比 {ratio}%',
 
   'inbox.title': '待确认收件箱',
   'inbox.tag': 'Inbox',
@@ -42,6 +43,19 @@ export default {
   'inbox.off': '未启用',
   'inbox.busy': '处理中…',
   'inbox.err': '操作失败:{msg}',
+
+  'insp.decisions': '最近端云决策',
+  'insp.cloudRatio': '云步骤占比',
+  'insp.degraded': '降级次数',
+  'insp.noDecisions': '还没有端云决策记录。',
+  'insp.evidence': '审计链校验',
+  'insp.auditValid': '状态',
+  'insp.chain': '链长',
+  'insp.noAudit': '还没有审计校验结果。',
+  'insp.off': '未启用',
+  'insp.thought': '推理链健康度',
+  'insp.confidence': '平均置信度',
+  'insp.blockedRate': '阻塞率',
 
   'common.refresh': '刷新',
   'common.loading': '加载中…',

@@ -22,8 +22,9 @@ export default {
   'group.system': 'System',
 
   'topbar.inbox': '{n} pending',
-  'topbar.cost': 'This run {n}',
-  'topbar.edgePolicy': 'Edge {policy}',
+  'topbar.tokens': 'Tokens',
+  'topbar.cost': '{n} tokens total',
+  'topbar.edgePolicy': 'Edge policy {policy} · cloud steps {ratio}%',
 
   'inbox.title': 'Approval inbox',
   'inbox.tag': 'Inbox',
@@ -42,6 +43,19 @@ export default {
   'inbox.off': 'Off',
   'inbox.busy': 'Working…',
   'inbox.err': 'Failed: {msg}',
+
+  'insp.decisions': 'Recent edge-cloud decisions',
+  'insp.cloudRatio': 'Cloud step ratio',
+  'insp.degraded': 'Degraded',
+  'insp.noDecisions': 'No edge-cloud decisions yet.',
+  'insp.evidence': 'Audit chain check',
+  'insp.auditValid': 'Status',
+  'insp.chain': 'Chained',
+  'insp.noAudit': 'No audit verification yet.',
+  'insp.off': 'Off',
+  'insp.thought': 'Thought chain health',
+  'insp.confidence': 'Avg confidence',
+  'insp.blockedRate': 'Blocked rate',
 
   'common.refresh': 'Refresh',
   'common.loading': 'Loading…',
