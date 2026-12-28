@@ -173,6 +173,12 @@ class CuaPlanPayload(BaseModel):
     session: str = ""
 
 
+class CuaLivePayload(BaseModel):
+    prompt: str = ""
+    mode: str = ""
+    session: str = ""
+
+
 class CuaTakeoverPayload(BaseModel):
     action: str = "status"
     reason: str = ""
@@ -272,6 +278,18 @@ async def desktop_cua_plan(p: CuaPlanPayload):
     return await rt.plan_and_run(frame_id=rec.frame_id, task_goal=p.task,
                                  frame_summary=p.frame_summary, history=p.history,
                                  session=p.session, mode=p.mode)
+
+
+@app.post("/api/desktop/cua/live")
+async def desktop_cua_live(p: CuaLivePayload):
+    """可选 Live 实时预览：模型只产候选工具调用，逐条经同一 desktop_act（默认 dry_run）。"""
+    os_inst = _api.os_instance()
+    live = getattr(os_inst, "cua_live", None)
+    if live is None or not live.active():
+        return {"ok": False, "denied": True, "code": "live_unavailable",
+                "reason": "Live 未启用或未配置实时模型/凭证"}
+    return await live.run(os_inst.desktop_act, prompt=p.prompt,
+                          mode=p.mode or "dry_run", session=p.session)
 
 
 @app.post("/api/desktop/cua/takeover")

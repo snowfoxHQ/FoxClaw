@@ -581,6 +581,13 @@ class Foxclaw :
         self .cua_runtime =build_cua_runtime (self )
         self .capabilities .register ("cua_runtime",self .cua_runtime )
 
+        # 可选 Live 实时模型预览：仅在显式启用且配置/opt-in 齐全时装配，不替代默认循环。
+        from .desktop .cua_live import CuaLiveSession ,LiveConfig
+        _live_cfg =LiveConfig .from_env ()
+        self .cua_live =(CuaLiveSession (_live_cfg )
+                        if _live_cfg .enabled and _live_cfg .configured else None )
+        self .capabilities .register ("cua_live",self .cua_live )
+
         # HKC 知识核心(vendor/hkc,同进程 DirectClient)。**惰性装配**:首次访问 self.hkc
         # 才装配——否则每次构造 OS 都会在 data_dir/hkc 开 4 个 SQLite 句柄,现有测试
         # rmtree(tmpdir) 时会踩 Windows WinError 32。缺依赖/装配失败时降级 None。

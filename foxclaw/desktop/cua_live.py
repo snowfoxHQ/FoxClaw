@@ -6,9 +6,32 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 import os
 import urllib.parse
 from dataclasses import dataclass
+
+_QS_TOOLS = [{
+    "type": "function",
+    "name": "desktop_act",
+    "description": (
+        "提交一个桌面操作候选。action 如 mouse:click、keyboard:type、mouse:scroll、"
+        "window:focus、ui:invoke 等；args 为动作参数字典。只提交你需要执行的动作，"
+        "不要声称已经执行；上层仍会逐条过安全边界与确认。"
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string"},
+            "args": {"type": "object"},
+        },
+        "required": ["action", "args"],
+    },
+}]
+_QS_INSTRUCTIONS = (
+    "你是 FoxClaw 桌面操控实时预览助手。需要操作桌面时必须调用 desktop_act 工具；"
+    "不要直接声称已执行任何操作；不确定时用 ask/简短文本说明。"
+)
 
 
 def _truthy(v) -> bool:
@@ -58,7 +81,8 @@ class LiveConfig:
     @property
     def scheme_ok(self) -> bool:
         try:
-            return urllib.parse.urlparse(str(self.url or "")).scheme in ("http", "https")
+            return urllib.parse.urlparse(str(self.url or "")).scheme in (
+                "http", "https", "ws", "wss")
         except Exception:
             return False
 
@@ -82,13 +106,161 @@ def _cancel_requested(cancel_check) -> bool:
         return True
 
 
+class QwenRealtimeTransport:
+    """百炼 Qwen-Omni-Realtime WebSocket 适配器（同步 transport(prompt)->events）。
+
+    只把模型输出归一化为 text / tool_call 事件；不执行动作、不持久化内容。
+    未配置 Key / 连接失败 / 协议错误一律返回空事件列表（fail-closed）。
+    """
+
+    def __init__(self, config: LiveConfig, *, api_key: str | None = None,
+                 ws_factory=None, max_events: int = 120):
+        self.config = config
+        self.api_key = (api_key or config.token
+                        or os.environ.get("DASHSCOPE_API_KEY", "")).strip()
+        self._ws_factory = ws_factory
+        self.max_events = max(1, int(max_events))
+
+    def _url(self) -> str:
+        url = str(self.config.url or "")
+        try:
+            parsed = urllib.parse.urlparse(url)
+            query = urllib.parse.parse_qs(parsed.query)
+            if "model" not in query and self.config.model:
+                sep = "&" if parsed.query else "?"
+                url = f"{url}{sep}model={urllib.parse.quote(self.config.model)}"
+        except Exception:
+            pass
+        return url
+
+    def _connect(self):
+        if self._ws_factory is not None:
+            return self._ws_factory(self._url(), {
+                "Authorization": f"Bearer {self.api_key}"})
+        from websockets.sync.client import connect as ws_connect
+        return ws_connect(
+            self._url(),
+            additional_headers={"Authorization": f"Bearer {self.api_key}"},
+            open_timeout=self.config.timeout,
+            close_timeout=2.0)
+
+    @staticmethod
+    def _recv(ws, timeout: float) -> dict:
+        raw = ws.recv(timeout=timeout)
+        if isinstance(raw, bytes):
+            raw = raw.decode("utf-8", errors="replace")
+        data = json.loads(raw)
+        return data if isinstance(data, dict) else {}
+
+    def exchange(self, prompt: str) -> list[dict]:
+        if not self.api_key:
+            return []
+        events: list[dict] = []
+        ws = None
+        try:
+            ws = self._connect()
+            timeout = max(1.0, float(self.config.timeout))
+            created = False
+            for _ in range(8):
+                ev = self._recv(ws, timeout)
+                if ev.get("type") == "session.created":
+                    created = True
+                    break
+                if ev.get("type") == "error":
+                    return []
+            if not created:
+                return []
+            ws.send(json.dumps({
+                "type": "session.update",
+                "session": {
+                    "modalities": ["text"],
+                    "instructions": _QS_INSTRUCTIONS,
+                    "tools": _QS_TOOLS,
+                    "turn_detection": None,
+                },
+            }))
+            updated = False
+            for _ in range(8):
+                ev = self._recv(ws, timeout)
+                if ev.get("type") == "session.updated":
+                    updated = True
+                    break
+                if ev.get("type") == "error":
+                    return []
+            if not updated:
+                return []
+            ws.send(json.dumps({
+                "type": "conversation.item.create",
+                "item": {
+                    "type": "message", "role": "user",
+                    "content": [{"type": "input_text",
+                                 "text": str(prompt or "")[:4000]}],
+                },
+            }))
+            ws.send(json.dumps({
+                "type": "response.create",
+                "response": {"modalities": ["text"]},
+            }))
+            for _ in range(self.max_events):
+                ev = self._recv(ws, timeout)
+                typ = ev.get("type")
+                if typ == "error":
+                    break
+                if typ in ("response.text.delta", "response.output_text.delta"):
+                    delta = ev.get("delta") or ev.get("text")
+                    if isinstance(delta, str) and delta:
+                        events.append({"type": "text", "text": delta})
+                    continue
+                if typ == "response.function_call_arguments.done":
+                    if ev.get("name") != "desktop_act":
+                        continue
+                    try:
+                        args = json.loads(ev.get("arguments") or "{}")
+                    except Exception:
+                        continue
+                    if not isinstance(args, dict):
+                        continue
+                    action = str(args.get("action") or "").strip()
+                    act_args = args.get("args")
+                    if action and isinstance(act_args, dict):
+                        events.append({"type": "tool_call", "action": action,
+                                       "args": act_args})
+                    continue
+                if typ == "response.done":
+                    break
+            return events
+        except Exception:
+            return []
+        finally:
+            if ws is not None:
+                try:
+                    ws.close()
+                except Exception:
+                    pass
+
+    def __call__(self, prompt: str = "") -> list[dict]:
+        return self.exchange(prompt)
+
+
+def build_qwen_realtime_transport(config: LiveConfig, **kwargs):
+    """按 LiveConfig 构造百炼实时 transport；非 ws/wss 或缺少 Key 返回 None。"""
+    scheme = urllib.parse.urlparse(str(config.url or "")).scheme
+    if scheme not in ("ws", "wss"):
+        return None
+    key = (config.token or os.environ.get("DASHSCOPE_API_KEY", "")).strip()
+    if not key:
+        return None
+    return QwenRealtimeTransport(config, api_key=key, **kwargs)
+
+
 class CuaLiveSession:
     """实时事件消费器：transport(prompt) 可返回事件可迭代（fake/真实适配器注入）。"""
 
     def __init__(self, config: LiveConfig | None = None, *, transport=None,
                  voice_config=None, validator=None):
         self.config = config or LiveConfig()
-        self._transport = transport
+        self._transport = transport if transport is not None \
+            else build_qwen_realtime_transport(self.config)
         self._voice_config = voice_config
         self.validator = validator
 

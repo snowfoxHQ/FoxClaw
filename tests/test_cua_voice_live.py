@@ -1,11 +1,14 @@
 """Phase 4: 可选语音管线（push-to-talk/partial/本地 STT）与 Live 预览边界。"""
+import json
 import urllib.request
 
 import pytest
 
 from foxclaw.core.task_context import STATUS_IN_PROGRESS, TaskContext
 from foxclaw.desktop.cua_decider import CuaDecider
-from foxclaw.desktop.cua_live import CuaLiveSession, LiveConfig
+from foxclaw.desktop.cua_live import (
+    CuaLiveSession, LiveConfig, QwenRealtimeTransport, build_qwen_realtime_transport,
+)
 from foxclaw.desktop.cua_voice import (LocalSTTClient, VoiceConfig, VoicePipeline,
                                       live_allowed_with_local_stt)
 
@@ -308,3 +311,103 @@ async def test_live_validator_and_cancel_and_bad_events():
         {"type": "tool_call", "action": "mouse:click", "args": {"x": 1, "y": 2}}])
     ).run(b2, prompt="t", mode="drive", cancel_check=lambda: True)
     assert out["status"] == "completed" and b2.calls == []
+
+
+class _FakeWS:
+    def __init__(self, events):
+        self.events = list(events)
+        self.sent = []
+        self.closed = False
+
+    def recv(self, timeout=None):
+        if not self.events:
+            raise TimeoutError("empty")
+        ev = self.events.pop(0)
+        return json.dumps(ev) if isinstance(ev, dict) else ev
+
+    def send(self, data):
+        self.sent.append(json.loads(data))
+
+    def close(self):
+        self.closed = True
+
+
+def test_qwen_realtime_transport_protocol_and_config():
+    cfg = LiveConfig(enabled=True, url="wss://dashscope.aliyuncs.com/api-ws/v1/realtime",
+                     model="qwen3.8-omni-flash-realtime", token="sk-test",
+                     allow_cloud=True, timeout=5)
+    assert cfg.configured is True
+    assert build_qwen_realtime_transport(cfg) is not None
+    assert build_qwen_realtime_transport(LiveConfig(
+        enabled=True, url="https://api.example.com/live", model="m",
+        allow_cloud=True, token="sk")) is None
+
+    ws = _FakeWS([
+        {"type": "session.created"},
+        {"type": "session.updated"},
+        {"type": "response.output_item.added"},
+        {"type": "response.text.delta", "delta": "好的 "},
+        {"type": "response.function_call_arguments.done", "name": "desktop_act",
+         "arguments": json.dumps({"action": "mouse:click", "args": {"x": 1, "y": 2}})},
+        {"type": "response.text.delta", "delta": "已准备"},
+        {"type": "response.done"},
+    ])
+    seen = {}
+
+    def factory(url, headers):
+        seen.update({"url": url, "headers": headers})
+        return ws
+
+    transport = QwenRealtimeTransport(cfg, api_key="sk-test", ws_factory=factory)
+    events = transport("点击按钮")
+    assert events == [
+        {"type": "text", "text": "好的 "},
+        {"type": "tool_call", "action": "mouse:click", "args": {"x": 1, "y": 2}},
+        {"type": "text", "text": "已准备"},
+    ]
+    assert "model=qwen3.8-omni-flash-realtime" in seen["url"]
+    assert seen["headers"]["Authorization"] == "Bearer sk-test"
+    assert [m["type"] for m in ws.sent] == [
+        "session.update", "conversation.item.create", "response.create"]
+    session_cfg = ws.sent[0]["session"]
+    assert session_cfg["modalities"] == ["text"]
+    assert session_cfg["tools"][0]["name"] == "desktop_act"
+    assert ws.sent[1]["item"]["content"][0]["text"] == "点击按钮"
+    assert ws.closed is True
+
+    # 缺 Key / 连接异常均 fail-closed 返回空事件
+    assert QwenRealtimeTransport(cfg, api_key="", ws_factory=factory)("x") == []
+
+    def broken_factory(url, headers):
+        raise RuntimeError("down")
+
+    assert QwenRealtimeTransport(cfg, api_key="sk-test", ws_factory=broken_factory)("x") == []
+
+
+async def test_live_session_auto_builds_qwen_transport_and_api_route(monkeypatch):
+    cfg = LiveConfig(enabled=True, url="wss://dashscope.aliyuncs.com/api-ws/v1/realtime",
+                     model="qwen3.8-omni-flash-realtime", token="sk-test",
+                     allow_cloud=True)
+    assert CuaLiveSession(cfg).active() is True
+
+    import foxclaw.api as _api
+    from foxclaw.api.routes import desktop as route
+
+    calls = []
+
+    class _Live:
+        def active(self):
+            return True
+
+        async def run(self, desktop_act, *, prompt="", mode="", session=""):
+            calls.append((prompt, mode, session))
+            return {"ok": True, "status": "completed"}
+
+    os_obj = type("OS", (), {"desktop_act": object(), "cua_live": _Live()})()
+    monkeypatch.setattr(_api, "os_instance", lambda: os_obj)
+    out = await route.desktop_cua_live(route.CuaLivePayload(prompt="打开", session="s1"))
+    assert out["ok"] is True and calls == [("打开", "dry_run", "s1")]
+
+    os_obj.cua_live = None
+    out2 = await route.desktop_cua_live(route.CuaLivePayload(prompt="x"))
+    assert out2["code"] == "live_unavailable"
