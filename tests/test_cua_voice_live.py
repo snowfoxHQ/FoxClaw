@@ -530,6 +530,43 @@ async def test_live_session_audio_and_masked_frame_flow():
     assert list(legacy.stream_events(prompt="x", audio_pcm=audio)) == []
 
 
+async def test_live_run_keeps_event_loop_responsive():
+    import asyncio
+    import time
+
+    ticks = 0
+    done = False
+
+    async def ticker():
+        nonlocal ticks
+        while not done:
+            await asyncio.sleep(0.01)
+            ticks += 1
+
+    def transport(prompt, *, audio_pcm=b"", images_b64=None):
+        time.sleep(0.12)
+        return [{"type": "text", "text": "ok"}]
+
+    cfg = LiveConfig(enabled=True, url="http://127.0.0.1:9000/live", model="m")
+    session = CuaLiveSession(
+        cfg, transport=transport,
+        observe_uia=lambda: (time.sleep(0.08), {"ok": True, "elements": []})[1])
+    task = asyncio.create_task(ticker())
+    try:
+        out = await session.run(
+            _Boundary(), prompt="x", audio_pcm=b"\x00\x00" * 50,
+            frame_images=[_tiny_png_b64()])
+    finally:
+        done = True
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+    assert out["ok"] is True and out["texts"] == ["ok"]
+    assert ticks >= 3
+
+
 async def test_live_route_audio_and_frame_authorization(monkeypatch):
     import base64
     import foxclaw.api as _api

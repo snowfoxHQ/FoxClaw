@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import inspect
 import io
@@ -519,15 +520,18 @@ class CuaLiveSession:
             return {"ok": False, "status": "invalid_input",
                     "reason": "音频需为 16kHz 单声道 16-bit PCM 且不超过 30 秒",
                     "results": [], "events": 0, "texts": []}
-        images = self._prepare_frames(frames) if frames else []
+        images = await asyncio.to_thread(self._prepare_frames, frames) if frames else []
         if frames and not images:
             return {"ok": False, "status": "mask_failed",
                     "reason": "截图遮罩或 JPEG 编码失败，已拒绝发送",
                     "results": [], "events": 0, "texts": []}
+        # UIA 枚举与实时 WebSocket 往返均为阻塞调用，放到工作线程，避免卡住事件循环。
+        events_iter = await asyncio.to_thread(
+            self._iter_transport, prompt, cancel_check, audio, images)
         results: list[dict] = []
         texts: list[str] = []
         events = 0
-        for ev in self._iter_transport(prompt, cancel_check, audio, images):
+        for ev in events_iter:
             if _cancel_requested(cancel_check):
                 return {"ok": False, "status": "cancelled", "reason": "已取消",
                         "results": results, "events": events, "texts": texts}
