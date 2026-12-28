@@ -331,6 +331,24 @@ def test_model_judge_and_reflector_wiring():
     assert store.status()["model_reflector"] is True
 
 
+def test_assist_status_expires_stale_suggestions():
+    from foxclaw.api.routes import assist as route
+
+    clock = _Clock()
+    store = AssistStore(clock=clock)
+    assist.set_active(store)
+    try:
+        asyncio.run(route.assist_observe(route.ObserveIn(
+            observation="卡住了，帮我", detail="看这条报错")))
+        clock.advance(minutes=SUGGEST_TTL_MINUTES + 1)
+        st = asyncio.run(route.assist_status())
+        assert st["status"]["pending_suggestions"] == 0
+        assert st["status"]["feedback"]["ambiguous"] == 1
+        assert st["suggestions"][0]["state"] == "closed"
+    finally:
+        assist.set_active(None)
+
+
 def test_assist_timing_eval():
     from evals.assist.run_evals import evaluate
 

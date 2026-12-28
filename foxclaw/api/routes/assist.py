@@ -60,6 +60,7 @@ class ResetIn(BaseModel):
 @app.get("/api/assist")
 async def assist_status():
     s = _store()
+    s.expire_unopened()
     return {
         "status": s.status(),
         "rules": s.list_rules(),
