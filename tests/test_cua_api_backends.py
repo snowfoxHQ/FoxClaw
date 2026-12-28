@@ -224,3 +224,61 @@ def test_foxclaw_cua_provider_override_uses_qwen_caller(tmp_path, monkeypatch):
         assert called == {"model": "qwen3.7-plus", "provider_override": "qwen"}
     finally:
         asyncio.run(os_inst.aclose())
+
+
+def _cua_env(monkeypatch):
+    monkeypatch.setenv("FOXCLAW_SKIP_DOTENV", "1")
+    monkeypatch.setenv("FOXCLAW_EMBEDDING_MODEL", "foxclaw-nonexistent-fast")
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    monkeypatch.setenv("TRANSFORMERS_OFFLINE", "1")
+    monkeypatch.setenv("HKC_EMBEDDING", "stub")
+    monkeypatch.setenv("LLM_PROVIDER", "deepseek")
+    monkeypatch.setenv("LLM_MODEL", "")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-deepseek-test")
+    monkeypatch.setenv("FOXCLAW_CUA_BACKEND", "1")
+    monkeypatch.setenv("FOXCLAW_CUA_ALLOW_CLOUD", "1")
+    monkeypatch.delenv("FOXCLAW_EDGE_CLOUD_ADVISORY", raising=False)
+    monkeypatch.delenv("FOXCLAW_CUA_LIVE_ENABLED", raising=False)
+
+
+def test_foxclaw_cua_forced_provider_missing_credentials_blocks_cloud(tmp_path, monkeypatch):
+    _cua_env(monkeypatch)
+    monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
+    monkeypatch.setenv("FOXCLAW_CUA_PROVIDER", "qwen")
+    monkeypatch.setenv("FOXCLAW_CUA_BACKEND_MODEL", "kimi-k3.1-pro")
+    import asyncio
+    from foxclaw import Foxclaw
+
+    os_inst = Foxclaw(data_dir=tmp_path)
+    try:
+        assert os_inst.router.provider == "deepseek"
+        assert os_inst.cua_registry.names() == []
+        assert os_inst.cua_engine._strongest == "local"
+        assert os_inst.cua_engine._default == "local"
+    finally:
+        asyncio.run(os_inst.aclose())
+
+
+def test_foxclaw_cua_same_provider_caller_stays_locked(tmp_path, monkeypatch):
+    _cua_env(monkeypatch)
+    monkeypatch.setenv("FOXCLAW_CUA_PROVIDER", "deepseek")
+    monkeypatch.delenv("FOXCLAW_CUA_BACKEND_MODEL", raising=False)
+    import asyncio
+    from foxclaw import Foxclaw
+
+    os_inst = Foxclaw(data_dir=tmp_path)
+    try:
+        assert os_inst.cua_registry.names() == ["deepseek-cua"]
+        called = {}
+
+        def fake_complete(system, messages, images=None, model=None,
+                          provider_override=None):
+            called.update({"model": model, "provider_override": provider_override})
+            return '[{"action":"click","x":1,"y":2}]'
+
+        os_inst.router.complete = fake_complete
+        actions = os_inst.cua_registry.get("deepseek-cua").decide(_png(), "打开设置")
+        assert [a.type for a in actions] == ["mouse:click"]
+        assert called == {"model": "deepseek-chat", "provider_override": "deepseek"}
+    finally:
+        asyncio.run(os_inst.aclose())

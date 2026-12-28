@@ -563,35 +563,44 @@ class Foxclaw :
             _cua_provider =getattr (self .router ,"provider","")
             _cua_forced =os .environ .get ("FOXCLAW_CUA_PROVIDER","").strip ().lower ()
             _cua_override_ok =False
-            if _cua_forced and _cua_forced != _cua_provider :
+            _cua_cloud_blocked =False
+            if _cua_forced :
                 try :
                     _provs =self .router .info ().get ("available_providers")or []
                 except Exception :
                     _provs =[]
-                _cua_override_ok =any (
+                _forced_ok =any (
                     isinstance (p ,dict )and p .get ("provider")==_cua_forced
                     and p .get ("configured")for p in _provs )
-                if _cua_override_ok :
+                if _forced_ok :
                     _cua_provider =_cua_forced
+                    _cua_override_ok =True
                 else :
-                    print (f"[Foxclaw] ? FOXCLAW_CUA_PROVIDER={_cua_forced} 未配置凭证,回退主模型 provider")
+                    _cua_cloud_blocked =True
+                    print (f"[Foxclaw] ⚠ FOXCLAW_CUA_PROVIDER={_cua_forced} 缺凭证，"
+                           "云端 CUA 已禁用（fail-closed），回退标准链路")
             _cua_model =os .environ .get ("FOXCLAW_CUA_BACKEND_MODEL","").strip ()
-            if _cua_provider !=getattr (self .router ,"provider",""):
+            if _cua_cloud_blocked or not _cua_provider :
+                _cua_caller =self .router .complete
+            else :
+                # 始终锁定本次 CUA 调用到所选 provider，失败不回退其它模型。
                 def _cua_caller (system ,messages ,images =None ,model =None ,_p =_cua_provider ):
                     return self .router .complete (
                         system ,messages ,images =images ,model =model ,
                         provider_override =_p )
-            else :
-                _cua_caller =self .router .complete
-            _cua_cloud_backend =cloud_backend_for_provider (_cua_provider )
+            _cua_cloud_backend =("" if _cua_cloud_blocked
+                                 else cloud_backend_for_provider (_cua_provider ))
             self .cua_registry =default_registry (
-                _cua_caller ,sensitive_regions =_mask_regions ,
+                _cua_caller ,allow_cloud =(False if _cua_cloud_blocked else None ),
+                sensitive_regions =_mask_regions ,
                 observe_text =_observe_cua_text ,
                 observe_uia =lambda :_ui_tree_sync (),
                 provider =_cua_provider ,backend_model =_cua_model )
+            _cua_strongest =(_cua_cloud_backend or
+                             ("local" if _cua_cloud_blocked else "claude-cua"))
             self .cua_engine =BackendEngine (
                 self .cua_registry ,auditor =self .governance_auditor ,
-                strongest_name =_cua_cloud_backend or "claude-cua",
+                strongest_name =_cua_strongest ,
                 default_name =_cua_cloud_backend or "local",
                 gate_probe =lambda :(bool (self .router .info ().get ("active"))
                                      or _cua_override_ok ))
