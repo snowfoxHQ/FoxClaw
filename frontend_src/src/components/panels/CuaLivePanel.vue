@@ -22,7 +22,7 @@ let mute = null
 let timer = null
 let totalBytes = 0
 
-const state = computed(() => (busy.value ? 'loading' : err.value ? 'error' : 'idle'))
+const state = computed(() => (busy.value ? 'loading' : 'idle'))
 const ready = computed(() => !!totalBytes || !!result.value)
 const texts = computed(() => (result.value?.texts || []).join(''))
 const actions = computed(() => result.value?.results || [])
