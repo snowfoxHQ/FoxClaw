@@ -23,6 +23,7 @@ class DesktopActPayload(BaseModel):
 
 class CuaActPayload(DesktopActPayload):
     """双轨入口：action/args 是标准回退动作；有模型且门控通过时由 CUA 候选动作替换。"""
+    mode: str = "dry_run"
     frame: str = ""
     # 观察流帧句柄：必须来自已放行观察租约的 FrameStore；裸 frame 不再直接送模型。
     frame_id: str = ""
@@ -152,7 +153,7 @@ class CuaStreamPayload(BaseModel):
     lease_id: str = ""
     script: str = ""
     commands: list = []
-    mode: str = ""
+    mode: str = "dry_run"
     session: str = ""
 
 
@@ -160,7 +161,7 @@ class CuaInstantPayload(BaseModel):
     text: str
     frame_id: str
     decision_id: str = ""
-    mode: str = ""
+    mode: str = "dry_run"
     session: str = ""
 
 
@@ -170,13 +171,13 @@ class CuaPlanPayload(BaseModel):
     task: str = ""
     frame_summary: str = ""
     history: list = []
-    mode: str = ""
+    mode: str = "dry_run"
     session: str = ""
 
 
 class CuaLivePayload(BaseModel):
     prompt: str = ""
-    mode: str = ""
+    mode: str = "dry_run"
     session: str = ""
     # 麦克风 PCM（16kHz 单声道 16-bit，base64）与经观察租约授权的屏幕帧
     audio_pcm_b64: str = ""
@@ -293,6 +294,10 @@ async def desktop_cua_live(p: CuaLivePayload):
     if live is None or not live.active():
         return {"ok": False, "denied": True, "code": "live_unavailable",
                 "reason": "Live 未启用或未配置实时模型/凭证"}
+    live_mode = str(p.mode or "").strip() or "dry_run"
+    if live_mode != "dry_run":
+        return {"ok": False, "denied": True, "code": "live_mode_not_allowed",
+                "reason": "Live 实时模型只允许 dry_run 候选模式（fail-closed）"}
     audio_pcm, audio_err = decode_live_audio(p.audio_pcm_b64)
     if audio_err:
         return {"ok": False, "denied": True, "code": "invalid_audio",
@@ -318,7 +323,7 @@ async def desktop_cua_live(p: CuaLivePayload):
     if audio_pcm or frame_images:
         extra = {"audio_pcm": audio_pcm, "frame_images": frame_images}
     return await live.run(os_inst.desktop_act, prompt=p.prompt,
-                          mode=p.mode or "dry_run", session=p.session, **extra)
+                          mode=live_mode, session=p.session, **extra)
 
 
 @app.post("/api/desktop/cua/takeover")

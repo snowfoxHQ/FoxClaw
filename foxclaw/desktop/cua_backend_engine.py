@@ -81,4 +81,5 @@ class BackendEngine:
             reason=(f"{route.reason}; backend={backend_obj.meta.name}; "
                     f"force_hitl={route.force_hitl}"),
             source=backend_obj.meta.name,
+            force_hitl=route.force_hitl,
         )

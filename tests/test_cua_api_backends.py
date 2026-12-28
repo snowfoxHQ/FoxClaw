@@ -164,7 +164,7 @@ def test_backend_engine_route_high_risk_to_strongest_with_audit():
     aud = Auditor()
     eng = BackendEngine(reg, auditor=aud, strongest_name="claude-cua")
     p = eng.propose(_png(), "请帮我付款并下单")
-    assert p.approved is True and p.source == "claude-cua"
+    assert p.approved is True and p.source == "claude-cua" and p.force_hitl is True
     assert "force_hitl=True" in p.reason
     assert any(r.get("action") == "cua_api_call" for r in aud.records)
 

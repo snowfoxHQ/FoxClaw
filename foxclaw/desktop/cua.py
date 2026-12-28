@@ -71,6 +71,7 @@ class CuaProposal:
     approved: bool = False
     reason: str = ""
     source: str = ""
+    force_hitl: bool = False
 
 
 class CuaEngine:

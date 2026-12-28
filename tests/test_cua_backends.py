@@ -43,6 +43,15 @@ def test_route_default_and_no_backend_fail_closed():
     assert route_backend("打开设置", [], default="gpt").backend_name == ""
 
 
+def test_risk_vocab_consistent_between_router_and_decider():
+    from foxclaw.desktop.cua_decider import CuaDecider
+    d = CuaDecider()
+    for text in ("发送邮件", "提交订单", "安装软件", "delete file", "purchase item"):
+        assert route_backend(text, ["local", "claude"],
+                             strongest_name="claude").force_hitl is True
+        assert d.assess_risk(text) == "high"
+
+
 def test_normalize_schema_aliases_and_filter():
     raw = [
         {"action": "left_click", "x": 5, "y": 6},

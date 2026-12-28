@@ -55,9 +55,14 @@ class CuaBackend(Protocol):
                history: list | None = None) -> list[CuaAction]: ...
 
 
-# 风险分级：命中高危即最强后端 + 强制 HITL；低危优先本地省成本。
-_HIGH_RISK = re.compile(
-    r"付款|支付|转账|删除|清空|覆盖|替换|提交订单|下单|汇款|充值|购买|确认支付|删除文件|格式化")
+# 风险分级：命中高危即最强后端 + 强制 HITL；低危优先本地省成本（若可用）。
+# 与 CuaDecider 共用同一份高危词表，避免两条 CUA 链路风险判定分叉。
+HIGH_RISK_RE = re.compile(
+    r"付款|支付|转账|删除|清空|覆盖|替换|提交订单|下单|汇款|充值|购买|确认支付|"
+    r"删除文件|发送|提交|格式化|密码|凭据|凭证|安装|卸载|退出|"
+    r"password|credential|pay|delete|remove|send|submit|purchase|format",
+    re.I)
+_HIGH_RISK = HIGH_RISK_RE
 _LOW_RISK = re.compile(r"滚动|翻页|查找|查询|读取|查看|浏览|下拉|上滑|搜索|定位")
 
 

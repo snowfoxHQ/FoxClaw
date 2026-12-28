@@ -88,6 +88,16 @@ async def test_phase1_requests_confirm_without_executing():
     assert act.calls[0][2]["confirm_nonce"] == ""
 
 
+async def test_force_hitl_proposal_sets_require_confirm():
+    act = FakeDesktopAct()
+    proposal = CuaProposal(actions=[("mouse:click", {"x": 5, "y": 6})],
+                           approved=True, source="qwen-cua", force_hitl=True)
+    out = await cua_act(act, FakeEngine(proposal=proposal), "window:focus", {})
+    assert out["status"] == "executed"
+    assert act.calls and act.calls[0][2]["require_confirm"] is True
+    assert act.calls[0][2]["confirmed"] is False
+
+
 async def test_phase2_replays_each_action_with_own_nonce():
     """阶段二：每条候选用自身 nonce 重放，跳过 propose（不再请求引擎）。"""
     class CountingEngine(FakeEngine):
@@ -168,6 +178,35 @@ async def test_real_two_phase_confirm_executes_candidate(real_boundary):
                        confirmed=True, session="s1", pending_actions=pending)
     assert p2["routed"] == "cua" and p2["ok"] is True
     assert executed == [("mouse:click", {"x": 5, "y": 6})]
+
+
+async def test_real_force_hitl_blocks_allow_rule_bypass():
+    """高危路由强制 HITL：即使 allow 规则放行，候选动作也必须先拿 nonce。"""
+    from foxclaw.kernel.policy_gate import PolicyGate
+    from foxclaw.core.confirm_nonce import ConfirmationBroker
+    from foxclaw.skills.permission import PermissionRules, evaluate as perm_evaluate
+    from foxclaw.skills.desktop import desktop_act as real_desktop_act
+
+    gate = PolicyGate(action_evaluator=perm_evaluate)
+    broker = ConfirmationBroker()
+    executed = []
+
+    async def act(action, args):
+        executed.append((action, args))
+        return {"ok": True}
+
+    async def boundary(action, args, **kwargs):
+        return await real_desktop_act(
+            gate, act, action, args,
+            rules=PermissionRules(allow=["desktop:mouse:click"]),
+            confirms=broker, **kwargs)
+
+    proposal = CuaProposal(actions=[("mouse:click", {"x": 5, "y": 6})],
+                           approved=True, source="qwen-cua", force_hitl=True)
+    out = await cua_act(boundary, FakeEngine(proposal=proposal),
+                        "window:focus", {}, session="s2")
+    assert out["status"] == "confirm_required" and executed == []
+    assert out["pending_actions"][0]["confirm_nonce"]
 
 
 async def test_real_wrong_nonce_does_not_execute(real_boundary):

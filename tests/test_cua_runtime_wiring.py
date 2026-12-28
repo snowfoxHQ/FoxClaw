@@ -269,6 +269,9 @@ async def test_api_wiring_lease_frame_stream_instant_plan_and_takeover(monkeypat
         ObserveFramePayload, ObserveLeasePayload, desktop_cua_instant,
         desktop_cua_plan, desktop_cua_stream, desktop_cua_takeover,
         desktop_observe_frame, desktop_observe_lease, desktop_observe_revoke)
+    assert CuaStreamPayload(frame_id="f").mode == "dry_run"
+    assert CuaInstantPayload(text="x", frame_id="f").mode == "dry_run"
+    assert CuaPlanPayload(frame_id="f").mode == "dry_run"
 
     boundary = _Boundary()
     planner = CuaPlanner(stream_fn=lambda m: iter(['type "hello"\n']))
@@ -410,5 +413,6 @@ async def test_runtime_monitor_auto_starts_with_default_mode():
     cmds, _ = parse_command_lines(script="click 1 2\n")
     out = await rt.run_commands(cmds, plan_frame_id="f1",
                                 current_frame_id_fn=lambda: "f1")
-    assert out["status"] == "executed" and created and created[0].mode == "drive"
+    assert out["status"] == "executed" and created and created[0].mode == "dry_run"
+    assert all(c[2].get("mode") == "dry_run" for c in boundary.calls)
     assert rt.monitor is None

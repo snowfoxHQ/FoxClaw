@@ -603,15 +603,22 @@ async def test_live_route_audio_and_frame_authorization(monkeypatch):
 
     r = await route.desktop_cua_live(route.CuaLivePayload(prompt="hi"))
     assert r["ok"] is True and calls["audio"] == b"" and calls["frames"] == []
+    assert calls["mode"] == "dry_run"
+
+    # 非 dry_run 模式 fail-closed，不调用实时会话
+    calls.clear()
+    r = await route.desktop_cua_live(route.CuaLivePayload(mode="drive"))
+    assert r["denied"] is True and r["code"] == "live_mode_not_allowed"
+    assert calls == {}
 
     audio_b64 = base64.b64encode(b"\x00\x00" * 100).decode()
     calls.clear()
     r = await route.desktop_cua_live(route.CuaLivePayload(
         audio_pcm_b64=audio_b64, frame_ids=["f_1"], decision_id="d1",
-        mode="drive", session="s2"))
+        mode="dry_run", session="s2"))
     assert r["ok"] is True
     assert calls["audio"] == b"\x00\x00" * 100 and len(calls["frames"]) == 1
-    assert calls["mode"] == "drive" and calls["session"] == "s2"
+    assert calls["mode"] == "dry_run" and calls["session"] == "s2"
     assert stream.ids == [("f_1", "d1")]
 
     calls.clear()

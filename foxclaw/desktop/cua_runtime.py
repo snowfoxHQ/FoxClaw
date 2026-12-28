@@ -13,7 +13,7 @@ from .cua_command_policy import (cua_command_allow_rules, filter_commands,
                                  instant_allowed)
 from .cua_decider import CuaDecider
 from .cua_instant import InstantCommandMatcher
-from .cua_modes import MODE_DRIVE, VALID_MODES
+from .cua_modes import MODE_DRIVE, MODE_DRY_RUN, VALID_MODES
 from .cua_takeover import (PhysicalInputMonitor, TakeoverController,
                            TakeoverDetector, TakeoverSignal)
 from .frame_stream import ChangeGate
@@ -236,6 +236,7 @@ class CuaRuntime:
                            current_frame_id_fn=None, session: str = "",
                            mode: str = "", task_context=None,
                            monitor: bool = True, **act_kwargs) -> dict:
+        mode = str(mode or "").strip() or MODE_DRY_RUN
         if self.takeover.is_cancelled():
             return {"ok": False, "status": "cancelled",
                     "reason": "用户接管已激活，需显式确认恢复",
@@ -252,6 +253,7 @@ class CuaRuntime:
     async def run_instant(self, text: str, *, frame_id: str,
                           session: str = "", mode: str = "",
                           monitor: bool = True) -> dict:
+        mode = str(mode or "").strip() or MODE_DRY_RUN
         matched = self.instant.match(text)
         if matched is None:
             return {"ok": False, "status": "no_match",
@@ -268,6 +270,7 @@ class CuaRuntime:
                            frame_summary: str = "", history=None,
                            session: str = "", mode: str = "",
                            monitor: bool = True) -> dict:
+        mode = str(mode or "").strip() or MODE_DRY_RUN
         if self.planner is None or not self.planner.active():
             return {"ok": False, "status": "planner_unavailable",
                     "reason": "规划器未配置，不调用模型"}

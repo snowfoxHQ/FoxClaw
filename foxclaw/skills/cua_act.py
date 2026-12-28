@@ -89,10 +89,15 @@ async def cua_act(desktop_act_fn, engine, fallback_action: str,
                 proposal = None
             if proposal is not None and proposal.approved and proposal.actions:
                 pending, results = [], []
+                hitl = bool(getattr(proposal, "force_hitl", False))
                 for action, args in proposal.actions:
                     # 强制未确认：候选的 nonce 必须由候选动作自己签发
-                    r = await desktop_act_fn(action, args, confirmed=False,
-                                             confirm_nonce="", **context)
+                    ctx = dict(context)
+                    ctx["confirmed"] = False
+                    ctx["confirm_nonce"] = ""
+                    if hitl:
+                        ctx["require_confirm"] = True
+                    r = await desktop_act_fn(action, args, **ctx)
                     if not isinstance(r, dict):
                         r = {"ok": True, "data": r}
                     if r.get("confirm_nonce"):

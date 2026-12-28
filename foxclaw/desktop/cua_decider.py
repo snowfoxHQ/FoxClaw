@@ -25,11 +25,8 @@ _FAIL_CLOSED = {
     "done": "unknown",
 }
 
-_HIGH_RISK = re.compile(
-    r"付款|支付|转账|删除|清空|覆盖|替换|提交订单|下单|汇款|充值|购买|发送|提交|"
-    r"格式化|密码|凭据|凭证|安装|卸载|退出|"
-    r"password|credential|pay|delete|remove|send|submit|purchase|format",
-    re.I)
+from .cua_backends import HIGH_RISK_RE as _HIGH_RISK
+
 _LOW_RISK = re.compile(
     r"滚动|翻页|查找|查询|读取|查看|浏览|下拉|上滑|搜索|定位|"
     r"scroll|find|read|search|wait|done",

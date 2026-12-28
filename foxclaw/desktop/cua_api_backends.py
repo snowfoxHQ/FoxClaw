@@ -219,10 +219,10 @@ def default_registry(model_caller, *, allow_cloud: bool | None = None,
                      text_first: bool | None = None, observe_text=None,
                      observe_uia=None, provider: str | None = None,
                      backend_model: str = ""):
-    """默认注册表：始终含本地后端；云端后端仅在显式 allow_cloud 时加入。
+    """默认注册表：未指定 provider 时含本地后端；云端后端仅在显式 allow_cloud 时加入。
 
-    传入 provider 时只注册当前模型 provider 对应的后端，避免调用错模型却记成
-    别家后端；不传时保持原有三家闭源列表（兼容既有调用方）。
+    传入 provider 时只注册当前模型 provider 对应的后端（本地与云端二选一），
+    避免调用错模型却记成别家后端；本地后端只在 provider 为空/local/stub 时挂载。
     backend_model 可覆盖云端后端模型名（如 qwen-cua 用 qwen3-vl-plus）。
     """
     from .cua_backends import BackendRegistry
