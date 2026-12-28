@@ -2,7 +2,7 @@
 import base64
 import io
 
-from foxclaw.desktop.cua_backends import BackendRegistry, TIER_LOCAL
+from foxclaw.desktop.cua_backends import BackendRegistry, TIER_LOCAL, TIER_STRONGEST
 from foxclaw.desktop.cua_api_backends import build_backend, default_registry
 from foxclaw.desktop.cua_backend_engine import BackendEngine
 
@@ -65,6 +65,45 @@ def test_default_registry_cloud_off_has_only_local(monkeypatch):
 def test_default_registry_cloud_on_includes_closed():
     reg = default_registry(Caller(), allow_cloud=True)
     assert "local" in reg.names() and "claude-cua" in reg.names()
+
+
+def test_default_registry_provider_registers_domestic_backend():
+    reg = default_registry(Caller(), allow_cloud=True, provider="deepseek")
+    assert reg.names() == ["deepseek-cua"]
+    meta = reg.get("deepseek-cua").meta
+    assert meta.endpoint == "https://api.deepseek.com" and meta.tier == TIER_STRONGEST
+    assert default_registry(Caller(), allow_cloud=True,
+                            provider="qwen").names() == ["qwen-cua"]
+    assert default_registry(Caller(), allow_cloud=True, provider="local").names() == ["local"]
+    assert build_backend("glm-cua", Caller()) is not None
+    assert build_backend("kimi-cua", Caller()) is not None
+
+
+def test_backend_passes_model_override_only_when_caller_accepts():
+    seen = {}
+
+    def caller(system, messages, images=None, model=None):
+        seen["model"] = model
+        return '[{"action":"click","x":1,"y":2}]'
+
+    b = build_backend("deepseek-cua", caller, allow_cloud=True)
+    assert b.decide(_png(), "打开设置")
+    assert seen["model"] == "deepseek-chat"
+
+    plain = Caller('[{"action":"click","x":1,"y":2}]')
+    b2 = build_backend("deepseek-cua", plain, allow_cloud=True)
+    assert b2.decide(_png(), "打开设置")
+    assert len(plain.calls) == 1 and len(plain.calls[0]) == 3
+
+    local_seen = {}
+
+    def local_caller(system, messages, images=None, model=None):
+        local_seen["model"] = model
+        return '[{"action":"click","x":1,"y":2}]'
+
+    b3 = build_backend("local", local_caller, allow_cloud=False)
+    assert b3.decide(_png(), "打开设置")
+    assert local_seen["model"] is None
 
 
 class Auditor:

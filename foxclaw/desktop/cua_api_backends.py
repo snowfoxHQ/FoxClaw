@@ -1,12 +1,13 @@
-"""具体 CUA 后端：本地 Qwen-UI-Agent（兜底/离线）+ 闭源 API（Claude/GPT/Gemini）。
+"""具体 CUA 后端：本地 Qwen-UI-Agent（兜底/离线）+ 云端视觉 API（海外/国内）。
 
 后端只调用注入的 model_caller（真实为 ModelRouter.complete，签名兼容
-complete(system, messages, images=None)->str），把模型输出解析成统一动作。
-闭源后端发送截图前强制走遮罩；遮罩失败或未开启数据外发 opt-in 时 refuse，
+complete(system, messages, images=None[, model])->str），把模型输出解析成统一动作。
+云端后端发送截图前强制走遮罩；遮罩失败或未开启数据外发 opt-in 时 refuse，
 不把未遮罩截图静默发往第三方。
 """
 from __future__ import annotations
 
+import inspect
 import json
 import os
 import re
@@ -77,6 +78,13 @@ class ModelCuaBackend:
         self.meta = meta
         self._caller = model_caller
         self._model = model
+        try:
+            params = inspect.signature(model_caller).parameters
+            self._caller_takes_model = (
+                "model" in params or any(p.kind == p.VAR_KEYWORD
+                                         for p in params.values()))
+        except (TypeError, ValueError):
+            self._caller_takes_model = False
         self._allow_cloud = bool(allow_cloud)
         self._regions = sensitive_regions or []
         self._text_first = bool(text_first)
@@ -113,9 +121,12 @@ class ModelCuaBackend:
             images = [{"media_type": "image/png", "data": frame}] if frame else []
             content = str(task_goal or "")
         try:
+            kwargs = {"images": images}
+            if self._caller_takes_model and self._model and not self.meta.local:
+                kwargs["model"] = self._model
             text = self._caller(_SYSTEM_PROMPT,
                                 [{"role": "user", "content": content}],
-                                images=images)
+                                **kwargs)
         except Exception:
             return []
         return normalize_actions(_extract_actions(text))
@@ -138,6 +149,18 @@ def build_backend(name: str, model_caller, *, model: str = "",
                                TIER_STRONGEST, "gpt-5.6"),
         "gemini-cua": BackendMeta("gemini-cua", "https://generativelanguage.googleapis.com",
                                   "us", False, TIER_STRONGEST, "gemini-3.1-pro"),
+        "deepseek-cua": BackendMeta("deepseek-cua", "https://api.deepseek.com", "cn", False,
+                                    TIER_STRONGEST, "deepseek-chat"),
+        "qwen-cua": BackendMeta("qwen-cua", "https://dashscope.aliyuncs.com", "cn", False,
+                                TIER_STRONGEST, "qwen3.7-plus"),
+        "glm-cua": BackendMeta("glm-cua", "https://open.bigmodel.cn", "cn", False,
+                               TIER_STRONGEST, "glm-5.3-flash"),
+        "kimi-cua": BackendMeta("kimi-cua", "https://api.moonshot.cn", "cn", False,
+                                TIER_STRONGEST, "kimi-k2.6"),
+        "minimax-cua": BackendMeta("minimax-cua", "https://api.minimaxi.com", "cn", False,
+                                   TIER_STRONGEST, "MiniMax-M4"),
+        "custom-cua": BackendMeta("custom-cua", "openai-compatible", "custom", False,
+                                  TIER_STRONGEST, ""),
     }
     meta = specs.get(str(name or ""))
     if meta is None:
@@ -151,19 +174,51 @@ def build_backend(name: str, model_caller, *, model: str = "",
                            text_first=tf, observe_text=observe_text)
 
 
+_PROVIDER_BACKENDS = {
+    "anthropic": "claude-cua",
+    "openai": "gpt-cua",
+    "google": "gemini-cua",
+    "deepseek": "deepseek-cua",
+    "qwen": "qwen-cua",
+    "glm": "glm-cua",
+    "kimi": "kimi-cua",
+    "minimax": "minimax-cua",
+    "generic": "custom-cua",
+    "custom": "custom-cua",
+}
+
+
+def cloud_backend_for_provider(provider: str | None) -> str:
+    """把 ModelRouter provider 映射到 CUA 云端后端名；无匹配返回空串。"""
+    return _PROVIDER_BACKENDS.get(str(provider or "").strip().lower(), "")
+
+
 def default_registry(model_caller, *, allow_cloud: bool | None = None,
                      sensitive_regions: list | None = None,
-                     text_first: bool | None = None, observe_text=None):
-    """默认注册表：始终含本地后端；闭源后端仅在显式 allow_cloud 时加入。"""
+                     text_first: bool | None = None, observe_text=None,
+                     provider: str | None = None):
+    """默认注册表：始终含本地后端；云端后端仅在显式 allow_cloud 时加入。
+
+    传入 provider 时只注册当前模型 provider 对应的后端，避免调用错模型却记成
+    别家后端；不传时保持原有三家闭源列表（兼容既有调用方）。
+    """
     from .cua_backends import BackendRegistry
     reg = BackendRegistry()
-    reg.register(build_backend("local", model_caller, allow_cloud=False,
-                               sensitive_regions=sensitive_regions,
-                               text_first=text_first, observe_text=observe_text))
+    prov = (str(provider).strip().lower() if provider is not None else None)
+    local_ok = prov is None or prov in ("", "local", "stub")
+    if local_ok:
+        reg.register(build_backend("local", model_caller, allow_cloud=False,
+                                   sensitive_regions=sensitive_regions,
+                                   text_first=text_first, observe_text=observe_text))
     cloud = (str(os.environ.get("FOXCLAW_CUA_ALLOW_CLOUD", "")).strip().lower()
              in ("1", "true", "yes", "on")) if allow_cloud is None else allow_cloud
     if cloud:
-        for name in ("claude-cua", "gpt-cua", "gemini-cua"):
+        if prov is not None:
+            mapped = cloud_backend_for_provider(prov)
+            names = (mapped,) if mapped else ()
+        else:
+            names = ("claude-cua", "gpt-cua", "gemini-cua")
+        for name in names:
             b = build_backend(name, model_caller, allow_cloud=True,
                               sensitive_regions=sensitive_regions,
                               text_first=text_first, observe_text=observe_text)

@@ -537,7 +537,7 @@ class Foxclaw :
         self .cua_registry =None
         if os .environ .get ("FOXCLAW_CUA_BACKEND","0").strip ()in ("1","true","yes","on"):
             import json as _json
-            from .desktop .cua_api_backends import default_registry
+            from .desktop .cua_api_backends import cloud_backend_for_provider ,default_registry
             from .desktop .cua_backend_engine import BackendEngine
             _mask_regions =[]
             try :
@@ -560,12 +560,15 @@ class Foxclaw :
                 except Exception :
                     out ["ocr"]={"ok":False }
                 return out
+            _cua_provider =getattr (self .router ,"provider","")
+            _cua_cloud_backend =cloud_backend_for_provider (_cua_provider )
             self .cua_registry =default_registry (
                 self .router .complete ,sensitive_regions =_mask_regions ,
-                observe_text =_observe_cua_text )
+                observe_text =_observe_cua_text ,provider =_cua_provider )
             self .cua_engine =BackendEngine (
                 self .cua_registry ,auditor =self .governance_auditor ,
-                strongest_name ="claude-cua",
+                strongest_name =_cua_cloud_backend or "claude-cua",
+                default_name =_cua_cloud_backend or "local",
                 gate_probe =lambda :bool (self .router .info ().get ("active")))
         self .cua_act =partial (_cua_act ,self .desktop_act ,self .cua_engine )
         self .capabilities .register ("cua_act",self .cua_act )

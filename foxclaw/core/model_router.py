@@ -676,12 +676,14 @@ class ModelRouter:
 
     def complete(self, system: str, messages: list, max_tokens: int = 2048,
                  agent_id: str = "", images: list | None = None,
-                 status: "CallStatus | None" = None) -> str:
+                 status: "CallStatus | None" = None,
+                 model: str | None = None) -> str:
         """统一文本补全。messages 为 [{role, content}]。images(可选)= [{media_type,data}] 多模态图片。
 
         所有 LLM 调用的唯一咽喉——token 计量在此进行(若挂了 meter)。
         优先用 API 返回的真实 usage,拿不到则由 meter 离线估算。
         status(可选)= 调用方传入的 CallStatus,本方法负责填终态(PENDING 残留即 bug)。
+        model(可选)= 仅对 active provider 生效的显式模型覆盖(如 CUA 需固定视觉模型)。
         """
         self._maybe_reload_selection()
         system = self._inject_runtime(system)
@@ -715,22 +717,23 @@ class ModelRouter:
             if status is not None:
                 status.attempted.append(provider)
             attempted += 1
-            model = self._model_for(provider, agent_id, messages)
+            use_model = (str(model).strip() if (model and provider == self.provider)
+                         else self._model_for(provider, agent_id, messages))
             _t0 = _t.perf_counter()
             try:
                 from .tracing import span as _span
-                with _span("llm.complete", provider=provider, model=model):
+                with _span("llm.complete", provider=provider, model=use_model):
                     if images:
-                        output, usage = self._call_provider(provider, client, model,
+                        output, usage = self._call_provider(provider, client, use_model,
                                                             system, messages, max_tokens, images)
                     else:
-                        output, usage = self._call_provider(provider, client, model,
+                        output, usage = self._call_provider(provider, client, use_model,
                                                             system, messages, max_tokens)
             except Exception as e:
                 fail_ms = (_t.perf_counter() - _t0) * 1000.0
                 self._rec_llm(provider, False, fail_ms)
                 self._audit_llm_call(
-                    kind="complete", provider=provider, model=model,
+                    kind="complete", provider=provider, model=use_model,
                     agent_id=agent_id, ok=False, ms=fail_ms,
                     input_hash=input_hash, failure=type(e).__name__,
                     fallback_index=i)
@@ -748,11 +751,11 @@ class ModelRouter:
                 try:
                     token_rec = self.meter.measure_call(
                         system=system, messages=messages, output=output,
-                        provider=provider, model=model, agent_id=agent_id, usage=usage)
+                        provider=provider, model=use_model, agent_id=agent_id, usage=usage)
                 except Exception:
                     pass
             self._audit_llm_call(
-                kind="complete", provider=provider, model=model,
+                kind="complete", provider=provider, model=use_model,
                 agent_id=agent_id, ok=bool((output or "").strip()), ms=ok_ms,
                 input_hash=input_hash, output_hash=self._text_hash(output),
                 token_record=token_rec,
@@ -762,7 +765,7 @@ class ModelRouter:
                 self.fallback_reason = f"主 provider 失败,已回退到 {provider}"
             if not (output or "").strip():
                 self._mark_degraded(
-                    f"provider={provider} model={model} 返回空响应"
+                    f"provider={provider} model={use_model} 返回空响应"
                     f"(疑似内容过滤或 max_tokens 截断)")
                 _fill_status(status, DEGRADED, provider=provider,
                              error=f"空响应(provider={provider})")
