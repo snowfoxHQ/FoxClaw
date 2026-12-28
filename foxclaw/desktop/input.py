@@ -102,9 +102,14 @@ def keyboard_sync(action: str, text: str = "", keys=None) -> dict:
     KU = 0x0002; UNI = 0x0004
     if action == "type":
         for ch in text:
-            vk = ord(ch)
-            user32.keybd_event(vk, 0, UNI, 0)
-            user32.keybd_event(vk, 0, UNI | KU, 0)
+            code = ord(ch)
+            units = [code] if code <= 0xFFFF else [
+                0xD800 + ((code - 0x10000) >> 10),
+                0xDC00 + ((code - 0x10000) & 0x3FF),
+            ]
+            for unit in units:
+                user32.keybd_event(0, unit, UNI, 0)
+                user32.keybd_event(0, unit, UNI | KU, 0)
     elif action == "press":
         for name in (keys or []):
             vk = _VK_BY_NAME.get(str(name).lower())

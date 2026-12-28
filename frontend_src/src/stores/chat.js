@@ -153,15 +153,20 @@ export async function bootChat() {
   if (saved) await loadSession(saved, { quiet: true })
 }
 
+let _sessionSeq = 0
+
 export async function loadSession(id, { quiet = false } = {}) {
   if (!id) return
+  const seq = ++_sessionSeq
   cutStream()
   try {
     const d = await getJSON(`/sessions/${encodeURIComponent(id)}`)
+    if (seq !== _sessionSeq) return
     adoptSession(id)
     chat.messages = (d.messages || []).map(normMessage)
     chat.streamState = 'idle'
   } catch (e) {
+    if (seq !== _sessionSeq) return
     if (chat.sessionId === id) {
       chat.sessionId = null
       localStorage.removeItem(SID_KEY)

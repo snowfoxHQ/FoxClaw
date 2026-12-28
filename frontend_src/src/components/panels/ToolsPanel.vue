@@ -200,6 +200,13 @@ async function doInstall(ack = false) {
   try {
     const d = await postJSON('/ahs/skills', body)
     const warn = (d.warnings || []).length ? ` · ${d.warnings.join('；')}` : ''
+    const partial = d.ok === false || d.persistence?.config_saved === false
+      || d.persistence?.credentials_persisted === false
+    if (partial) {
+      insErr.value = d.message || (d.ok === false ? '配置未持久化' : '凭证未全部持久化')
+      insAck.value = false
+      return
+    }
     insOk.value = `${d.created ? '已安装' : '已更新'}「${body.name}」${warn}`
     insAck.value = false
     Object.assign(ins, { id: '', name: '', description: '', endpoint: '', triggers: '', mcp_server: '', mcp_tool: '' })

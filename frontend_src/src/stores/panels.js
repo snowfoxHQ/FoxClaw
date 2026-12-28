@@ -196,13 +196,17 @@ const LOADERS = {
   },
 }
 
+const _panelSeq = {}
+
 export async function loadPanel(id, force = false) {
   const p = panels[id]
   if (!p || !LOADERS[id]) return
   if (!force && p.state !== 'idle' && p.state !== 'error') return
+  const seq = (_panelSeq[id] = (_panelSeq[id] || 0) + 1)
   p.state = 'loading'
   let ok = false
   try { ok = await LOADERS[id](p) } catch { ok = false }
+  if (_panelSeq[id] !== seq) return
   p.state = ok ? 'ok' : 'error'
 }
 
@@ -361,10 +365,12 @@ export async function openProcess(id) {
   p.selected = id
   p.detail = null
   p.detailState = 'loading'
+  const seq = (p._detailSeq = (p._detailSeq || 0) + 1)
   const [detail, audit] = await Promise.all([
     safe(getJSON(`/processes/${encodeURIComponent(id)}`)),
     safe(getJSON('/audit/verify')),
   ])
+  if (p._detailSeq !== seq || p.selected !== id) return
   p.detail = detail && !detail.error ? detail : null
   p.audit = audit
   p.detailState = p.detail ? 'ok' : 'error'
@@ -378,7 +384,8 @@ export function closeProcess() {
 }
 
 export async function toggleMdSkill(id, enabled) {
-  await patchJSON(`/ahs/md-skills/${encodeURIComponent(id)}`, { enabled })
+  const r = await patchJSON(`/ahs/md-skills/${encodeURIComponent(id)}`, { enabled })
+  if (r && r.ok === false) throw new Error(r.message || '配置未持久化')
   await refreshPanel('tools')
 }
 

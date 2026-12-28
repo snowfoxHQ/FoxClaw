@@ -208,8 +208,27 @@ def build_foxclaw_mcp(os_getter, expose_agents: bool = False) -> FastMCP:
                 return {"error": "internal error"}
             if not isinstance(res, dict):
                 return {"reply": str(res), "dispatched_to": agent}
-            reply = (res.get("sub_result") or res.get("summary")
-                     or res.get("reply") or res.get("error") or "")
-            return {"reply": str(reply), "dispatched_to": res.get("dispatched_to", agent)}
+            _inner = res
+            for _ in range(4):
+                if not isinstance(_inner, dict):
+                    break
+                _nxt = _inner.get("sub_result")
+                if _nxt is None:
+                    _nxt = _inner.get("result")
+                if isinstance(_nxt, dict):
+                    _inner = _nxt
+                    continue
+                if isinstance(_nxt, str) and _nxt.strip():
+                    return {"reply": _nxt,
+                            "dispatched_to": _inner.get("dispatched_to") or agent}
+                break
+            if isinstance(_inner, dict):
+                reply = (_inner.get("summary") or _inner.get("reply")
+                         or _inner.get("error") or _inner.get("result") or "")
+                dispatched = _inner.get("dispatched_to") or res.get("agent") or agent
+            else:
+                reply = str(_inner or "")
+                dispatched = res.get("agent") or agent
+            return {"reply": str(reply), "dispatched_to": dispatched}
 
     return mcp

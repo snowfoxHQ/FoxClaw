@@ -75,7 +75,10 @@ function stopRecord() {
   if (ctx) { ctx.close().catch(() => {}); ctx = null }
 }
 
+let starting = false
 async function startRecord() {
+  if (starting || recording.value) return
+  starting = true
   err.value = ''
   status.value = ''
   result.value = null
@@ -83,6 +86,7 @@ async function startRecord() {
   totalBytes = 0
   seconds.value = 0
   if (!navigator.mediaDevices?.getUserMedia) {
+    starting = false
     err.value = t('cualive.noMic')
     return
   }
@@ -115,6 +119,8 @@ async function startRecord() {
   } catch (e) {
     stopRecord()
     err.value = t('cualive.errMic', { msg: e?.message || e })
+  } finally {
+    starting = false
   }
 }
 

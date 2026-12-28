@@ -53,8 +53,8 @@ async function addGoal() {
         <div v-if="!jobs.length" class="pn-empty">{{ t('proactive.noJobs') }}</div>
         <div v-for="(j, i) in jobs" :key="j.id || i" class="pn-row static">
           <span class="m">
-            <b>{{ j.title || j.id || j.name }}</b>
-            <span class="s">{{ j.cron || j.every || t('proactive.heartbeat') }}</span>
+            <b>{{ j.title || j.name || j.id }}</b>
+            <span class="s">{{ j.expr || j.cron || j.every || t('proactive.heartbeat') }}</span>
           </span>
           <span class="pn-tag green">{{ j.enabled === false ? t('proactive.off') : 'ON' }}</span>
         </div>

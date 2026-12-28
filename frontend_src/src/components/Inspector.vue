@@ -136,7 +136,7 @@ const outline = computed(() => {
           <div v-if="!ec.decisions.length" class="empty">{{ t('insp.noDecisions') }}</div>
           <div v-for="(d, i) in ec.decisions.slice(0, 6)" :key="d.decision_id || i" class="dec">
             <div class="dec-h">
-              <b>{{ d.action }}</b>
+              <b>{{ d.action || d.action_type || '—' }}</b>
               <span class="tag" :class="d.backend === 'serve' ? 'cloud' : ''">{{ d.backend }}</span>
             </div>
             <div class="dec-s">{{ clip(d.reason || d.decision_id || '', 48) }}</div>
@@ -147,10 +147,12 @@ const outline = computed(() => {
           <div class="sec-h">{{ t('insp.evidence') }}</div>
           <div v-if="!ec.audit" class="empty">{{ t('insp.noAudit') }}</div>
           <div v-else>
-            <div v-for="(v, k) in ec.audit" :key="k" class="audit">
-              <span>{{ k }}: <b :class="v.ok === false ? 'bad' : ''">{{ v.ok === null || v.ok === undefined ? t('insp.off') : (v.ok ? 'PASS' : 'FAIL') }}</b></span>
-              <span>{{ t('insp.chain') }}: <b>{{ v.chained ?? 0 }}</b></span>
-            </div>
+            <template v-for="(v, k) in ec.audit" :key="k">
+              <div v-if="k !== 'ok'" class="audit">
+                <span>{{ k }}: <b :class="v.ok === false ? 'bad' : ''">{{ v.ok === null || v.ok === undefined ? t('insp.off') : (v.ok ? 'PASS' : 'FAIL') }}</b></span>
+                <span>{{ t('insp.chain') }}: <b>{{ v.chained ?? 0 }}</b></span>
+              </div>
+            </template>
           </div>
         </section>
 

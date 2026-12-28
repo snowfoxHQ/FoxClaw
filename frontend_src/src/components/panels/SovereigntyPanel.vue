@@ -56,14 +56,14 @@ async function remove(id) {
             <b>{{ f.content }}</b>
             <button :disabled="!!p.busy" :title="t('sovereignty.forget')" @click="remove(f.id)">✕</button>
           </div>
-          <div class="f-meta">{{ fmtList(f.tags) }} · {{ f.source || '—' }}</div>
+          <div class="f-meta">{{ fmtList(f.tags) }} · {{ f.source_tag || f.source || f.provenance?.source || '—' }}</div>
         </div>
       </div>
 
       <div v-if="semantic.length" class="pn-sec">
         <div class="pn-h">{{ t('sovereignty.semantic') }} <em>{{ semantic.length }}</em></div>
         <div v-for="(s, i) in semantic" :key="i" class="pn-row static">
-          <span class="m"><b>{{ s.summary || s.content || s.title || '—' }}</b></span>
+          <span class="m"><b>{{ s.topic ? `${s.topic} (${s.count ?? 0})` : (s.summary || s.content || s.title || '—') }}</b></span>
         </div>
       </div>
     </template>

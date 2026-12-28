@@ -64,7 +64,7 @@ async function plan() {
       <div v-if="!p.decisions.length" class="pn-empty">{{ t('edge.noDecisions') }}</div>
       <div v-for="(d, i) in p.decisions.slice(0, 20)" :key="d.decision_id || i" class="dec">
         <div class="dec-h">
-          <b>{{ d.action }}</b>
+          <b>{{ d.action || d.action_type || '—' }}</b>
           <span>
             <span class="pn-tag" :class="d.backend === 'serve' ? 'green' : ''">{{ d.backend }}</span>
             <span v-if="d.degraded" class="pn-tag amber">DEGRADED</span>
@@ -77,10 +77,12 @@ async function plan() {
 
     <div v-if="p.audit" class="pn-sec">
       <div class="pn-h">{{ t('insp.evidence') }}</div>
-      <div v-for="(v, k) in p.audit" :key="k" class="pn-row static">
-        <span class="m"><b>{{ k }}</b></span>
-        <span class="pn-tag" :class="v.ok === false ? 'red' : 'green'">{{ v.ok ? 'PASS' : 'FAIL' }}</span>
-      </div>
+      <template v-for="(v, k) in p.audit" :key="k">
+        <div v-if="k !== 'ok'" class="pn-row static">
+          <span class="m"><b>{{ k }}</b></span>
+          <span class="pn-tag" :class="v.ok === false ? 'red' : 'green'">{{ v.ok ? 'PASS' : 'FAIL' }}</span>
+        </div>
+      </template>
     </div>
   </PanelBox>
 </template>
