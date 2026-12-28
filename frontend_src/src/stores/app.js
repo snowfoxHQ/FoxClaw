@@ -33,6 +33,7 @@ export const MODULES = [
   { id: 'sovereignty', label: '记忆主权', tag: 'Sovereignty', group: '知识', groupKey: 'group.knowledge', icon: 'shield' },
   { id: 'assist', label: '主动协助', tag: 'Assist', group: '运行治理', groupKey: 'group.governance', icon: 'spark' },
   { id: 'edge', label: '端云决策', tag: 'Edge·Cloud', group: '运行治理', groupKey: 'group.governance', icon: 'cloud' },
+  { id: 'cualive', label: '桌面实时', tag: 'CUA Live', group: '运行治理', groupKey: 'group.governance', icon: 'pulse' },
   { id: 'settings', label: '设置', tag: 'Settings', group: '系统', groupKey: 'group.system', icon: 'gear' },
 ]
 

@@ -13,6 +13,7 @@ import ReviewPanel from './panels/ReviewPanel.vue'
 import MemoryPanel from './panels/MemoryPanel.vue'
 import ProactivePanel from './panels/ProactivePanel.vue'
 import EdgePanel from './panels/EdgePanel.vue'
+import CuaLivePanel from './panels/CuaLivePanel.vue'
 import SovereigntyPanel from './panels/SovereigntyPanel.vue'
 import SkillProofPanel from './panels/SkillProofPanel.vue'
 import SettingsPanel from './panels/SettingsPanel.vue'
@@ -36,6 +37,7 @@ const PANELS = {
   memory: MemoryPanel,
   proactive: ProactivePanel,
   edge: EdgePanel,
+  cualive: CuaLivePanel,
   sovereignty: SovereigntyPanel,
   skillproof: SkillProofPanel,
   settings: SettingsPanel,
