@@ -871,14 +871,16 @@ class ModelRouter:
 
     def stream(self, system: str, messages: list, max_tokens: int = 2048,
                agent_id: str = "", stop_event=None, images: list | None = None,
-               on_thinking=None, status: "CallStatus | None" = None):
+               on_thinking=None, status: "CallStatus | None" = None,
+               provider_override: str | None = None):
         """流式文本补全的对外入口:在 `_stream_raw` 之上做输出端内容过滤。
 
         过滤放在这里而不是各 provider 分支里,是因为流式出口有四五处,
         逐处改容易漏(与 _OPENAI_FAMILY 分散同类的坑)。包装器只需一处。
         """
         raw = self._stream_raw(system, messages, max_tokens, agent_id,
-                               stop_event, images, on_thinking, status=status)
+                               stop_event, images, on_thinking, status=status,
+                               provider_override=provider_override)
         cg = getattr(self, "content_guard", None)
         if cg is None or not cg.enabled():
             yield from raw
@@ -897,7 +899,8 @@ class ModelRouter:
 
     def _stream_raw(self, system: str, messages: list, max_tokens: int = 2048,
                     agent_id: str = "", stop_event=None, images: list | None = None,
-                    on_thinking=None, status: "CallStatus | None" = None):
+                    on_thinking=None, status: "CallStatus | None" = None,
+                    provider_override: str | None = None):
         """流式文本补全:逐块 yield。各 provider 用其流式 API;stub/异常降级分块。
         与 complete() 同为 LLM 咽喉,收尾做 token 计量。images(可选)= 多模态图片。
         stop_event:threading.Event,置位则提前终止(客户端断连时省 token)。
@@ -911,7 +914,8 @@ class ModelRouter:
             return stop_event is not None and stop_event.is_set()
         self._maybe_reload_selection()
         system = self._inject_runtime(system)
-        if self.is_stub:
+        override = str(provider_override or "").strip().lower()
+        if self.is_stub and not override:
             try:
                 from .metrics import METRICS
                 METRICS.record_llm("stub", True, 0.0)
@@ -952,7 +956,8 @@ class ModelRouter:
         attempted = 0
         input_hash = self._messages_hash(system, messages)
         _now = _t.monotonic()
-        for i, provider in enumerate(self._fallback_order()):
+        order = ([override] if override else self._fallback_order())
+        for i, provider in enumerate(order):
             if self._cooldown.get(provider, 0) > _now:
                 continue
             client = self._get_client(provider)

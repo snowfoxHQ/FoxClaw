@@ -282,6 +282,21 @@ def test_local_stt_disables_live_mode():
     assert paused.active() is True
 
 
+async def test_live_dry_run_tool_call_reports_dry_run():
+    calls = []
+    transport = _fake_live_transport([
+        {"type": "tool_call", "action": "mouse:click", "args": {"x": 1, "y": 2}},
+    ], calls)
+    cfg = LiveConfig(enabled=True, url="http://127.0.0.1:9000/live", model="m")
+    session = CuaLiveSession(cfg, transport=transport)
+    boundary = _Boundary({"mouse:click": {
+        "ok": True, "dry_run": True, "executed": False, "mode": "dry_run"}})
+    out = await session.apply_tool_call(boundary, {
+        "type": "tool_call", "action": "mouse:click", "args": {"x": 1, "y": 2}},
+        mode="dry_run")
+    assert out["ok"] is True and out["status"] == "dry_run"
+
+
 async def test_live_validator_and_cancel_and_bad_events():
     from foxclaw.desktop.cua_locate import ElementValidator
 

@@ -120,6 +120,28 @@ def test_router_provider_override_isolated_from_main_provider(tmp_path, monkeypa
                            provider_override="qwen")
     assert "全部模型失败" in bad and calls == []
 
+    # stream 同样支持 provider_override，且缺凭证时不回退主 provider
+    seen_stream = []
+
+    def stream_ok(provider, client, model, *args, **kwargs):
+        seen_stream.append(provider)
+        yield "stream-ok"
+
+    router._get_client = lambda p: object() if p == "qwen" else None
+    router._model_for = lambda *a, **k: "qwen-model"
+    router._stream_provider = stream_ok
+    out = "".join(router.stream("sys", [{"role": "user", "content": "hi"}],
+                                provider_override="qwen"))
+    assert out == "stream-ok" and seen_stream == ["qwen"]
+    seen_stream.clear()
+    router2._get_client = lambda p: object() if p != "qwen" else None
+    router2._model_for = lambda *a, **k: "deepseek-chat"
+    router2._stream_provider = stream_ok
+    out2 = "".join(router2.stream("sys", [{"role": "user", "content": "hi"}],
+                                  provider_override="qwen"))
+    assert seen_stream == [] and "失败" in out2
+    assert router2.provider == "deepseek"
+
 
 def test_backend_passes_model_override_only_when_caller_accepts():
     seen = {}

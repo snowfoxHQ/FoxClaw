@@ -398,6 +398,108 @@ async def test_desktop_act_auto_monitors_and_blocks_after_physical_takeover():
     assert rt.status()["monitor_running"] is False
 
 
+async def test_run_commands_does_not_clobber_pinned_monitor():
+    boundary = _Boundary()
+
+    def factory(detector, controller, *, mode):
+        return type("M", (), {
+            "mode": mode, "running": False,
+            "start": lambda self: setattr(self, "running", True),
+            "stop": lambda self: setattr(self, "running", False),
+            "is_running": lambda self: self.running,
+        })()
+
+    rt = _runtime(boundary, monitor_factory=factory)
+    assert rt.start_monitor("background", pinned=True) is True
+    mon = rt.monitor
+    cmds, _ = parse_command_lines(script="click 1 2\n")
+    out = await rt.run_commands(cmds, plan_frame_id="f1",
+                                current_frame_id_fn=lambda: "f1", mode="drive")
+    assert out["status"] == "executed"
+    assert rt.monitor is mon and mon.is_running() and mon.mode == "background"
+    assert rt._pinned is True
+    rt.stop_monitor()
+
+
+async def test_plan_and_run_and_wait_fn_do_not_block_event_loop():
+    import asyncio
+    import time
+    from foxclaw.desktop.cua_commands import CommandStreamParser
+    from foxclaw.skills.cua_stream import cua_stream_act
+
+    def slow_stream(messages):
+        time.sleep(0.15)
+        yield 'click 1 2\n'
+
+    rt = _runtime(_Boundary(), planner=CuaPlanner(stream_fn=slow_stream))
+    ticks = 0
+
+    async def ticker():
+        nonlocal ticks
+        for _ in range(10):
+            await asyncio.sleep(0.02)
+            ticks += 1
+
+    t = asyncio.create_task(ticker())
+    out = await rt.plan_and_run(frame_id="f1", task_goal="t", mode="drive")
+    await t
+    assert out["status"] == "executed" and ticks >= 5
+
+    def slow_wait(cond, *, cancel_check=None):
+        time.sleep(0.15)
+        return {"ok": True, "status": "matched", "polls": 1}
+
+    p = CommandStreamParser()
+    cmds = p.feed('wait_for "保存"\n')
+    ticks = 0
+    t = asyncio.create_task(ticker())
+    out = await cua_stream_act(_Boundary(), cmds, plan_frame_id="f1",
+                               current_frame_id_fn=lambda: "f1", mode="drive",
+                               wait_fn=slow_wait)
+    await t
+    assert out["status"] == "executed" and ticks >= 5
+
+
+def test_build_cua_runtime_planner_locks_forced_provider(monkeypatch):
+    from types import SimpleNamespace
+    from foxclaw.desktop.cua_runtime import build_cua_runtime
+
+    seen = {}
+
+    class _Router:
+        is_stub = False
+
+        def info(self):
+            return {"available_providers": [
+                {"provider": "qwen", "configured": True}]}
+
+        def stream(self, system, messages, max_tokens=2048, agent_id="",
+                   provider_override=None, **kw):
+            seen.update({"provider_override": provider_override, **kw})
+            yield 'click 1 2\n'
+
+    monkeypatch.setenv("FOXCLAW_CUA_PROVIDER", "qwen")
+    os_inst = SimpleNamespace(
+        router=_Router(), desktop_act=None, frame_stream=None,
+        desktop_service=None)
+    rt = build_cua_runtime(os_inst)
+    cmds = list(rt.planner.commands("打开设置", frame_id="f1"))
+    assert [(c.action, c.args) for c in cmds] == [("mouse:click", {"x": 1, "y": 2})]
+    assert seen["provider_override"] == "qwen"
+
+    class _Unconfigured(_Router):
+        def info(self):
+            return {"available_providers": [
+                {"provider": "qwen", "configured": False}]}
+
+    seen.clear()
+    rt2 = build_cua_runtime(SimpleNamespace(
+        router=_Unconfigured(), desktop_act=None, frame_stream=None,
+        desktop_service=None))
+    list(rt2.planner.commands("打开设置", frame_id="f1"))
+    assert seen.get("provider_override") is None
+
+
 async def test_runtime_monitor_auto_starts_with_default_mode():
     boundary = _Boundary()
     created = []

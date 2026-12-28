@@ -56,6 +56,7 @@ async def cua_act(desktop_act_fn, engine, fallback_action: str,
     # ── 阶段二：用每条候选自身的 nonce 重放（确认与动作严格一一绑定）──
     if pending_actions:
         results = []
+        dry = False
         for item in pending_actions:
             if not isinstance(item, dict):
                 continue
@@ -68,12 +69,14 @@ async def cua_act(desktop_act_fn, engine, fallback_action: str,
                                      confirm_nonce=nonce, **context)
             if not isinstance(r, dict):
                 r = {"ok": True, "data": r}
+            dry = dry or bool(r.get("dry_run")) or r.get("executed") is False
             results.append({"action": action, "result": r})
             if (r.get("denied") or r.get("level") in ("deny", "confirm", "blocked")
                     or r.get("ok") is False):
                 return {"routed": "cua", "ok": False, "status": "replay_stopped",
                         "reason": "候选动作确认未通过或执行失败", "results": results}
-        return {"routed": "cua", "ok": True, "status": "executed", "results": results}
+        return {"routed": "cua", "ok": True,
+                "status": "dry_run" if dry else "executed", "results": results}
 
     # ── 阶段一 / 标准链路 ──
     if engine is not None:
@@ -89,6 +92,7 @@ async def cua_act(desktop_act_fn, engine, fallback_action: str,
                 proposal = None
             if proposal is not None and proposal.approved and proposal.actions:
                 pending, results = [], []
+                dry = False
                 hitl = bool(getattr(proposal, "force_hitl", False))
                 for action, args in proposal.actions:
                     # 强制未确认：候选的 nonce 必须由候选动作自己签发
@@ -114,6 +118,7 @@ async def cua_act(desktop_act_fn, engine, fallback_action: str,
                                 "status": "propose_blocked",
                                 "source": proposal.source, "reason": proposal.reason,
                                 "results": results + [{"action": action, "result": r}]}
+                    dry = dry or bool(r.get("dry_run")) or r.get("executed") is False
                     results.append({"action": action, "result": r})
                 if pending:
                     return {"routed": "cua", "ok": False,
@@ -121,7 +126,8 @@ async def cua_act(desktop_act_fn, engine, fallback_action: str,
                             "reason": proposal.reason,
                             "confirm_nonce": pending[0]["confirm_nonce"],
                             "pending_actions": pending, "executed": results}
-                return {"routed": "cua", "ok": True, "status": "executed",
+                return {"routed": "cua", "ok": True,
+                        "status": "dry_run" if dry else "executed",
                         "source": proposal.source, "reason": proposal.reason,
                         "results": results}
 

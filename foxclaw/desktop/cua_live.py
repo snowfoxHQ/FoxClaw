@@ -495,6 +495,8 @@ class CuaLiveSession:
             return {"ok": False, "status": status,
                     "reason": r.get("reason") or r.get("error") or "动作未通过执行边界",
                     "action": action, "result": r}
+        if r.get("dry_run") or r.get("executed") is False:
+            return {"ok": True, "status": "dry_run", "action": action, "result": r}
         if val is not None:
             try:
                 val.observe_result(action, args, r)

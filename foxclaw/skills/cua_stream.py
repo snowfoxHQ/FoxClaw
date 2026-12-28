@@ -4,6 +4,8 @@
 """
 from __future__ import annotations
 
+import asyncio
+
 from ..desktop.cua_commands import ParsedCommand
 from ..desktop.cua_wait import normalize_condition as _normalize_wait_condition
 from .cua_act import _context_kwargs
@@ -44,6 +46,8 @@ async def cua_stream_act(desktop_act_fn, commands, *, plan_frame_id: str = "",
             cancel_check = None
     results: list[dict] = []
     trace: list[dict] = []
+    dry_run_seen = False
+    executed_any = False
     for cmd in commands:
         if _cancelled(cancel_check):
             trace.append({"event": "cancelled"})
@@ -87,7 +91,8 @@ async def cua_stream_act(desktop_act_fn, commands, *, plan_frame_id: str = "",
                 return {"ok": False, "status": "rejected_command",
                         "reason": cond_err, "results": results, "trace": trace}
             try:
-                wres = wait_fn(cond, cancel_check=cancel_check)
+                wres = await asyncio.to_thread(
+                    wait_fn, cond, cancel_check=cancel_check)
                 if hasattr(wres, "__await__"):
                     wres = await wres
             except Exception as e:
@@ -135,7 +140,10 @@ async def cua_stream_act(desktop_act_fn, commands, *, plan_frame_id: str = "",
 
         if validator is not None:
             try:
-                vres = validator.validate(cmd.action, cmd.args)
+                vres = await asyncio.to_thread(
+                    validator.validate, cmd.action, cmd.args)
+                if hasattr(vres, "__await__"):
+                    vres = await vres
             except Exception as e:
                 vres = {"ok": False, "reason": f"校验异常: {type(e).__name__}"}
             if not isinstance(vres, dict) or not vres.get("ok"):
@@ -192,10 +200,18 @@ async def cua_stream_act(desktop_act_fn, commands, *, plan_frame_id: str = "",
                                            "result": r}],
                     "trace": trace}
         results.append({"action": cmd.action, "args": cmd.args, "result": r})
+        if r.get("dry_run") or r.get("executed") is False:
+            dry_run_seen = True
+            trace.append({"event": "dry_run", "action": cmd.action})
+            continue
+        executed_any = True
         trace.append({"event": "executed", "action": cmd.action})
         if validator is not None:
             try:
-                validator.observe_result(cmd.action, cmd.args, r)
+                await asyncio.to_thread(validator.observe_result,
+                                        cmd.action, cmd.args, r)
             except Exception:
                 pass
-    return {"ok": True, "status": "executed", "results": results, "trace": trace}
+    return {"ok": True,
+            "status": "dry_run" if (dry_run_seen and not executed_any) else "executed",
+            "results": results, "trace": trace}

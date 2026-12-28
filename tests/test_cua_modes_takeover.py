@@ -120,6 +120,18 @@ async def test_guide_and_dry_run_mode_in_stream_loop():
     assert out["status"] == "blocked" and out["trace"][-1]["event"] == "blocked"
     assert len(b.calls) == 1
 
+    # dry_run: 结果不被误报为 executed
+    async def dry_boundary(action, args, **kwargs):
+        return {"ok": True, "dry_run": True, "executed": False, "mode": kwargs.get("mode")}
+
+    from foxclaw.desktop.cua_commands import CommandStreamParser
+    p_dry = CommandStreamParser()
+    cmds_dry = p_dry.feed("click 1 2\nclick 3 4\n")
+    out_dry = await cua_stream_act(dry_boundary, cmds_dry, plan_frame_id="f1",
+                                   current_frame_id_fn=lambda: "f1", mode=MODE_DRY_RUN)
+    assert out_dry["ok"] is True and out_dry["status"] == "dry_run"
+    assert all(t["event"] == "dry_run" for t in out_dry["trace"])
+
     # 模型命令不能切换模式：语法里没有 mode 命令
     assert parse_command_line("mode drive").kind == "invalid"
 

@@ -98,6 +98,25 @@ async def test_force_hitl_proposal_sets_require_confirm():
     assert act.calls[0][2]["confirmed"] is False
 
 
+async def test_dry_run_result_is_not_reported_as_executed():
+    class DryAct(FakeDesktopAct):
+        async def __call__(self, action, args, **kwargs):
+            self.calls.append((action, args, kwargs))
+            return {"ok": True, "dry_run": True, "executed": False,
+                    "would_execute": False, "requires_confirmation": True}
+
+    act = DryAct()
+    proposal = CuaProposal(actions=[("mouse:click", {"x": 1})], approved=True)
+    out = await cua_act(act, FakeEngine(proposal=proposal), "window:focus", {},
+                        mode="dry_run")
+    assert out["status"] == "dry_run" and out["ok"] is True
+    out2 = await cua_act(
+        act, FakeEngine(), "window:focus", {}, confirmed=True,
+        pending_actions=[{"action": "mouse:click", "args": {"x": 1},
+                          "confirm_nonce": "n1"}], mode="dry_run")
+    assert out2["status"] == "dry_run" and out2["ok"] is True
+
+
 async def test_phase2_replays_each_action_with_own_nonce():
     """阶段二：每条候选用自身 nonce 重放，跳过 propose（不再请求引擎）。"""
     class CountingEngine(FakeEngine):

@@ -5,6 +5,8 @@
 """
 from __future__ import annotations
 
+import asyncio
+import os
 import threading
 from contextlib import contextmanager, nullcontext
 
@@ -182,15 +184,22 @@ class CuaRuntime:
 
     @contextmanager
     def _monitoring(self, mode: str, enabled: bool):
+        target = str(mode or "") or MODE_DRY_RUN
         started = False
-        target = str(mode or "") or MODE_DRIVE
         if enabled and target in VALID_MODES:
-            started = self.start_monitor(target)
+            with self._lock:
+                cur = self._monitor
+                running = cur is not None and cur.is_running()
+            if not running:
+                started = self.start_monitor(target)
         try:
             yield
         finally:
-            if started and not self._pinned:
-                self.stop_monitor()
+            if started:
+                with self._lock:
+                    if (not self._pinned and not self._auto_owned
+                            and not self._control_owners):
+                        self._stop_monitor_locked()
 
     def request_takeover(self, reason: str = "api") -> dict:
         sig = self.takeover.request(TakeoverSignal(kind="user_input", action="pause",
@@ -279,9 +288,10 @@ class CuaRuntime:
                     "reason": "用户接管已激活，需显式确认恢复",
                     "results": [], "trace": [{"event": "cancelled"}]}
         with self._monitoring(mode, monitor):
-            commands = list(self.planner.commands(
-                task_goal, frame_id=frame_id, frame_summary=frame_summary,
-                history=history, cancel_check=self.takeover.is_cancelled))
+            commands = await asyncio.to_thread(
+                lambda: list(self.planner.commands(
+                    task_goal, frame_id=frame_id, frame_summary=frame_summary,
+                    history=history, cancel_check=self.takeover.is_cancelled)))
             if self.takeover.is_cancelled():
                 return {"ok": False, "status": "cancelled",
                         "reason": "用户接管/急停取消",
@@ -323,7 +333,21 @@ def default_wait_fn(desktop_service):
         condition, perceive=perceive, cancel_check=cancel_check)
 
 
-def _router_stream_fn(router):
+def _cua_provider_override(router) -> str:
+    forced = str(os.environ.get("FOXCLAW_CUA_PROVIDER", "")).strip().lower()
+    if not forced or router is None:
+        return ""
+    try:
+        provs = router.info().get("available_providers") or []
+    except Exception:
+        return ""
+    if any(isinstance(p, dict) and p.get("provider") == forced
+           and p.get("configured") for p in provs):
+        return forced
+    return ""
+
+
+def _router_stream_fn(router, provider_override: str = ""):
     """把 ModelRouter.stream 适配成 CuaPlanner 的 stream_fn(messages) 契约。"""
     def _stream(messages):
         system, rest = "", []
@@ -335,8 +359,10 @@ def _router_stream_fn(router):
             else:
                 rest.append(m)
         last = ""
-        for chunk in router.stream(system, rest, max_tokens=1024,
-                                   agent_id="cua_planner"):
+        kw = {"max_tokens": 1024, "agent_id": "cua_planner"}
+        if provider_override:
+            kw["provider_override"] = provider_override
+        for chunk in router.stream(system, rest, **kw):
             if chunk:
                 last = str(chunk)
                 yield chunk
@@ -359,7 +385,10 @@ def build_cua_runtime(os_inst, *, planner=None, monitor_factory=None,
     elif cfg.configured:
         _planner = CuaPlanner(cfg)
     elif router is not None and not getattr(router, "is_stub", True):
-        _planner = CuaPlanner(PlannerConfig(), stream_fn=_router_stream_fn(router))
+        _planner = CuaPlanner(
+            PlannerConfig(),
+            stream_fn=_router_stream_fn(
+                router, provider_override=_cua_provider_override(router)))
     else:
         _planner = None
     return CuaRuntime(
