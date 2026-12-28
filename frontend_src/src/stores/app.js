@@ -14,22 +14,28 @@ export const state = reactive({
   railMode: 'progress', // 'progress' | 'context'
 
   officeStats: { waypoints: 0, conflicts: 0, alerts: 0, active: 0, total: 0 },
+  inboxCount: 0,
 })
 
 export const MODULES = [
   { id: 'overview', label: '概览', tag: 'Overview', group: '', groupKey: '' },
+  { id: 'inbox', label: '待确认', tag: 'Inbox', group: '工作台', groupKey: 'group.workspace', icon: 'inbox' },
   { id: 'activity', label: '活动', tag: 'Activity', group: '工作台', groupKey: 'group.workspace' },
   { id: 'tasks', label: '定时任务', tag: 'Tasks', group: '工作台', groupKey: 'group.workspace', icon: 'clock' },
   { id: 'agents', label: '代理', tag: 'Agents', group: '工作台', groupKey: 'group.workspace', icon: 'bot', beta: true },
+  { id: 'proactive', label: '主动调度·Goal', tag: 'Proactive', group: '工作台', groupKey: 'group.workspace', icon: 'pulse' },
   { id: 'tools', label: '技能·连接器', tag: 'Tools', group: '能力', groupKey: 'group.capability', icon: 'plug' },
   { id: 'usage', label: '使用情况', tag: 'Usage', group: '能力', groupKey: 'group.capability' },
+  { id: 'skillproof', label: '技能存证', tag: 'Skill Proof', group: '能力', groupKey: 'group.capability', icon: 'seal' },
   { id: 'knowledge', label: '学习库', tag: 'Knowledge', group: '知识', groupKey: 'group.knowledge', icon: 'book', quick: ['review', 'memory'] },
   { id: 'review', label: '复习', tag: 'Review', group: '知识', groupKey: 'group.knowledge', icon: 'review' },
   { id: 'memory', label: '记忆中心', tag: 'Memory', group: '知识', groupKey: 'group.knowledge', icon: 'memory' },
+  { id: 'sovereignty', label: '记忆主权', tag: 'Sovereignty', group: '知识', groupKey: 'group.knowledge', icon: 'shield' },
+  { id: 'edge', label: '端云决策', tag: 'Edge·Cloud', group: '运行治理', groupKey: 'group.governance', icon: 'cloud' },
   { id: 'settings', label: '设置', tag: 'Settings', group: '系统', groupKey: 'group.system', icon: 'gear' },
 ]
 
-export const RAIL = ['knowledge', 'tasks', 'tools', 'agents']
+export const RAIL = ['inbox', 'knowledge', 'tasks', 'tools', 'agents']
 
 // 设置是侧栏底部的固定入口,不参与主导航与「更多」弹层
 export const PINNED = ['settings']

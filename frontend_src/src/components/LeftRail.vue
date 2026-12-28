@@ -6,6 +6,7 @@ import {
   railItems, moreItems, PINNED, RAIL,
 } from '../stores/app.js'
 import { deleteSession, loadSession, newSession, renameSession } from '../stores/chat.js'
+import { loadInboxBadge } from '../stores/panels.js'
 import { numberLocale, t } from '../lib/i18n.js'
 
 const btnRef = ref(null)
@@ -42,6 +43,14 @@ const ICONS = {
     'M6.1 21.4v-3.6h3.6',
   ],
   memory: ['M7.2 3.4h9.6v17.2L12 17.2l-4.8 3.4z'],
+  inbox: [
+    'M3.6 13.4h4.2l1.4 2.2h5.6l1.4-2.2h4.2',
+    'M5.4 5.2h13.2l1.8 8.2v5.4H3.6v-5.4z',
+  ],
+  pulse: ['M3 12h4l2.4-5 3.2 10 2.4-5H21'],
+  cloud: ['M6.6 18.6h10.8a3.6 3.6 0 0 0 .4-7.2 5.4 5.4 0 0 0-10.4-1.2 4.2 4.2 0 0 0-.8 8.4z'],
+  shield: ['M12 3.2l7.2 2.8v5.4c0 4.4-3 7.6-7.2 9.4-4.2-1.8-7.2-5-7.2-9.4V6z'],
+  seal: ['M12 3.4l2.4 1.8 3-.2 1 2.8 2.4 1.8-1 2.8 1 2.8-2.4 1.8-1 2.8-3-.2L12 20.6l-2.4-1.8-3 .2-1-2.8L3.2 14.4l1-2.8-1-2.8 2.4-1.8 1-2.8 3 .2z', 'M9.2 12.2l2 2 3.6-3.8'],
   gear: [
     'M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z',
     'M12 3.1v1.9',
@@ -62,7 +71,10 @@ const quickOf = (m) => (m.quick || []).map((id) => {
   return q
 })
 
-onMounted(loadSessions)
+onMounted(() => {
+  loadSessions()
+  loadInboxBadge()
+})
 
 function toggleMenu() {
   if (menuOpen.value) {
@@ -148,6 +160,7 @@ function meta(s) {
             <svg viewBox="0 0 24 24"><path v-for="(d, i) in icon(m.icon)" :key="i" :d="d" /></svg>
           </span>
           <b>{{ moduleLabel(m.id) }}</b>
+          <span v-if="m.id === 'inbox' && state.inboxCount" class="badge">{{ state.inboxCount }}</span>
           <span v-if="m.beta" class="beta">BETA</span>
         </button>
 
@@ -307,6 +320,15 @@ function meta(s) {
 
 .rail-row.sub .rail-item { background: rgba(255, 255, 255, 0.5); }
 .rail-row.sub .rail-item .ic { color: var(--green); }
+
+.badge {
+  flex-shrink: 0;
+  min-width: 18px; height: 18px; padding: 0 5px;
+  display: grid; place-items: center;
+  border-radius: var(--r-pill);
+  font-size: 10.5px; font-weight: 700;
+  color: #fff; background: var(--amber);
+}
 
 .beta {
   flex-shrink: 0;

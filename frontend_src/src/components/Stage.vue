@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import DocViewer from './DocViewer.vue'
 import MessageStream from './MessageStream.vue'
+import InboxPanel from './panels/InboxPanel.vue'
 import ActivityPanel from './panels/ActivityPanel.vue'
 import TasksPanel from './panels/TasksPanel.vue'
 import AgentsPanel from './panels/AgentsPanel.vue'
@@ -20,6 +21,7 @@ import { clip } from '../lib/fmt.js'
 import { t } from '../lib/i18n.js'
 
 const PANELS = {
+  inbox: InboxPanel,
   activity: ActivityPanel,
   tasks: TasksPanel,
   agents: AgentsPanel,

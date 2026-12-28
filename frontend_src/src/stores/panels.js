@@ -1,10 +1,11 @@
 import { reactive } from 'vue'
 import { getJSON, getRaw, delJSON, patchJSON, postJSON } from '../api.js'
-import { openDoc } from './app.js'
+import { openDoc, state } from './app.js'
 
 const safe = (p) => p.then((v) => v, () => null)
 
 export const panels = reactive({
+  inbox: { state: 'idle', memPending: [], proactive: null, busy: '', err: '' },
   activity: { state: 'idle', events: [], traces: [], thought: null },
   tasks: { state: 'idle', sched: {}, processes: [], procStats: {}, selected: null, detail: null, detailState: 'idle', audit: null },
   agents: { state: 'idle', list: [], info: null },
@@ -28,6 +29,18 @@ export const panels = reactive({
 })
 
 const LOADERS = {
+  async inbox(p) {
+    p.err = ''
+    const [mem, pro] = await Promise.all([
+      safe(getJSON('/memory/pending')),
+      safe(getJSON('/proactive')),
+    ])
+    p.memPending = mem?.pending || []
+    p.proactive = pro && !pro.error ? pro : null
+    syncInboxBadge()
+    return !!(mem || pro)
+  },
+
   async activity(p) {
     const [bus, traces, thought] = await Promise.all([
       safe(getJSON('/bus/history?limit=40')),
@@ -146,6 +159,36 @@ export async function loadPanel(id, force = false) {
 }
 
 export const refreshPanel = (id) => loadPanel(id, true)
+
+export function syncInboxBadge() {
+  const p = panels.inbox
+  state.inboxCount = (p.memPending?.length || 0) + (p.proactive?.pending_confirmations || 0)
+}
+
+export async function loadInboxBadge() {
+  const [mem, pro] = await Promise.all([
+    safe(getJSON('/memory/pending')),
+    safe(getJSON('/proactive')),
+  ])
+  panels.inbox.memPending = mem?.pending || []
+  panels.inbox.proactive = pro && !pro.error ? pro : null
+  syncInboxBadge()
+  return state.inboxCount
+}
+
+export async function decidePending(pid, approve) {
+  const p = panels.inbox
+  p.busy = pid
+  p.err = ''
+  try {
+    await postJSON(`/memory/pending/${encodeURIComponent(pid)}/${approve ? 'approve' : 'reject'}`, {})
+    await loadPanel('inbox', true)
+  } catch (e) {
+    p.err = String(e?.message || e)
+  } finally {
+    p.busy = ''
+  }
+}
 
 export async function openProcess(id) {
   const p = panels.tasks
