@@ -207,8 +207,7 @@ class ServeClient :
             known_contract_id =self ._known_contracts .get (key )
             previously_uncertain =key in self ._uncertain_keys
         if previously_uncertain and not known_contract_id :
-            # 重提前先用第 8 Tool 反查，避免 idempotency_conflict；
-            # not_found 是正常结果，允许继续提交。
+            # 重提前先用第 8 Tool 反查幂等键，避免 idempotency_conflict；not_found 是正常结果。
             try :
                 existing =self .query_by_idempotency_key (key )
                 contract_id =str (existing .data .get ("contract_id")or "")
@@ -290,11 +289,9 @@ class ServeClient :
         str (data .get ("reason")or ""))
 
     def query_by_idempotency_key (self ,key :str )->ServeResult :
-        """第 8 Tool：重提前反查幂等键。
+        """重提前按幂等键反查已有契约。
 
-        仅服务端明确返回 not_found 才标记为可重提；unauthenticated / rejected
-        等不能证明键不存在，不得据此盲目重提。
-        """
+        仅服务端明确返回 not_found 才标记为可重提；unauthenticated/rejected 不能证明键不存在。"""
         data =self ._call ("serve_query_by_idempotency_key",
         {"idempotency_key":key })
         status =str (data .get ("status")or "unknown")

@@ -158,8 +158,7 @@ def build_backend(name: str, model_caller, *, model: str = "",
                   observe_text=None, observe_uia=None) -> ModelCuaBackend | None:
     """按名构造后端；未知名返回 None（fail-closed）。
 
-    allow_cloud=None 时读 FOXCLAW_CUA_ALLOW_CLOUD（默认关）；本地后端忽略该开关。
-    observe_uia 供云端发送前本地自动识别敏感输入区域（不读取输入值）。
+    allow_cloud=None 时读 FOXCLAW_CUA_ALLOW_CLOUD（默认关），本地后端忽略该开关。
     """
     specs = {
         "local": BackendMeta("local", "local", "local", True, TIER_LOCAL, "qwen-ui-agent"),
@@ -219,11 +218,9 @@ def default_registry(model_caller, *, allow_cloud: bool | None = None,
                      text_first: bool | None = None, observe_text=None,
                      observe_uia=None, provider: str | None = None,
                      backend_model: str = ""):
-    """默认注册表：未指定 provider 时含本地后端；云端后端仅在显式 allow_cloud 时加入。
+    """默认注册表：传入 provider 时只挂该 provider 对应的后端。
 
-    传入 provider 时只注册当前模型 provider 对应的后端（本地与云端二选一），
-    避免调用错模型却记成别家后端；本地后端只在 provider 为空/local/stub 时挂载。
-    backend_model 可覆盖云端后端模型名（如 qwen-cua 用 qwen3-vl-plus）。
+    云端后端仅在显式 allow_cloud 时加入；未指定 provider 时含本地后端，避免调用错模型却记成别家后端。
     """
     from .cua_backends import BackendRegistry
     reg = BackendRegistry()

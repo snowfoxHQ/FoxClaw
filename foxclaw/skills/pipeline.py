@@ -352,7 +352,7 @@ resume_state :dict |None =None ,request_subject :str ="")->CompositionResult :
             res .failed .append (t .id );continue
         skill =registry .get (sid )
         call_args =_build_args (skill ,t .name ,upstream )
-        # 恢复确认态只覆盖待确认那一步,不得扩展到后续步骤。
+        # 恢复确认态只覆盖待确认那一步，不得扩展到其余步骤。
         _step_confirmed =confirmed if (not resume_state or is_resume_step )else False
         _nonce =((resume_state or {}).get ("confirm_nonce","")or "")if is_resume_step else ""
         binding_error =""

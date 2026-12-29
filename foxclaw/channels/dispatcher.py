@@ -21,11 +21,9 @@ class ChannelDispatcher:
 
     def __init__(self, supervisor, registry: ChannelRegistry | None = None,
                  idempotency=None, confirm_handler=None):
-        """
-        supervisor: 主管 Agent(有 async run_task 方法)
-        registry:   渠道注册表(用于回复时找到对应适配器)
-        idempotency: 幂等守卫(防消息重发被处理两次);None 则自动创建
-        confirm_handler: 可选确认回复处理器;None 时渠道行为与改动前完全一致
+        """supervisor 为具备 async run_task 的主管 Agent，registry 映射渠道适配器。
+
+        idempotency 防消息重发被处理两次（None 自动创建）；confirm_handler 为 None 时不做确认回复处理。
         """
         self.supervisor = supervisor
         self.registry = registry or ChannelRegistry()

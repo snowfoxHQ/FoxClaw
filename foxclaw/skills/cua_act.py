@@ -1,13 +1,9 @@
-"""双轨桌面操控入口：无 CUA 模型走标准链路，有模型走「候选动作 + 两阶段确认」链路。
+"""双轨桌面操控入口：无 CUA 模型走标准链路，有模型走候选动作 + 两阶段确认。
 
-硬约束：用户确认 A 只能执行 A。CUA 候选动作与调用方的 fallback 动作不同，
-不能复用 fallback 的 confirm_nonce（那会 action_mismatch 导致候选永远执行不了）。
-改为两阶段：
-  阶段一 propose → 逐条过同一个 desktop_act(confirmed=False) 取得「绑定该候选
-    action+args」的 nonce，作为 pending_actions 返回（写动作不执行）；
-  阶段二回传 pending_actions → 逐条用各自 nonce 过同一个 desktop_act 重放执行，
-    跳过 propose，避免模型非确定性导致确认的动作与实际动作不一致。
-引擎只产出候选，不获得绕过 PolicyGate/nonce/通道守卫/双模路由/审计的能力。
+用户确认 A 只能执行 A：CUA 候选动作与 fallback 动作不同，不能复用 fallback 的
+confirm_nonce。阶段一 propose 逐条过 desktop_act(confirmed=False) 取得绑定候选的
+nonce；阶段二用各自 nonce 重放并跳过 propose。引擎只产出候选，不获得越过
+PolicyGate/通道守卫/审计的能力。
 """
 from __future__ import annotations
 
@@ -43,13 +39,9 @@ async def cua_act(desktop_act_fn, engine, fallback_action: str,
                   pending_actions: list | None = None,
                   risk_hint: str = "", backend: str = "",
                   **act_kwargs) -> dict:
-    """双轨执行，返回 routed='cua'|'standard' 与 status 便于可观测。
+    """双轨执行，返回 routed='cua'|'standard' 与 status。
 
-    desktop_act_fn: 已装配的安全边界能力（与标准链路完全同一个函数）。
-    engine: CuaEngine 或 None（None = 无模型，直接标准链路）。
-    pending_actions: 阶段一回传的候选确认清单 [{action,args,confirm_nonce,...}]；
-      提供即进入阶段二重放，不再调用 propose。
-    """
+    desktop_act_fn 是与标准链路完全相同的安全边界；pending_actions 提供即进入阶段二重放。"""
     fallback_args = fallback_args or {}
     context = _context_kwargs(act_kwargs)
 

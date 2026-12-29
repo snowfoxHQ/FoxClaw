@@ -221,9 +221,7 @@ class PhysicalInputMonitor:
     def agent_input(self):
         """Agent 注入键鼠期间暂停人类输入判定，结束后以当前状态重建基线。
 
-        -agent 用 SetCursorPos/mouse_event/keybd_event 驱动桌面，若不做基线同步，
-        自己的位移与按键会被误判为人类接管。
-        """
+        否则自身用 SetCursorPos/mouse_event/keybd_event 造成的位移与按键会被误判为人类接管。"""
         with self._lock:
             self._agent_depth += 1
         try:

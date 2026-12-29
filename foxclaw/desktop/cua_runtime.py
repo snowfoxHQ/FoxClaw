@@ -145,11 +145,9 @@ class CuaRuntime:
 
     @contextmanager
     def action_context(self, mode: str = ""):
-        """Agent 执行桌面动作前后：自动开启物理输入监控、屏蔽自身注入并复检接管。
+        """Agent 执行桌面动作前后开启物理输入监控、屏蔽自身注入并复检接管。
 
-        有 active owner（任务级）时监控保持到 owner 结束；无 owner 时仅覆盖本次动作。
-        yield False 表示人类已接管，调用方必须拒绝执行。
-        """
+        有 active owner 时监控保持到 owner 结束；yield False 表示人类已接管，调用方必须拒绝执行。"""
         if self.takeover.is_cancelled():
             yield False
             return

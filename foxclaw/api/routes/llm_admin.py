@@ -1,12 +1,8 @@
-"""LLM 模型管理 — 前端下拉式选模型 + 自定义模型(不污染 .env)。
+"""LLM 模型管理：前端下拉式选模型与非破坏性自定义模型。
 
-设计要点
-────────
-- 自定义模型存到 ``FOXCLAW_DATA_DIR/custom_models.json``;API key 只进 OS 凭据库或
-  加密文件 Vault,配置里只留 ``api_key_kr`` 标记,无可还原密文。
-- 当前选中存到 ``FOXCLAW_DATA_DIR/.current_model``;``model_router`` 用 mtime 缓存
-  做 lazy reload,**用户改完不用重启 foxclaw**。
-- 所有 GET 都不返回完整 API key(只返回 ``has_key`` 布尔);POST ``/test`` 也不外泄 key。
+自定义模型存到 ``FOXCLAW_DATA_DIR/custom_models.json``，API key 只进 OS 凭据库或
+加密文件 Vault，配置里只留 ``api_key_kr`` 标记且无可还原密文；当前选中存到
+``.current_model``，model_router 按 mtime 懒加载，修改无需重启。GET 不返回完整 key。
 """
 import os
 import json
@@ -53,14 +49,9 @@ _PROVIDER_KEY_ENV = {
 
 
 def _save_key(name: str, key: str, base_url: str = "") -> dict:
-    """把 key 交给安全保管,返回该写进 custom_models.json 的字段。
+    """把 key 交给安全保管，返回写进 custom_models.json 的字段。
 
-    保管链:OS 凭据库(keyring) → 加密文件 Vault(:headless 场景,
-    AES-256-GCM + 部署注入的 FOXCLAW_CRED_VAULT_KEY)→ 都不可用则**拒绝保存**
-    (:base64 只是可还原混淆,不算加密;无例外条款)。
-    成功接管 → 只留 `api_key_kr: True` 标记,JSON 里不再有任何可还原的密文。
-    读取侧始终兼容旧的 `api_key_obf` 记录(下次保存即迁移)。两个键总是成对写,
-    免得「旧密文 + 新标记」并存导致 has_key 与读取路径对不上。
+    保管链为 keyring → 加密文件 Vault，均不可用时拒绝保存；成功只留 api_key_kr 标记。
     """
     key = (key or "").strip()
     if not key:
@@ -123,14 +114,9 @@ def _loopback_base(base_url: str) -> bool:
 
 
 def _broker_test_custom(match: dict, model: str):
-    """Broker 启用时,连通性测试经 CredentialBroker 受控执行:
-    key 不进主进程,由 Broker 进程注入 Authorization( 模式 A)。
+    """Broker 启用时经 CredentialBroker 执行连通性测试，key 不进主进程。
 
-    :管理面路径 —— 授权证明由本管理路由(受信宿主代码)签发,
-    尚未接 PolicyGate;Agent 触发路径接入后此口径升级。
-    返回 None **仅当 Broker 未启用**(旧 SDK 路径由调用方接管)。
-    Broker 已启用后,任何授权失败——包括 ref 未同步——都必须返回 fail-closed dict,
-    绝不能返回 None 让调用方回退到主进程明文密钥。
+    返回 None 仅当 Broker 未启用；启用后的任何授权失败都返回 fail-closed dict。
     """
     if not broker_runtime.broker_enabled():
         return None
@@ -210,11 +196,7 @@ def _save_custom(models: list):
 
 
 def _hkc_broker_endpoint() -> tuple[str, str] | None:
-    """Broker 启用时,给 HKC 抽取器换成回环代理的 (会话令牌, 代理地址)。
-
-    收编规则统一由 ``foxclaw.knowledge._broker_llm_endpoint`` 提供,启动装配与界面
-    重配置共用同一份实现;这里只保留调用侧路径与 fail-closed 错误包装。
-    """
+    """Broker 启用时为 HKC 抽取器提供回环代理的 (会话令牌, 代理地址)，失败 fail-closed。"""
     from foxclaw.knowledge import _broker_llm_endpoint
     try:
         return _broker_llm_endpoint(CURRENT_MODEL_PATH.parent)
@@ -223,12 +205,9 @@ def _hkc_broker_endpoint() -> tuple[str, str] | None:
 
 
 def _sync_hkc_llm() -> None:
-    """把「界面当前选中的模型」推给知识抽取(HKC KDE extractor)。
+    """把界面当前选中的模型同步给 HKC 知识抽取器。
 
-    病根:``init_hkc`` 只在启动时 ``_detect_llm()`` 一次,extractor 拿的是那一刻的快照。
-    用户在界面切了模型(或换掉失效的 key)→ 主对话走 mtime lazy reload 立刻生效,
-    知识抽取却还用旧的失效 key,于是摄入永远 401 → 0 条 KU → 复习板块永远 0 卡。
-    C3: Broker 启用时只把回环代理会话令牌交给 extractor,真 key 不出 Broker。
+    init_hkc 只在启动时探测一次 LLM；用户切换模型或更换失效 key 后需主动同步。
     """
     try:
         endpoint = _hkc_broker_endpoint()

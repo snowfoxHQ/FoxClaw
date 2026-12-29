@@ -1,9 +1,4 @@
-"""
-Foxclaw 学习子系统 — 间隔重复引擎(固化层)
-默认实现 SM-2 算法(Anki 核心算法的经典版本),可选 FSRS-6 调度。
-核心思想:学习是时间连续系统——追踪每个知识点的记忆强度随时间衰减,
-在最佳时机安排复习,让"越用越熟"变成可计算的机制。
-"""
+"""间隔重复引擎：默认 SM-2 算法，可选 FSRS-6 调度。"""
 
 from datetime import datetime, timedelta
 from .models import ReviewState
@@ -11,19 +6,9 @@ from .fsrs6 import Fsrs6Scheduler
 
 
 class SpacedRepetition:
-    """间隔重复调度器:默认 SM-2,可按卡片或实例切到 FSRS-6。
+    """间隔重复调度器：默认 SM-2，可按实例或 state.signals["algorithm"] 切到 FSRS-6。
 
-    评分 grade(0~5):
-      0-2 = 没记住(算 lapse,重置间隔)
-      3   = 勉强记住
-      4   = 记住了
-      5   = 完美回忆
-
-    启用 FSRS-6 的两种方式:
-      - ``SpacedRepetition(algorithm="fsrs6")``:全体走 FSRS-6;
-      - ``state.signals["algorithm"] = "fsrs6"``:单张卡走 FSRS-6
-        (``/api/review/grade`` 的 ``signals`` 即可 opt-in)。
-    """
+    grade 0-5：0-2 记为 lapse 重置间隔，3 勉强、4 记住、5 完美回忆。"""
 
     def __init__(self, algorithm: str = "sm2", desired_retention: float = 0.9):
         if algorithm not in ("sm2", "fsrs6"):
@@ -33,7 +18,7 @@ class SpacedRepetition:
 
     def review(self, state: ReviewState, grade: int, *,
                algorithm: str | None = None) -> ReviewState:
-        """根据本次回忆质量更新间隔重复状态,返回更新后的 state。"""
+        """按回忆质量更新间隔重复状态并返回新 state；实例或卡片可选用 FSRS-6。"""
         chosen = algorithm or state.signals.get("algorithm") or self.algorithm
         if chosen == "fsrs6":
             return self.fsrs.review(state, grade)

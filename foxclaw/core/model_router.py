@@ -679,7 +679,7 @@ class ModelRouter:
                  provider_override: str | None = None) -> str:
         """统一文本补全与唯一 token 计量咽喉；messages 为 [{role, content}]，
         images 为 [{media_type, data}]；model 仅对所选 provider 生效，
-        provider_override 仅本次指定 provider、不回退其它 provider。
+        provider_override 仅作用于该次调用、不回退其它 provider。
         """
         self._maybe_reload_selection()
         system = self._inject_runtime(system)

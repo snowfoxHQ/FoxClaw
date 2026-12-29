@@ -494,7 +494,7 @@ class AssistStore:
         self._state["suppress"] = rows[-MAX_SUPPRESS:]
 
     def expire_unopened(self) -> int:
-        """未展开的建议超时自动记为「当时不方便」(模糊反馈，不直接产生负样本)。"""
+        """未展开的建议超时自动记为「未展开」(模糊反馈，不直接产生负样本)。"""
         now = self.clock()
         changed = 0
         with self._lock:
@@ -563,7 +563,7 @@ class AssistStore:
             return dict(sug)
 
     def feedback(self, sid: str, action: str) -> dict:
-        """区分明确拒绝与「当时不方便」：单次关闭不落负样本、不永久压制。"""
+        """区分明确拒绝与「未展开」：单次关闭不落负样本、不永久压制。"""
         act = str(action or "").strip().lower()
         mapping = {"accept": ("accepted", True, False),
                    "dismiss": ("dismissed", False, False),

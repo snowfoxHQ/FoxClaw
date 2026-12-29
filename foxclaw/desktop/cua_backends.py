@@ -1,6 +1,6 @@
 """可插拔 CUA 后端层：统一动作空间 + 后端注册表 + 风险分级路由 + 失败分类。
 
-只产出候选动作与元数据，不执行动作、不绕过 desktop_act。
+只产出候选动作与元数据，不执行动作，也不越过 desktop_act 授权边界。
 闭源后端默认不注册；是否把截图发往第三方由用户 opt-in（见各自后端 meta.local）。
 """
 from __future__ import annotations
@@ -55,8 +55,7 @@ class CuaBackend(Protocol):
                history: list | None = None) -> list[CuaAction]: ...
 
 
-# 风险分级：命中高危即最强后端 + 强制 HITL；低危优先本地省成本（若可用）。
-# 与 CuaDecider 共用同一份高危词表，避免两条 CUA 链路风险判定分叉。
+# 风险分级与 CuaDecider 共用高危词表：命中高危走最强后端并强制 HITL，低危优先本地。
 HIGH_RISK_RE = re.compile(
     r"付款|支付|转账|删除|清空|覆盖|替换|提交订单|下单|汇款|充值|购买|确认支付|"
     r"删除文件|发送|提交|格式化|密码|凭据|凭证|安装|卸载|退出|"
@@ -75,10 +74,9 @@ class Route:
 
 def route_backend(task_goal: str, available: list[str], *, default: str = "",
                   local_name: str = "local", strongest_name: str = "") -> Route:
-    """按任务目标文本确定性分级路由。available 未含目标后端时 fail-closed 退回 default。
+    """按任务目标文本确定性路由：未含目标后端时 fail-closed 退回 default。
 
-    不调用模型、不依赖外部状态；规则确定、可测。风险只看文本关键词，
-    真正的 destructive/external 仍由 desktop_act 的 PolicyGate 独立裁决。
+    风险只看文本关键词；真正的 destructive/external 仍由 desktop_act 的 PolicyGate 裁决。
     """
     goal = str(task_goal or "")
     if _HIGH_RISK.search(goal):
@@ -157,8 +155,7 @@ def classify_cua_error(text: str) -> FailureDecision:
                                        "内容审核拒绝：不重试，转人工处理")
             return FailureDecision(kind, _fp.NONE,
                                    "模型版本漂移：记录 backend_version 后交人工复核")
-    # CUA 异常文本本身就是失败，不需要工具回注文本的 looks_like_failure 门槛。
-    # 直接复用 failure_policy 的特征表与动作表；propose 只读，timeout/transient 可重试。
+    # CUA 异常文本即视为失败，复用 failure_policy 特征表；propose 只读，timeout/transient 可重试。
     low = t.lower()
     kind = _fp.UNKNOWN
     for k, needles in _fp._RULES:

@@ -1,19 +1,8 @@
-"""加密文件 Vault —— headless 真安全存储路径( 收尾)。
+"""加密文件 Vault：不依赖 OS 凭据库的 AES-256-GCM 凭据存储。
 
-为什么存在:keyring 覆盖桌面 OS(Windows DPAPI / macOS Keychain / Linux
-Secret Service),裸 headless Linux(无 D-Bus/桌面会话)没有可用后端 ——
-本模块把「base64 混淆落盘」替换为「AES-256-GCM 加密落盘」,
-「不得可还原密文落盘」自此无例外条款。
-
-主密钥链(取第一个可用;两者皆缺 → fail-closed 拒绝保管,不降级):
-1. ``FOXCLAW_CRED_VAULT_KEY``(hex,16/24/32 字节)—— 部署侧注入
-   (systemd LoadCredentialEncrypted / KMS / 保密管理器)。约定:该密钥
-   必须来自 vault 文件所在盘/权限域之外,由部署体系保管,foxclaw 只消费;
-2. keyring 托管随机主密钥(桌面 OS:首次使用自动生成 32B 随机数,存
-   ``foxclaw.vault`` / ``master:<namespace>``,由 DPAPI/Keychain 保管)。
-
-威胁模型:防备份/网盘同步/误提交带走密文(密文无主密钥不可还原);
-不防与 foxclaw 同权限域的进程读内存(那是 Broker/Grant 层的职责)。
+主密钥链取第一个可用项，均缺则 fail-closed 拒绝保管：部署注入的
+FOXCLAW_CRED_VAULT_KEY，或 keyring 托管的首次生成随机主密钥（foxclaw.vault /
+master:<namespace>）。密文离开主密钥不可还原，防备份与网盘同步外泄。
 """
 from __future__ import annotations
 

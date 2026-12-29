@@ -29,7 +29,7 @@ class CuaActPayload(DesktopActPayload):
     frame_id: str = ""
     decision_id: str = ""
     task: str = ""
-    # M5 风险提示与显式后端选择：显式后端只能落在已注册且允许的集合内。
+    # 风险提示与显式后端选择：显式后端只能落在已注册且允许的集合内。
     risk: str = ""
     backend: str = ""
     history: list = []
@@ -72,7 +72,7 @@ async def desktop_windows():
 async def desktop_uitree(delta: bool = False, target: str = ""):
     """UI Automation 元素树（感知通道）：经统一观察边界，未授权 fail-closed。
 
-    delta=true 时返回相对上次观察的增量与稳定控件引用（仍只输出 wrapped）。
+    delta=true 时返回增量与稳定控件引用，仍只输出 wrapped。
     """
     target = str(target or "").strip()
     r = await _api.os_instance().ui_tree(
@@ -87,7 +87,7 @@ async def desktop_uitree(delta: bool = False, target: str = ""):
 async def desktop_ocr(delta: bool = False):
     """屏幕 OCR（感知通道）：经统一观察边界，未授权 fail-closed。
 
-    delta=true 时只返回相对上次观察变化的文字行与稳定引用。
+    delta=true 时只返回变化的文字行与稳定引用。
     """
     r = await _api.os_instance().ocr(
         source="ocr", scope="full", sensitivity="sensitive", delta=delta)
@@ -110,13 +110,9 @@ async def desktop_act(p: DesktopActPayload):
 
 @app.post("/api/desktop/cua")
 async def desktop_cua_act(p: CuaActPayload):
-    """双轨桌面操作。两个模型都配置且门控通过 → CUA 候选动作（仍逐条过安全边界）；
-    否则回退 p.action/p.args 走与 /api/desktop/act 完全相同的标准链路。
+    """双轨桌面操作：模型配置且门控通过走 CUA 候选动作，否则回退标准链路。
 
-    感知输入必须绑定已放行的观察流帧（frame_id 解析 FrameStore 并校验租约/
-    decision_id）；调用方直传的裸 frame 一律拒绝，不送入模型后端。
-    响应 routed='cua'|'standard' 标明走了哪条轨；未配置模型时零网络请求。
-    """
+    感知输入必须绑定已放行观察流帧，直传裸 frame 一律拒绝。响应 routed 标明所走轨。"""
     os_inst = _api.os_instance()
     frame_b64 = ""
     if p.frame_id:
@@ -357,11 +353,9 @@ async def desktop_cua_takeover(p: CuaTakeoverPayload):
 
 
 def _perceive_resp(r) -> dict:
-    """I4-01:wrapped 是唯一感知内容出口,raw 不进 API 响应。
+    """wrapped 是唯一感知内容出口，raw 不进 API 响应。
 
-    只显式透出系统生成的可信元数据;raw 里的页面文字/控件名/截图/窗口标题等
-    外部内容一律不返回,内部 observe() 仍用 raw 生成 wrapped。
-    """
+    只显式透出系统生成的可信元数据；页面文字/控件名/截图/窗口标题等外部内容一律不返回。"""
     if not r.allowed:
         return {"ok": False, "denied": True, "reason": r.reason,
                 "decision_id": r.decision_id}

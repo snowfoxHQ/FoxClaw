@@ -1,8 +1,7 @@
-"""RevealActuator：目标「需要交互才显现」时的揭示动作序列（IGG 缺口）。
+"""RevealActuator：目标需要交互才显现时的揭示动作序列。
 
 只产出候选动作序列（desktop 可执行动作类型），供调用方逐条过 desktop_act 执行；
-本身不执行、不绕过授权。揭示后调用方应重新截图再做决策。
-delay_seconds 是纯等待（无桌面副作用），由调用方在序列前后自行 sleep，不进授权边界。
+本身不执行，授权仍由 desktop_act 把关。delay_seconds 是无桌面副作用的纯等待。
 """
 from __future__ import annotations
 
@@ -24,9 +23,7 @@ def plan_reveal(strategy: str = "scroll", *, locator: str = "",
                 steps: int = 3) -> RevealPlan:
     """按策略生成揭示序列。strategy ∈ scroll/hover/expand/wait。
 
-    产出类型均为 desktop_action_spec 已知的可执行动作：
-    - scroll → mouse:scroll；hover → mouse:move（移动到坐标即悬停）；
-      expand → ui:expand；wait → 无副作用动作，delay_seconds 承载等待。
+    产出均为 desktop_action_spec 已知动作；wait 用 delay_seconds 承载等待。
     """
     steps = max(1, min(int(steps or 1), 20))
     s = str(strategy or "scroll").lower()

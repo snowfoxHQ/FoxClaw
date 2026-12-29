@@ -1,12 +1,8 @@
 """可选 CUA 引擎：StreamDLM 门控 + Qwen-CUA 动作建议。
 
-双轨原则（与 docs/internal/Computer-Use流式感知修改基准方案.md 一致）：
-- 两个模型端点/模型名都显式配置、且门控探针通过时 active()=True；
-- 任一缺失、探针失败、异常 → active()=False，调用方必须原样走标准桌面操控；
-- 本模块只产出「候选动作」，不执行、不绕过 PolicyGate/nonce/通道守卫。
-
-不假设任何模型已发布：StreamDLM 权重/API 未公开时，端点由用户自行提供；
-未配置即关闭，不产生网络请求。
+双轨原则：两端点/模型名显式配置且门控探针通过时 active()=True；任一缺失、探针
+失败或异常时为 False，调用方原样走标准桌面操控。本模块只产出候选动作，不执行、
+不绕过 PolicyGate/nonce/通道守卫；未配置时关闭且不产生网络请求。
 """
 from __future__ import annotations
 
@@ -82,11 +78,9 @@ class CuaProposal:
 
 
 class CuaEngine:
-    """StreamDLM 门控 + Qwen-CUA 建议的薄 HTTP 客户端。
+    """StreamDLM 门控 + Qwen-CUA 建议的薄 HTTP 客户端（标准库 urllib，无新依赖）。
 
-    HTTP 仅用标准库 urllib，不引入新依赖；所有失败一律 approved=False，
-    由调用方原样执行标准链路（fail-open 到已授权的原路径，不是放行未授权动作）：
-    原路径本身仍走完整 PolicyGate，因此「回退」不等于绕过安全。
+    所有失败均 approved=False，由调用方原样走仍受 PolicyGate 约束的标准链路。
     """
 
     def __init__(self, config: CuaConfig | None = None, opener=None, *,

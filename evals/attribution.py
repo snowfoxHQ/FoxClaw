@@ -61,7 +61,7 @@ def _signals(rec: dict) -> str:
 
 
 def classify(rec: dict) -> tuple[str, dict] | None:
-    """返回 (确定性失败类别, 脱敏证据)；非失败记录返回 None。"""
+    """确定性失败类别与脱敏证据；非失败记录返回 None。"""
     if not isinstance(rec, dict):
         return None
     if rec.get("_kind") in ("eval_case", "eval_check"):

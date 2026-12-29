@@ -71,12 +71,9 @@ class SkillStore:
 
     @staticmethod
     def _store_credentials(sp: SkillSpec) -> tuple[bool, list[str]]:
-        """凭证转存安全存储,返回 (是否全部成功, 实际写入的引用名)。
+        """凭证转存安全存储，返回 (是否全部成功, 实际写入的引用名)。
 
-        只认 store() 的真实返回值,不因"调用过"就判定成功;失败时绝不退回明文落盘,
-        真实值仍留在当前进程的 SkillSpec 实例中供执行解析。引用名只是存储键,
-        不含任何密钥或可还原的凭证值。
-        """
+        只认 store() 的真实返回值；失败时不退回明文落盘，真实值留在进程内 SkillSpec。"""
         ok, refs = True, []
         try:
             if sp.http_headers:
@@ -97,14 +94,9 @@ class SkillStore:
         return ok, refs
 
     def save(self, registry: SkillRegistry) -> dict:
-        """把用户技能 + 被改过 enabled 的内置技能原子写回,并返回真实持久化结果。
+        """把用户技能与改过 enabled 的内置技能原子写回，返回真实持久化结果。
 
-        user_skills.json 只写脱敏副本:真实 http_headers/secret_ref 转存安全存储,
-        文件里不得出现任何可还原凭证。执行路径只读 SkillSpec 实例,不受影响。
-
-        返回三态:config_saved(配置写盘),credentials_persisted(凭证全部入安全存储),
-        credential_refs(实际写入的存储键,不含值)。无凭证时凭证视为已持久化。
-        """
+        文件只写脱敏副本，真实凭证转存安全存储；返回 config_saved/credentials_persisted/credential_refs 三态。"""
         with self._lock:
             old_by_id = {}
             try:

@@ -121,7 +121,7 @@ def _norm(cfg: dict) -> dict:
     return {"id": cfg["id"], "name": cfg.get("name") or cfg["id"], "url": cfg["url"],
             "headers": headers,
             "transport": cfg.get("transport") or "streamable_http",
-            # B1:只保留迁移准备所需的引用标记。执行路径仍只读 headers,不用它注入凭证。
+            # 仅保留迁移准备所需的引用标记；执行路径仍只读 headers。
             "headers_ref": ref}
 
 

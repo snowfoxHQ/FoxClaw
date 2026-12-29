@@ -1,7 +1,7 @@
 """本地密钥存储：优先 OS 凭据库，其次加密文件 Vault，无可还原回退。
 
 保管链取第一个可用项，皆缺则拒绝保管、调用方 fail-closed：keyring 或
-AES-256-GCM 加密文件 Vault（注入 FOXCLAW_CRED_VAULT_KEY 或 keyring 托管主密钥）。
+AES-256-GCM 加密文件 Vault（部署环境提供 FOXCLAW_CRED_VAULT_KEY 或 keyring 托管主密钥）。
 读取兼容历史 base64 `api_key_obf`/明文 `api_key` 并在被用到时迁移；写入侧不产生
 base64 密文。命名空间固定为 `SERVICE`，username 即模型名，改名必须走 `rename()`。
 """

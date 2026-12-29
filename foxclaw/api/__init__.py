@@ -344,7 +344,7 @@ from .routes import search  # noqa: F401
 # ── 聊天附件上传/下载(多模态渲染·步骤7):routes/attachments.py(import 即注册) ────────────────
 from .routes import attachments  # noqa: F401
 
-# ── 前端 LLM 管理(下拉式选模型 + 自定义):routes/llm_admin.py(import 即注册) ──────
+# 前端 LLM 管理（下拉式选模型 + 自定义）：import 即注册路由。
 from .routes import llm_admin  # noqa: F401
 from .routes import proactive as _proactive_routes  # noqa: F401
 from .routes import goals as _goals_routes  # noqa: F401

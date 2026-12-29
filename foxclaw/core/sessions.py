@@ -177,8 +177,7 @@ class SessionStore:
                tool_trace: builtins.list | None = None) -> bool:
         """追加一条消息；会话不存在则忽略，首条用户消息顺带定标题。
 
-        attachments 只落盘轻字段（不存 text）；assistant 轮的 evidence/verification/
-        task_status/finish_gate/tool_trace 随消息落盘以支持刷新后还原，列表均有上限。"""
+        attachments 只落盘轻字段；assistant 轮的结果字段随消息落盘以支持刷新后还原，列表均有上限。"""
         if role not in ("user", "assistant") or not content:
             return False
         with self._lock:

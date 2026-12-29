@@ -312,9 +312,9 @@ async def _metrics_mw(request, call_next):
 
 
 def install_middleware(app):
-    """挂载 HTTP 中间件。Starlette 后加先执行,故下面注册顺序的**执行**顺序为:
+    """挂载 HTTP 中间件：Starlette 后加先执行，执行顺序为
     _metrics_mw → _gateway_mw → _api_key_guard → _trace_mw。
-    Trace 最靠近业务:未通过网关/鉴权的请求不会产生可误认的已认证业务 Trace。
+    Trace 最靠近业务，未通过网关/鉴权的请求不会产生可误认的已认证业务 Trace。
     """
     if os.environ.get("FOXCLAW_API_KEY", "").strip() and _loopback_bypass_on():
         import logging

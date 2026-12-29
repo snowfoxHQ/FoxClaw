@@ -350,13 +350,9 @@ _BATCH_MAX = 20
 
 
 def ui_batch_sync(ops, target: str = "") -> dict:
-    """批量执行 UIA 操作:单 powershell 进程顺序跑 N 个操作,每个独立定位/报错。
+    """批量执行 UIA 操作：单个 powershell 进程顺序跑 N 个操作，每个独立定位/报错。
 
-    ops: [{"action": "invoke"|"set_value"|...|"locate", "locator": {...}, "value": str}]
-    target 为空时聚焦前台窗口；数字按 handle、字符串按顶层窗口标题子串定位。
-    有界(≤20 条);只收白名单动作;失败操作逐条回报,不中断整批(locate 类探测除外)。
-    授权语义不变:整批在 desktop_act 边界作为一次动作完成授权与确认。
-    """
+    有界 ≤20 条且只收白名单动作；整批在 desktop_act 边界作为一次动作完成授权与确认。"""
     if sys.platform != "win32":
         return _unsupported()
     if not isinstance(ops, list):

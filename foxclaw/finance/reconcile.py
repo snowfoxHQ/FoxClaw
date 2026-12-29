@@ -105,11 +105,9 @@ class Reconciler:
         return same_direction and abs(abs(a) - abs(b)) <= self.amount_tolerance
 
     def reconcile(self, transactions: list, external: list) -> ReconciliationResult:
-        """对账主流程。transactions=系统交易,external=[ExternalRecord]。
+        """对账主流程：transactions 为系统交易，external 为 ExternalRecord 列表。
 
-        先全局精确匹配、再全局模糊日期匹配、最后才处理金额不符，避免靠前的
-        内部交易抢占本应精确匹配的外部流水。
-        """
+        先全局精确匹配、再全局模糊日期匹配、最后处理金额不符，避免靠前的内部交易抢占精确匹配。"""
         res = ReconciliationResult()
         used_ext = set()
         assigned: dict[int, tuple[int, str]] = {}

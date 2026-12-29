@@ -352,8 +352,7 @@ class Foxclaw :
         self .mcp_manager =McpManager ()
         self .mcp_store =McpStore (self .data_dir )
         _mcp_loaded =self .mcp_store .load ()
-        # B1:历史 headers 双写安全存储(仅准备)。配置里的 headers 原样保留,
-        # 仍是当前运行时凭证源;双写失败不影响连接。
+        # 历史 headers 双写安全存储仅作迁移准备，仍保留为当前凭证源；双写失败不影响连接。
         self .mcp_store .migrate_legacy_headers (_mcp_loaded )
         for _cfg in _mcp_loaded :
             self .mcp_manager .restore (_cfg )# 懒恢复配置,不启动即连
@@ -377,9 +376,7 @@ class Foxclaw :
         _set_evidence (self .skill_evidence )
         self .md_store =MarkdownStore (self .data_dir )
         self .md_store .load (self .md_skills ,ledger =self .skill_evidence )
-        # 随包分发的内置指令技能(frontmatter builtin: true):general-assistant /
-        # schedule-itinerary —— 原 assistant / admin 两个 Agent 的"新家"。
-        # 用户已安装同 id 技能优先,内置只是缺省值;已退役的内置技能不再复活。
+        # 内置指令技能是缺省值：用户同 id 技能优先，已退役的内置技能不再复活。
         from .skills .markdown_skill import load_builtin_dir
         load_builtin_dir (self .md_skills ,
         Path (__file__ ).resolve ().parent .parent /"skills",
@@ -447,8 +444,7 @@ class Foxclaw :
         self .browser_service =BrowserService (
         headless =os .environ .get ("FOXCLAW_BROWSER_HEADLESS","1")!="0")
 
-        # 感知统一准入边界:Agent(stage_perceive)与 API(/api/browser/perceive)共用。
-        # 默认安全白名单=screen/windows/uia/ocr；FOXCLAW_OBSERVE_ALLOW 可覆盖,none 全关。
+        # 感知统一准入边界：默认白名单 screen/windows/uia/ocr，FOXCLAW_OBSERVE_ALLOW 可覆盖。
         _obs_allow =_observe_allow_rules (os .environ .get ("FOXCLAW_OBSERVE_ALLOW"))
         _obs_deny =[s .strip ()for s in os .environ .get ("FOXCLAW_OBSERVE_DENY","").split (",")if s .strip ()]
         self .observe =partial (_observe ,self .policy_gate ,self .browser_service .perceive ,
@@ -495,15 +491,13 @@ class Foxclaw :
         self .capabilities .register ("screen_capture",self .screen_capture )
         self .capabilities .register ("window_list",self .window_list )
 
-        # UI Automation 感知入口：枚举前台窗口可交互元素（source=uia，最高敏感级污点）。
-        # 复用统一 observe 边界，默认白名单已含 uia:*。
+        # UI Automation 感知入口：枚举前台窗口可交互元素，复用统一 observe 边界。
         self .ui_tree =partial (_observe ,self .policy_gate ,self .desktop_service .ui_tree ,
         rules =ObservationRules (allow =_obs_allow ,deny =_obs_deny ),
         delta_cache =self .observation_delta )
         self .capabilities .register ("ui_tree",self .ui_tree )
 
-        # 屏幕 OCR 感知入口：整屏文字 + 逐词坐标（source=ocr，与 screen 同级最高敏感污点）。
-        # 复用统一 observe 边界，默认白名单已含 ocr:*。
+        # 屏幕 OCR 感知入口：整屏文字与逐词坐标，复用统一 observe 边界。
         self .ocr =partial (_observe ,self .policy_gate ,self .desktop_service .ocr ,
         rules =ObservationRules (allow =_obs_allow ,deny =_obs_deny ),
         delta_cache =self .observation_delta )
@@ -527,8 +521,7 @@ class Foxclaw :
         takeover_guard =lambda :getattr (self ,"cua_runtime" ,None ))
         self .capabilities .register ("desktop_act",self .desktop_act )
 
-        # 可选 CUA 双轨入口:仅当两个模型端点+模型名都显式配置时构造引擎(不发网络请求);
-        # 引擎未激活/门控 WAIT/候选为空 → 原样走上面同一个 self.desktop_act 标准边界。
+        # 可选 CUA 双轨入口：端点与模型名都显式配置时构造引擎；未激活时仍走标准 desktop_act 边界。
         from .desktop .cua import CuaConfig ,CuaEngine
         from .skills .cua_act import cua_act as _cua_act
         _cua_cfg =CuaConfig .from_env ()
@@ -549,9 +542,7 @@ class Foxclaw :
                 observe_uia =lambda :_legacy_ui_tree_sync ())
         else :
             self .cua_engine =None
-        # 可插拔后端模式(FOXCLAW_CUA_BACKEND=1):用 BackendEngine 替换 HTTP 引擎，
-        # 后端注册表默认只含本地 Qwen；闭源后端需 FOXCLAW_CUA_ALLOW_CLOUD=1 显式 opt-in。
-        # 两阶段确认/安全边界完全复用，下游 cua_act 不需要改。
+        # 可插拔后端模式：BackendEngine 替换 HTTP 引擎，云端后端需 FOXCLAW_CUA_ALLOW_CLOUD=1 显式 opt-in。
         self .cua_registry =None
         if os .environ .get ("FOXCLAW_CUA_BACKEND","0").strip ()in ("1","true","yes","on"):
             import json as _json
@@ -601,7 +592,7 @@ class Foxclaw :
             if _cua_cloud_blocked or not _cua_provider :
                 _cua_caller =self .router .complete
             else :
-                # 始终锁定本次 CUA 调用到所选 provider，失败不回退其它模型。
+                # 锁定当前 CUA 调用到所选 provider，失败不回退其它模型。
                 def _cua_caller (system ,messages ,images =None ,model =None ,_p =_cua_provider ):
                     return self .router .complete (
                         system ,messages ,images =images ,model =model ,
@@ -637,8 +628,7 @@ class Foxclaw :
         self .cua_act =partial (_cua_act ,self .desktop_act ,self .cua_engine )
         self .capabilities .register ("cua_act",self .cua_act )
 
-        # 生产接线:观察流变化门控/流式命令循环/即时指令/用户接管。
-        # 默认不启轮询线程、不调用模型;所有命令仍经上面 self.desktop_act 授权边界。
+        # 生产接线：观察流门控/流式命令循环/即时指令/用户接管；默认不启轮询线程。
         from .desktop .cua_runtime import build_cua_runtime
         self .cua_runtime =build_cua_runtime (self )
         self .capabilities .register ("cua_runtime",self .cua_runtime )
@@ -721,10 +711,9 @@ class Foxclaw :
         return register_abilities_as_skills (reg ,self .hkc )
 
     def sync_mcp_servers_to_sentinel (self )->bool :
-        """把当前 MCP server 配置(含 headers)同步给守门人(全量覆盖)。
+        """把当前 MCP server 配置（含 headers）全量同步给守门人。
 
-        B1:必须检查守门人返回值,失败只告警并返回 False —— 后续剥离主进程
-        headers 的前提是同步确实成功,不能再静默忽略。无守门人视为无需同步。
+        失败只告警并返回 False：剥离主进程 headers 的前提是同步确实成功；无守门人视为无需同步。
         """
         if getattr (self ,"sentinel",None )is not None and getattr (self ,"mcp_manager",None )is not None :
             ok =bool (self .sentinel .mcp_register (self .mcp_manager .servers ()))

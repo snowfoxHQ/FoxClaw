@@ -57,7 +57,7 @@ def _ocr_text(raw: dict) -> str:
 
 def match_condition(condition: dict, *, uia: dict | None = None,
                     ocr: dict | None = None) -> dict | None:
-    """返回命中摘要（含稳定控件引用），未命中返回 None；无副作用。"""
+    """匹配观察条件并返回含稳定控件引用的命中摘要；无副作用，未命中返回 None。"""
     from .state_delta import stable_ref
 
     kind = condition.get("kind")

@@ -22,8 +22,7 @@ if TYPE_CHECKING :
 SkillKind =Literal ["local","mcp","web_api"]
 SideEffect =Literal ["read","write","send","pay"]
 
-# 目录/持久化给模型与前端看的凭证占位。真实值只存在 SkillSpec 实例与
-# 安全存储里,绝不随 to_dict(redact=True) 出现在模型可见输出或落盘文件中。
+# 给模型与前端看的凭证占位；真实值只存在 SkillSpec 实例与安全存储，不随 to_dict 输出或落盘。
 REDACTED_CREDENTIAL = "<redacted>"
 
 
@@ -90,11 +89,9 @@ class SkillSpec :
         return "mid"
 
     def to_dict (self ,*,redact :bool =True )->dict :
-        """序列化技能描述。默认脱敏:http_headers/secret_ref 是执行期凭证,
-        不属于模型可见输出(catalog/prompt/API)与落盘内容。执行路径直接读
-        SkillSpec 实例字段,不经本方法,故 redact 不影响真实凭证解析。
-        redact=False 仅供受控的持久化/迁移内部使用,不接外部输出。
-        """
+        """序列化技能描述；默认脱敏 http_headers/secret_ref，执行路径不经过本方法。
+
+        redact=False 仅供受控的持久化/迁移内部使用，不接外部输出。"""
         d ={k :v for k ,v in asdict (self ).items ()if k !="handler"}
         d ["has_handler"]=self .handler is not None
         d ["trust"]=self .trust_level ()
@@ -431,13 +428,9 @@ class SkillAdapter :
 
     def claim_and_execute (self ,skill :SkillSpec ,contract_id :str ,*,
     confirm_nonce :str ="",task_id :str ="",idempotency_key :str ="")->SkillResult :
-        """认领已授权契约并本地精确执行,回报证据。
+        """认领已授权契约并本地精确执行，回报证据。
 
- - Serve 认领只证明任务被认领;本地 PolicyGate 对认领参数重新授权,需确认必须持有效 nonce;
- - decision_id 来自本地真实裁决,contract_id 只作任务关联;
- - 认领 steps/args 是被批准的精确指令,不替换不增删参数;
- - 持久 journal 是认领/执行/回报状态的唯一依据;状态未定不重复执行或自动重放。
- """
+        Serve 认领只证明任务被认领，本地 PolicyGate 对认领参数重新授权；journal 是状态的唯一依据。"""
         entry =None
         try :
             entry =self .executor .journal_entry (contract_id )
@@ -831,12 +824,9 @@ class SkillAdapter :
 
 
 def ssrf_check (url :str ,allow_local :bool =False )->str |None :
-    """SSRF 防护(单一真源):返回拦截原因(非空=拒绝),None=放行。
+    """校验真实网络地址：返回拦截原因（非空=拒绝），None 表示放行。
 
-    主进程 SkillAdapter 与守门人进程共用 —— 两者采用同一校验标准;
-    allow_local=True 仅放行本地/私网服务,云元数据与链路本地地址始终拒绝;
-    域名做 DNS 解析并逐个校验解析结果,防解析到内网/元数据。
-    """
+    allow_local 仅放行本地/私网，云元数据与链路本地始终拒绝；域名逐个校验 DNS 解析结果。"""
     import ipaddress
     import socket
     from urllib .parse import urlparse

@@ -35,9 +35,9 @@ def _unsupported(what: str) -> dict:
 
 def mouse_sync(action: str, x: int = 0, y: int = 0,
                x2=None, y2=None, dx: int = 0) -> dict:
-    """move / click / right_click / double_click / drag / scroll。
+    """move / click / right_click / double_click / drag / scroll 同步执行。
 
-    drag 可带 x2/y2 做起点→终点拖动；缺省时保留旧行为(原地按下+松开)。
+    drag 可带 x2/y2 做起点→终点拖动；缺省保留原地按下+松开的旧行为。
     """
     if sys.platform != "win32":
         return _unsupported("键鼠控制")

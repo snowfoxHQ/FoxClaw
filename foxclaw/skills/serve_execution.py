@@ -21,11 +21,9 @@ class ServeExecutionClient :
 
     def claim_execution (self ,contract_id :str ,*,task_id :str ="",
     skill_id :str ="",idempotency_key :str ="")->ServeResult :
-        """原提交者一次性认领:持久日志原子占位后调用 Serve。
+        """原提交者一次性认领：持久日志原子占位后调用 Serve。
 
-        认领响应包含未脱敏参数,调用方不得替换或增删。日志在案且未终结的
-        契约直接拒绝二次认领；传输异常保留 uncertain,不自动重试。
-        """
+        日志在案且未终结的契约直接拒绝二次认领；传输异常保留 uncertain，不自动重试。"""
         cid =str (contract_id or "")
         binding =fingerprint ({"contract_id":cid ,"task_id":task_id ,
         "skill_id":skill_id ,"idempotency_key":idempotency_key })
@@ -65,10 +63,9 @@ class ServeExecutionClient :
 
     def report_execution (self ,contract_id :str ,grant :str ,outcome :str ,
     evidence :dict )->ServeResult :
-        """回报执行结果与证据。先核 journal 的 grant/steps 并落证据指纹。
+        """回报执行结果与证据：先核 journal 的 grant/steps 并落证据指纹。
 
-        回报失败或状态不明保留 uncertain 与证据,供显式重试；不自动重放。
-        """
+        回报失败或状态不明保留 uncertain 与证据，供显式重试；不自动重放。"""
         cid =str (contract_id or "")
         entry =self .journal .get (cid )or {}
         steps =entry .get ("steps")or []

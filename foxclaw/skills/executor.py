@@ -70,7 +70,7 @@ class GovernanceExecutor :
     def close (self )->None :
         self .svc .close ()
 
-    # ── 运行时执行模式（§8.3 / §8.11 拍板 3）────────────────────────────
+    # 运行时执行模式
 
     @staticmethod
     def _allowed_modes ()->list [str ]:
@@ -89,8 +89,7 @@ class GovernanceExecutor :
     actor :str ,confirm_actor :str )->dict :
         """双人确认后切换；失败保持原模式，不产生半切状态。
 
-        允许切回 local：`requires_audit` 技能在 local 下仍由 route() fail-closed。
-        """
+        允许切回 local：requires_audit 技能在 local 下仍由 route() fail-closed。"""
         if mode not in self ._allowed_modes ():
             raise ValueError ("mode 只能是 local、serve 或 auto")
         if not actor .strip ()or not confirm_actor .strip ():
@@ -177,10 +176,9 @@ class GovernanceExecutor :
         # ── 路由决策 ────────────────────────────────────────────────────────
 
     def route (self ,skill )->RouteDecision :
-        """Resolve requires_audit > authorized skill override > global policy.
+        """路由优先级：requires_audit > 已授权技能声明 > 全局策略。
 
-        未授权的 skill 声明不得改变用户全局执行策略,尤其不能把 serve/auto 钉回 local。
-        """
+        未授权的 skill 声明不得改变用户全局策略，尤其不能把 serve/auto 钉回 local。"""
         with self ._runtime_lock :
             global_mode =self ._runtime_mode or self .execution_backend
         skill_backend =getattr (skill ,"execution_backend",None )

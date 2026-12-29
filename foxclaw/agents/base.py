@@ -69,7 +69,7 @@ _RESUME_FAILURE_KEYS = ("cache_load_failed", "context_load_failed",
 
 
 def _task_subject(context: dict | None) -> str:
-    """请求主体归属:HTTP 路由注入 _request_subject;本机直调回退 local。"""
+    """请求主体归属：HTTP 路由写入 _request_subject，本机直调回退 local。"""
     return str((context or {}).get("_request_subject") or "").strip() or "local"
 
 
@@ -82,7 +82,7 @@ def _accepts_keyword(fn, name: str) -> bool:
 
 
 def _resume_owner_error(rec, task_id: str, subject: str) -> tuple:
-    """R4-03 恢复前校验任务存在且主体归属一致 → (error, status, reason)。"""
+    """恢复前校验任务存在且主体归属一致 → (error, status, reason)。"""
     if rec is None:
         return "", "", ""
     has_task = getattr(rec, "has_task", None)
@@ -649,9 +649,7 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
     def _load_resume_cache(self, task_id: str, diag: dict | None = None) -> dict:
         """装载上次运行已完成的工具步骤 → {步骤指纹: {"name", "result"}}。
 
-        只收「成功 + 未被截断」的步:失败步复用了等于把失败当完成,截断结果复用了等于
-        喂给模型半份事实 —— 宁可不复用(重跑),也不给错的上下文。
-        diag 只记录可见性诊断,不改变筛选规则或返回值。
+        只收「成功且未截断」的步，避免把失败或半份结果当完成复用；diag 只记诊断。
         """
         if diag is None:
             diag = {}
@@ -676,12 +674,7 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
     def _task_context_start(self, session_id: str, task: str,
                             constraints, resume_tid: str = "", channel_plan=None,
                             diag: dict | None = None):
-        """创建/恢复 TaskContext。
-
-        恢复路径:约束与验收条件以**已落盘快照**为权威——续跑调用方传新约束不生效,
-        防「恢复时放宽约束」。快照损坏/缺失时不接受调用方新约束(以空约束新建),
-        不阻塞任务。diag 只记录可见性诊断,不改变恢复行为。
-        """
+        """创建或从落盘快照恢复 TaskContext；恢复路径不接受调用方新约束，防恢复时放宽约束。"""
         from ..core.task_context import TaskContext
         if diag is None:
             diag = {}
@@ -701,7 +694,7 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
                     return TaskContext.from_resumed(prev, session_id)
                 except Exception as e:
                     diag["context_resume_failed"] = f"{type(e).__name__}: {e}"[:200]
-            # 恢复请求缺有效快照:不采用本次调用方提交的 constraints/channel_plan。
+            # 恢复请求缺有效快照：不采用调用方提交的 constraints/channel_plan。
             return TaskContext.create(session_id, task, None)
         return TaskContext.create(session_id, task, constraints, channel_plan=channel_plan)
 

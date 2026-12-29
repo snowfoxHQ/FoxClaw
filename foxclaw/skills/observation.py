@@ -25,9 +25,7 @@ DEFAULT_OBSERVE_ALLOW = ("screen:*", "windows:*", "uia:*", "ocr:*")
 def screen_capture_request(region=None, target="") -> tuple[str, dict, str]:
     """归一化 screen_capture 参数 → (观察 scope, perceive kwargs, error)。
 
-    scope 精确反映截取范围：full / region:x:y:w:h / window:target，
-    使 screen:window:*、screen:region:* 之类的授权规则可精确放行或拒绝。
-    """
+    scope 精确反映截取范围：full / region:x:y:w:h / window:target，使授权规则可精确放行或拒绝。"""
     if region is not None and target not in (None, ""):
         return "", {}, "region 与 target 不能同时提供"
     if region is not None:

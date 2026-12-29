@@ -208,8 +208,7 @@ require_confirm :bool =False ,mode :str ="" ,takeover_guard =None )->dict :
             r = plans.issue(session, plan_action, ops)
             if not r.get("ok"):
                 return {"ok": False, "denied": True, "error": r.get("error")}
-            # plan_id 只锁定"这批操作是什么",不证明用户批准;批准凭证另签一次性 nonce。
-            # nonce 绑定 plan_id + 动作 + 整批 ops,改任一参数即指纹失配。
+            # plan_id 只锁定操作集合，不证明用户批准；批准凭证另签绑定 plan_id+动作+整批 ops 的一次性 nonce。
             pending_args = {"plan_action": plan_action, "plan_id": r["plan_id"], "ops": ops}
             ch = confirms.issue(session, "plan:execute", pending_args)
             r.update({
@@ -226,8 +225,7 @@ require_confirm :bool =False ,mode :str ="" ,takeover_guard =None )->dict :
             return r
         plan_id = str(args.get("plan_id") or "")
         execute_args = {"plan_action": plan_action, "plan_id": plan_id, "ops": ops}
-        # 用户确认凭证优先:自报 confirmed 不足以放行,必须持有效 nonce;
-        # nonce 与计划锁是独立两道门禁,通过 nonce 不能替代 plan 锁定校验。
+        # 自报 confirmed 不足以放行，必须持有效 nonce；nonce 与计划锁是独立两道门禁。
         if not confirmed:
             return {"ok": False, "denied": True, "level": "confirm",
                     "reason": "批量执行需用户确认(confirmed=true + confirm_nonce)",
@@ -241,8 +239,7 @@ require_confirm :bool =False ,mode :str ="" ,takeover_guard =None )->dict :
         if not ok:
             return {"ok": False, "denied": True, "level": "blocked",
                     "plan_reject": why, "execution_backend": "blocked"}
-        # 逐条仍经 policy_gate 独立裁决:整批确认不概括放行 ask/deny,
-        # 默认拒绝的 shell/删除不因计划而执行;任一失败如实回报,不回滚。
+        # 逐条仍经 policy_gate 独立裁决：整批确认不概括放行 ask/deny；任一失败如实回报，不回滚。
         one_spec = desktop_action_spec(plan_action)
         results = []
         _plan_control = _is_control_action(plan_action)
@@ -275,8 +272,7 @@ require_confirm :bool =False ,mode :str ="" ,takeover_guard =None )->dict :
             if _effective_level == "confirm":
                 _raw = getattr(v, "raw", None)
                 if getattr(_raw, "reason_code", "") == "SIDE_EFFECT_CONFIRM":
-                    # 用户已用一次性 nonce 确认整批锁定操作；常规写副作用不再重复询问，
-                    # 显式 ask 规则/外部调用/高危 destructive 仍由 PolicyGate 独立拦下。
+                    # 一次性 nonce 确认整批后常规写副作用不再重复询问；显式 ask/外部调用/高危动作仍由 PolicyGate 拦下。
                     _effective_level = "allow"
             if _effective_level in ("deny", "confirm", "ask"):
                 results.append({"ok": False, "denied": True, "level": _effective_level,

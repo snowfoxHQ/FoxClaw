@@ -138,13 +138,9 @@ def _read_current_selection(data_dir):
 
 
 def _broker_llm_endpoint(data_dir):
-    """Broker 启用时,给 HKC 抽取器换成回环代理的 (会话令牌, 代理地址)。
+    """Broker 启用时为 HKC 抽取器提供回环代理的 (会话令牌, 代理地址)。
 
-    与重配置路径共用同一份收编规则:custom → ``chat_proxy_for(name)``,
-    preset → ``ensure_preset_upstream(provider)``;其余 source 保持旧路径
-    (Broker 不是所有功能的强制依赖)。Broker 已启用但收编失败 → 抛异常,
-    调用方必须 fail-closed,绝不把 ``_detect_llm()`` 读出的明文 key 交给抽取器。
-    """
+    custom 走 chat_proxy_for，preset 走 ensure_preset_upstream；收编失败抛异常由调用方 fail-closed。"""
     from ..security import broker_runtime
     if not broker_runtime.broker_enabled():
         return None
@@ -217,12 +213,9 @@ def _detect_llm(api_key=None):
 
 
 def _hkc_llm_credentials(data_dir, api_key=None):
-    """启动期抽取器凭证:复用 ``_broker_llm_endpoint``,不复制重配置路径的实现。
+    """启动期抽取器凭证：复用 _broker_llm_endpoint 的收编规则。
 
-    Broker 未启用 → 保持 ``_detect_llm()`` 旧路径;已启用 → 只把会话令牌和代理地址
-    交给容器,真 key 不出 Broker。收编失败 → key 置 None(fail-closed:宁可抽取降级,
-    也不回退进程内明文 key)。
-    """
+    Broker 启用时只把会话令牌和代理地址交给容器；收编失败则 key 置 None。"""
     provider, key, base, model = _detect_llm(api_key)
     try:
         endpoint = _broker_llm_endpoint(data_dir)

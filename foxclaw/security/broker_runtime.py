@@ -120,12 +120,7 @@ def chat_proxy_for(name: str) -> dict:
             "api_key": client.session_token}
 
 
-# ── preset providers 凭证收编(/T01 收尾) ──────────────────────────
-
-# 可走回环代理的 preset 家族及其上游认证形态。OpenAI 兼容家族用 Bearer;
-# anthropic SDK 用 x-api-key 头;google 经官方 OpenAI 兼容端点
-# (/v1beta/openai)收编,同样用 Bearer,真 key 只在 Broker 进程注入。
-# local 无真实凭证,无需收编。
+# preset providers 凭证收编：OpenAI 兼容与 google 用 Bearer，anthropic 用 x-api-key，local 无需收编。
 _PRESET_AUTH_STYLE = {
     "openai":   "bearer",
     "deepseek": "bearer",

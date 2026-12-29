@@ -62,8 +62,7 @@ class _Spawn:
         from ...core.call_status import bind_collector, current_collector, reset_collector
         self.done = threading.Event()
         self.box: dict = {}
-        # 裸 threading.Thread 不继承 contextvars:复制调用线程上下文(含任务 TaskContext、
-        # 污点、调用状态收集器等),工具内的 _active_tc / 收集器 / 探测证据回写才可用。
+        # 裸 threading.Thread 不继承 contextvars：复制调用线程上下文，工具内 TaskContext/污点/收集器才可用。
         _col = current_collector()
         _ctx = contextvars.copy_context()
 
@@ -310,8 +309,7 @@ def _invoke_desktop_act(agent, args: dict, _raise, inherited_taint: int = 0) -> 
     try:
         import asyncio
         import json
-        # 能力层二次裁决也带上同一污点。worker 线程不继承 contextvar,
-        # 必须用主线程算好的 inherited_taint,否则污点在此处丢失。
+        # worker 线程不继承 contextvar，能力层二次裁决必须带上主线程算好的 inherited_taint。
         _taint = max(_taint_get(agent), inherited_taint)
         if _untrusted_get(agent):
             _taint = max(_taint, _ig.TAINT_PERSONAL)
@@ -326,8 +324,7 @@ def _invoke_desktop_act(agent, args: dict, _raise, inherited_taint: int = 0) -> 
     if res.get("code") == "user_takeover":
         return _TAKEOVER_HANDOFF_TEXT
     if res.get("denied") and res.get("level") == "confirm" and res.get("confirm_nonce"):
-        # 批量 plan:prepare 的待确认动作是 execute(带 plan_id/ops),不是 prepare 本身;
-        # 否则用户确认后会重发 prepare,永远到不了执行阶段。
+        # 批量 plan:prepare 的待确认动作是带 plan_id/ops 的 execute，不是 prepare 本身，否则确认后会重发 prepare。
         _register_desktop_pending(
             res.get("pending_action") or action,
             res.get("pending_args") or inner,
@@ -353,8 +350,7 @@ def _invoke_desktop_act(agent, args: dict, _raise, inherited_taint: int = 0) -> 
         _raise(_ig.taint_level(source))
         return _ig.wrap_untrusted(json.dumps(res, ensure_ascii=False, default=str),
                                   source=source)
-    # 非读动作:控件名/页面值等外部字符串按来源包装,系统状态与错误码保持可信。
-    # 保留原 dict 键与 JSON 结构,Agent 既有解析方式不变。
+    # 非读动作只包装外部字符串字段，系统状态与错误码保持可信，原有 dict/JSON 结构不变。
     wrapped, has_external = _wrap_external_fields(res, source)
     if has_external:
         _raise(_ig.taint_level(source))

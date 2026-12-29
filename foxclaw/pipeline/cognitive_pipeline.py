@@ -445,12 +445,9 @@ async def stage_act (ctx :PipelineContext )->None :
 
 @named_stage ("verify")
 def stage_verify (ctx :PipelineContext )->None :
-    """把本次执行的核验结果显式化到 ctx.verified(Step 2)。
+    """把核验结果显式化到 ctx.verified；不设新拦截点。
 
-    Harness 校验仍内联在 act 的 _think 中,本 stage 不新增拦截点;只读取既有推理
-    节点汇总漂移,并把工具轮真实落账的核验结论汇总为可交付验证态。工具调用成功
-    不等于操作已验证,未核验/失败不得标 passed。
-    """
+    工具调用成功不等于操作已验证，未核验或失败不得标 passed。"""
     a =ctx .agent
     try :
         nodes =a .thought_chain .get_chain (ctx .session_id ,a .AGENT_ID )

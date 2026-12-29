@@ -1,17 +1,9 @@
-"""MCP server 配置持久化。文件 <data_dir>/mcp_servers.json。
+"""MCP server 配置持久化：文件 <data_dir>/mcp_servers.json。
 
-C2 凭证边界:主进程不解密、不持有 MCP headers。
-
-- 守门人模式(FOXCLAW_GUARDIAN=1):headers 只在 mcp_add_server_guardian
-  那一次调用里经手并推给守门人,日常主进程只存/传非敏感元数据;
-  发现与调用均走守门人代执行(mcp_list_tools / mcp_call)。
-- 无守门人(FOXCLAW_GUARDIAN=0):带 headers 的 server 由 API 层拒绝接入,
-  不再走"keyring 解密回主进程再直连"的旧路径;无凭证的公开 MCP server
-  仍可本地直连(SSRF 门保留)。
-
-历史遗留:旧格式明文 headers(无 headers_kr 标记)仍按原样读取,由独立议题
-C7 评估迁移;本模块不再新增任何可还原凭证落盘,_cleanup_stale_entries
-负责清掉历史 keyring 孤儿条目。
+主进程不解密、不持有 MCP headers：守门人模式下 headers 仅在接入调用那一次经手并
+推给守门人，发现与调用均走守门人代执行；无守门人时带 headers 的 server 由 API 层
+拒绝，无凭证的公开 server 仍可本地直连。旧格式明文 headers 按原样兼容读取，本模块
+不写入任何可还原凭证。
 """
 from __future__ import annotations
 import json
@@ -34,8 +26,7 @@ class McpStore:
             servers = json.loads(self._path.read_text(encoding="utf-8")).get("servers", [])
             legacy = 0
             for s in servers:
-                # C2:不再从 keyring 解密还原 headers。需要凭证的 server 由
-                # 守门人侧持有,主进程只保留非敏感元数据。
+                # 不再从 keyring 解密还原 headers；需要凭证的 server 由守门人侧持有。
                 if s.get("headers") and not s.get("headers_kr"):
                     legacy += 1
                 s.pop("headers_kr", None)
@@ -48,12 +39,9 @@ class McpStore:
             return []
 
     def migrate_legacy_headers(self, servers: list) -> dict:
-        """C7-B1:历史明文 headers 双写进安全存储,仅作迁移准备。
+        """历史明文 headers 双写进安全存储，仅作迁移准备。
 
-        配置里的 headers 原样保留 —— 它仍是当前运行时唯一实际凭证源。双写成功后
-        写入 `headers_ref: mcp:<id>:headers` 标记(原子写),供后续阶段消费;失败则
-        该条目不变、原配置保留,MCP 连接不受影响。日志只有计数,不回显凭证。
-        """
+        配置里的 headers 原样保留并仍为运行时凭证源；成功后原子写入 headers_ref 标记。"""
         stored = failed = 0
         for s in servers:
             sid = str(s.get("id") or "")

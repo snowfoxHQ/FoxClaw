@@ -39,10 +39,7 @@ def _rect_from_element(el: dict) -> dict | None:
 
 
 def is_sensitive_uia_element(el: dict) -> bool:
-    """判定一个 UIA 元素是否为敏感输入区（密码/验证码/支付卡/密钥等）。
-
-    判定只依赖控件自身声明与标签文本，不读取输入值、不外发任何内容。
-    """
+    """判定 UIA 元素是否为敏感输入区（密码/验证码/支付卡/密钥等）；只读声明与标签，不读取输入值。"""
     if not isinstance(el, dict) or _rect_from_element(el) is None:
         return False
     flag = el.get("is_password")
@@ -107,11 +104,9 @@ def merge_regions(*groups) -> list[dict]:
 
 def mask_sensitive_regions(image_b64: str, regions: list | None = None,
                            fill=(0, 0, 0)) -> dict:
-    """对 base64 PNG 的给定矩形区域做实心遮罩。
+    """对 base64 PNG 的给定矩形区域做实心遮罩；空列表不遮罩但标记 masked=True。
 
-    regions: [{"x","y","width","height"}]，像素坐标；空列表=不遮罩但标记 masked=True。
-    返回 {"image":<b64>, "masked":bool, "regions":int, "sha256_before":..., "sha256_after":..., "reason":...}
-    """
+    regions 为像素坐标 [{"x","y","width","height"}]；返回遮罩后图像、计数与前后 sha256。"""
     before = _sha256_b64(image_b64)
     try:
         from PIL import Image, ImageDraw
@@ -154,9 +149,7 @@ def minimal_disclosure(image_b64: str, regions: list | None = None,
                        fill=(0, 0, 0)) -> dict:
     """元素级最小披露：默认整图抽象，仅按 keep/abstract/redact 区域回贴或删除。
 
-    regions: [{"x","y","width","height","action"}]；action 缺省按 redact。
-    无 Pillow / 解码失败时 fail-closed（masked=False），调用方应拒绝发送。
-    """
+    action 缺省按 redact；无 Pillow 或解码失败时 fail-closed（masked=False），调用方应拒绝发送。"""
     before = _sha256_b64(image_b64)
     try:
         from PIL import Image, ImageDraw, ImageFilter

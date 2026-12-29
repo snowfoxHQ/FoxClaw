@@ -610,8 +610,7 @@ class RestartRecovery:
     def interrupted_snapshot(self) -> list[TaskRecord]:
         """只读实时回放：返回仍中断的任务，不追加事件。
 
-        与 scan_interrupted 的区别是后者会把判定结果写回日志；查询端点用本方法
-        避免查一次状态就多一条 interrupted 事件。
+        与 scan_interrupted 的区别是后者会把判定结果写回日志；查询端点用本方法避免多一条 interrupted 事件。
         """
         out: list[TaskRecord] = []
         for rec in self._replay().values():
