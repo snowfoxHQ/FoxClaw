@@ -162,9 +162,9 @@ class ResumeClaimStore:
 
     def claim(self, task_id: str, owner_id: str,
               ttl: float | None = None, subject: str = "") -> ClaimResult:
-        """原子认领。仅当无 active 租约或旧租约已过期且主体一致时写入成功。
+        """原子认领：仅当无 active 租约或旧租约已过期且主体一致时成功。
 
-        数据库繁忙/事务异常一律抛出,由调用方 fail-closed,不降级为无 claim 执行。
+        数据库繁忙/事务异常一律抛出，由调用方 fail-closed，不降级为无 claim 执行。
         """
         tid = str(task_id or "").strip()
         owner = str(owner_id or "").strip()
@@ -585,10 +585,7 @@ class RestartRecovery:
 
     def emit_event(self, topic: str, payload: dict | None = None,
                    source: str = "recovery") -> dict:
-        """记录一条恢复过程事件(内存环 + EventSpine),不写恢复日志。
-
-        写失败诊断也走这里,避免“日志写失败后再写日志”的递归。
-        """
+        """记录恢复过程事件（内存环 + EventSpine）；写失败诊断也走这里，避免递归写日志。"""
         evt = {"topic": topic, "payload": dict(payload or {}),
                "source": source, "ts": time.time()}
         with self._event_lock:
@@ -611,10 +608,10 @@ class RestartRecovery:
         return items[-limit:] if limit else items
 
     def interrupted_snapshot(self) -> list[TaskRecord]:
-        """只读实时回放:返回当前仍中断的任务,不追加任何事件。
+        """只读实时回放：返回仍中断的任务，不追加事件。
 
-        与 `scan_interrupted()` 的区别:后者是启动期扫描,会把判定结果写回日志;
-        本方法仅供查询端点使用,避免“查一次状态就多一条 interrupted 事件”。
+        与 scan_interrupted 的区别是后者会把判定结果写回日志；查询端点用本方法
+        避免查一次状态就多一条 interrupted 事件。
         """
         out: list[TaskRecord] = []
         for rec in self._replay().values():

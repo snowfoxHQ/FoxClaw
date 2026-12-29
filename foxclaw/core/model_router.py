@@ -385,9 +385,7 @@ class ModelRouter:
             elif p == "google":
                 from ..security import broker_runtime
                 if broker_runtime.broker_enabled():
-                    # google 走官方 OpenAI 兼容端点(/v1beta/openai)复用现有收编路径:
-                    # key 经 IPC 入 Broker Vault,SDK 只持会话令牌,擦除 env 后
-                    # 由回环代理注入真 key;收编失败 fail-closed,不回退明文。
+                    # google 复用 OpenAI 兼容端点；key 经 Broker 回环代理注入，收编失败不回退明文。
                     if not (os.environ.get("GOOGLE_API_KEY") or _preset_mirrored(p)):
                         return None, "未配置 GOOGLE_API_KEY"
                     try:
@@ -679,14 +677,9 @@ class ModelRouter:
                  status: "CallStatus | None" = None,
                  model: str | None = None,
                  provider_override: str | None = None) -> str:
-        """统一文本补全。messages 为 [{role, content}]。images(可选)= [{media_type,data}] 多模态图片。
-
-        所有 LLM 调用的唯一咽喉——token 计量在此进行(若挂了 meter)。
-        优先用 API 返回的真实 usage,拿不到则由 meter 离线估算。
-        status(可选)= 调用方传入的 CallStatus,本方法负责填终态(PENDING 残留即 bug)。
-        model(可选)= 仅对所选 provider 生效的显式模型覆盖(如 CUA 需固定视觉模型)。
-        provider_override(可选)= 仅本次调用指定 provider(不回退其它 provider,便于
-        CUA 等场景独立使用云端视觉 provider 而不切换主对话模型)。
+        """统一文本补全与唯一 token 计量咽喉；messages 为 [{role, content}]，
+        images 为 [{media_type, data}]；model 仅对所选 provider 生效，
+        provider_override 仅本次指定 provider、不回退其它 provider。
         """
         self._maybe_reload_selection()
         system = self._inject_runtime(system)

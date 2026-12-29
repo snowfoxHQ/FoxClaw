@@ -26,7 +26,7 @@ def _lock_for(path: str | os.PathLike[str]) -> threading.RLock:
 
 
 def connect(path: str | os.PathLike[str], *, timeout: float = 5.0) -> sqlite3.Connection:
-    """创建连接；busy timeout 统一在此设置。"""
+    """统一连接入口：默认 5s busy timeout，避免各调用点各自遗漏。"""
     return sqlite3.connect(os.fspath(path), timeout=timeout)
 
 
@@ -48,7 +48,7 @@ def connection(
 
 
 def ensure_wal(conn: sqlite3.Connection) -> None:
-    """设置 WAL 并校验 SQLite 实际返回值，失败即抛。"""
+    """设置 WAL 并校验返回值；SQLite 可能静默忽略，失败即抛。"""
     row = conn.execute("PRAGMA journal_mode=WAL").fetchone()
     mode = str(row[0]).lower() if row else ""
     if mode != "wal":

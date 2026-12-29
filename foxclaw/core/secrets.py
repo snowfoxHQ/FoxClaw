@@ -1,21 +1,9 @@
-"""本地密钥存储:OS 凭据库 → 加密文件 Vault,一律安全路径,无可还原回退。
+"""本地密钥存储：优先 OS 凭据库，其次加密文件 Vault，无可还原回退。
 
-为什么值得单独一层:自定义模型的 API key 之前只做 base64 落到
-`custom_models.json`。base64 是**编码**不是加密 —— 任何读到该文件的人
-(含备份、网盘同步、误提交)一行 python 就能还原成明文。
-
-保管链(取第一个可用,皆缺 → 拒绝保管,调用方 fail-closed):
-- keyring:Windows DPAPI / macOS Keychain / Linux Secret Service,密钥交
-  OS 保管,不以文件形式存在;
-- 加密文件 Vault(security.secret_file):headless 场景的安全路径 ——
-  AES-256-GCM + 主密钥链(部署注入 FOXCLAW_CRED_VAULT_KEY,或 keyring
-  托管随机主密钥)。headless 无凭据库时需注入主密钥,否则拒存(503)。
-
-读取侧兼容历史 `api_key_obf`(base64)与明文 `api_key` 记录:旧值照常解出,
-被用到时即迁移进安全路径;**写入侧不再产生任何 base64 密文**。
-
-命名空间:`SERVICE` 固定,username = 模型名。改名必须调 `rename()`,
-否则 `load(新名)` 取不到,key 会静默丢失。
+保管链取第一个可用项，皆缺则拒绝保管、调用方 fail-closed：keyring 或
+AES-256-GCM 加密文件 Vault（注入 FOXCLAW_CRED_VAULT_KEY 或 keyring 托管主密钥）。
+读取兼容历史 base64 `api_key_obf`/明文 `api_key` 并在被用到时迁移；写入侧不产生
+base64 密文。命名空间固定为 `SERVICE`，username 即模型名，改名必须走 `rename()`。
 """
 
 from __future__ import annotations
@@ -176,10 +164,9 @@ def load(name: str, obf_key: str = "") -> str:
 
 
 def migrate_custom_key(name: str, key: str, source: str, path) -> bool:
-    """C7-A:命中的历史凭证搬进安全路径,并从配置里剥离可还原字段。
+    """把命中的历史凭证迁移进安全路径并从配置中剥离可还原字段。
 
-    只在 legacy 来源时动作。安全保管不可用 → 保留原配置并告警,凭证继续可用;
-    配置写入走临时文件 + 原子替换,失败则原文件不受影响。返回是否完成迁移。
+    仅 legacy 来源执行；保管不可用时保留原配置并告警。返回是否完成迁移。
     """
     if source not in LEGACY_SOURCES or not name or not key:
         return False

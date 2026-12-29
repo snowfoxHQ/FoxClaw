@@ -1,10 +1,8 @@
-"""主动协助：本地观察判断、反馈闭环与可读偏好规则（Coco 风格的本地确定性实现）。
+"""主动协助：本地观察判断、反馈闭环与可读偏好规则。
 
-  · Observer —— 输出四元组 observation/user_intent/rationale/need_support；
-    可注入视觉/多模态 judge，失败或非法输出 fail-closed 为「不打扰」。
-  · ObservationGraph —— 二部图：观察节点 / 命题节点 / 证据边，可沿证据查看、改写、删除。
-  · SuggestionLoop —— 短邀请建议台账与隐式反馈（接受/点踩/未展开即关闭/沉默后求助），
-    产出修订样本；偏好规则按提示词演化收敛（上限 50 条、每批 8 样本、每次最多 8 处改动）。
+Observer 输出 observation/user_intent/rationale/need_support，可注入多模态 judge
+且失败 fail-closed 为不打扰；ObservationGraph 以二部图存观察、命题与证据边；
+SuggestionLoop 记录建议台账与隐式反馈，偏好规则按提示词演化收敛。
 """
 from __future__ import annotations
 
@@ -33,7 +31,7 @@ SUGGEST_TTL_MINUTES = 30
 SUPPRESS_MINUTES = 30
 MAX_SUPPRESS = 100
 
-# 保守本地启发式：只认明确求助/受阻信号；单看 TODO/报错不触发（与 Coco 结论一致）。
+# 保守启发式只认明确求助/受阻信号；单看 TODO/报错不触发。
 _HELP_CUE = re.compile(r"帮我|求助|卡住|不知(?:道)?怎么|不会做|反复失败|stuck|help me|need help", re.I)
 _STALL_CUE = re.compile(r"反复|重复|卡住|失败|报错|stuck|retry|repeat|error", re.I)
 

@@ -1,15 +1,8 @@
-"""离线失败聚类归因（读取既有轨迹/日志/报告，不重跑、不调 LLM、不联网）。
+"""离线失败聚类归因：只读既有轨迹/日志/报告，不重跑、不调 LLM、不联网。
 
-输入：本地 .jsonl / .json 文件或目录，自动识别以下既有产物：
-  · task_log.jsonl（recovery 的 start/finish/step/interrupted 事件）
-  · cua_telemetry JSONL（status/denied/error_kind/action）
-  · tool_trace（stage=failed / executed.steps）
-  · finish_gate / verify 报告（status=FAIL/UNKNOWN + failures）
-  · cua_stream 结果（status + trace 事件）
-  · evals/golden 与 evals/governance 报告（逐用例结果）
-
-输出：确定性标签聚类的 Top N 类别、占比、按版本分布与脱敏样例；
-      支持 --baseline 做两版计数对比（改善/恶化/新增/消失）。
+输入为本地 .jsonl/.json 文件或目录，自动识别 task_log/cua_telemetry/tool_trace/
+finish_gate/verify/cua_stream 与 evals 报告；输出确定性标签聚类的 Top N 类别、
+占比、按版本分布与脱敏样例，支持 --baseline 做两版计数对比。
 """
 from __future__ import annotations
 

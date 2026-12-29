@@ -1,12 +1,9 @@
-"""版本化评测集运行器（离线 · 确定性 · 不调 LLM）。
+"""版本化评测集运行器：离线、确定性、不调 LLM。
 
-评测集由 manifest.json + cases.jsonl 定义,校验和绑定版本:
-  · --split tuning  日常调参（默认）
-  · --split holdout 冻结留出集，仅发布前验收
-  · --baseline <report.json> 输出逐用例 diff（regressed / fixed / added / removed）
-
-样本判定复用 evals.governance.run_evals 的 Harness 检测口径；warmup 样本
-shared 给两个 split 做 shadow 阈值校准，不计分。
+评测集由 manifest.json + cases.jsonl 定义并绑定校验和；--split tuning 日常调参，
+--split holdout 冻结留出集仅发布前验收，--baseline 输出逐用例 diff。
+样本判定复用 evals.governance 的检测口径；warmup 样本由两个 split 共享用于
+shadow 阈值校准，不计分。
 """
 from __future__ import annotations
 

@@ -1,17 +1,9 @@
-"""轻量任务语义层（Level 1）。
+"""轻量任务语义层：只做理解与证据，不做授权、不改终局。
 
-只做理解与证据，不做授权、不改终局：
-  · 最小跨域词典：术语、别名、上下位关系；
-  · 统一 TaskContract 只读投影（intent / entities / constraints / plan / verification）；
-  · 四条可追踪连接：
-      1. 实体 → HKC 知识证据；
-      2. 约束 → HKC 规则证据 + 确定性检查线索（仅线索，不执行）；
-      3. 知识/工具结果 → 验证断言（知识只作 reference_only）；
-      4. HMR 历史 → 验证证据（历史仅作证据，绝不构成当前授权）。
-
-边界不变量：本模块不读取/消费确认 nonce，不调用执行入口，不修改 TaskContext，
-输出条目的 authorization_effect / terminal_effect 恒为 none；PolicyGate、确认流程
-与 finish_gate 仍是唯一授权与终局裁决方。
+提供最小跨域词典与 TaskContract 只读投影，连接实体→知识证据、约束→规则证据、
+结果→验证断言、历史→验证证据（历史仅作证据）。本模块不消费确认 nonce、不调用
+执行入口、不修改 TaskContext，输出条目的 authorization_effect/terminal_effect
+恒为 none；PolicyGate、确认流程与 finish_gate 仍是唯一授权与终局裁决方。
 """
 from __future__ import annotations
 

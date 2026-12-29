@@ -1,13 +1,8 @@
-"""主动调度器（cron + heartbeat · 事件去重 · 静音时段 · 分级权限）。
+"""主动调度器：cron + heartbeat、事件去重、静音时段与分级权限。
 
-个人级 Agent 的主动性标准形态：
-  · cron —— 精确时刻触发（如每日 09:00 财务简报）；
-  · heartbeat —— 低频环境巡检（默认 2h），批处理多个确定性信号源；
-  · 分诊 —— 只有能给出可执行下一步才主动开口，否则 ignore/log；
-  · 指纹去重 + 静音时段 + 人在场避让；
-  · 分级权限 —— 只读直做、写本机留审计、对外触达必须经 confirm_nonce 确认。
-
-默认开启（FOXCLAW_PROACTIVE=0 关闭），不改动认知主链。
+cron 精确时刻触发，heartbeat 低频巡检多个确定性信号源；只有能给出可执行下一步
+才主动开口，配合指纹去重、静音时段与人在场避让。分级权限为只读直做、写本机
+留审计、对外触达必须经 confirm_nonce 确认。默认开启，FOXCLAW_PROACTIVE=0 关闭。
 """
 from __future__ import annotations
 
@@ -246,8 +241,7 @@ class ProactiveScheduler:
                          text: str, target: str, session: str = "",
                          fingerprint: str = "") -> dict:
         """对外触达只签发确认码，绝不自动执行。"""
-        # 主动触发时没有活跃会话，nonce 不绑会话，便于渠道或 HTTP 任一端确认；
-        # 动作与参数指纹仍由 ConfirmationBroker 严格校验。
+        # 主动触发时无活跃会话，nonce 不绑会话，便于渠道或 HTTP 任一端确认。
         issued = self.broker.issue(session or "", action, args)
         nonce = issued["nonce"]
         with self._lock:

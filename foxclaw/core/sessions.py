@@ -175,11 +175,10 @@ class SessionStore:
                task_status: str = "",
                finish_gate: dict | None = None,
                tool_trace: builtins.list | None = None) -> bool:
-        """追加一条消息;会话不存在则忽略。首条用户消息会顺带定标题。
+        """追加一条消息；会话不存在则忽略，首条用户消息顺带定标题。
 
-        attachments 只落盘轻字段(不存 text);evidence/verification/task_status/
-        finish_gate/tool_trace 是 assistant 轮的可交付结果,随消息一起落盘,刷新后
-        才能把执行过程与证据还原到对应任务。所有列表有上限,避免会话文件膨胀。"""
+        attachments 只落盘轻字段（不存 text）；assistant 轮的 evidence/verification/
+        task_status/finish_gate/tool_trace 随消息落盘以支持刷新后还原，列表均有上限。"""
         if role not in ("user", "assistant") or not content:
             return False
         with self._lock:

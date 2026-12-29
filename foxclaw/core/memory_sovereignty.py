@@ -1,12 +1,8 @@
 """记忆主权层与夜间 dreaming（Episode → Profile → Semantic）。
 
-在既有 HMR 写入准入 / 反投毒 / 敏感闸门之上补用户可见、可编辑、可删除的
-Profile 事实层：
-  · Episode：带时间戳与出处渠道的事件流，append-only；
-  · Profile：从事件蒸馏出的可管理事实，带出处链（episode/channel/session），
-    用户可查看、改措辞、删除，改动留审计；
-  · Semantic：夜间 dreaming 确定性压缩（复用 evaluate_write 与敏感分类器），
-    只让过准入的耐久事实入档，并标出长期未强化的过期候选。
+Episode 为带时间戳与出处渠道的 append-only 事件流；Profile 是从事件蒸馏、带
+出处链的可编辑事实，改动留审计；Semantic 夜间由确定性压缩生成，只让过准入的
+耐久事实入档，并标出长期未强化的过期候选。
 """
 from __future__ import annotations
 

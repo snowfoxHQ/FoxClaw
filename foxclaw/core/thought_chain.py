@@ -130,20 +130,9 @@ class ThoughtChain:
             conn.execute("CREATE INDEX IF NOT EXISTS idx_harness ON thought_nodes(harness_status)")
 
     def _conn(self):
-        """新建一条 SQLite 连接(每次调用即建即弃,不跨线程复用连接对象)。
+        """每次调用新建并弃用短连接：ThoughtChain 被多线程共享写，由 helper 按路径串行化并设 busy timeout。
 
-        并发加固:ThoughtChain 是**五个 Agent 共享**的审计存储,而写入发生在
-        `_call_llm` 的 `asyncio.to_thread` 工作线程 + FastAPI 请求线程里,必然跨线程并发写。
-        SQLite 默认 busy_timeout=0,锁竞争时会立刻抛 `OperationalError: database is locked`。
-          · timeout=5.0    —— 即 busy_timeout,写者遇锁最多等 5s 而非立刻报错;
-          · journal_mode=WAL —— 由 _init_db() 初始化阶段统一设置并校验；短连接由共享 helper 按绝对路径串行化。
-
-        生命周期语义:`with self._conn() as conn:` 退出时——正常则 commit,异常则
-        rollback,并**无论正常/异常都 close**。不能依赖 sqlite3.Connection 自带的
-        `with`(它退出只 commit/rollback 不 close,WAL 的 -wal/-shm 句柄会残留,
-        Windows 上删库会 WinError 32);也不能只用 closing()(它只 close 不 commit,
-        会把 INSERT/UPDATE 回滚导致并发写全丢)。
-        """
+        退出须 commit/rollback 且 close：sqlite3 自带 with 不 close，WAL 句柄残留会阻塞删库。"""
         return _sqlite_conn(self.db_path, timeout=5.0)
 
     def add_node(self, node: ThoughtNode) -> ThoughtNode:

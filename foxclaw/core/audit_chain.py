@@ -1,27 +1,10 @@
 """Hash-chained audit JSONL: detects post-hoc modification of audit records.
 
-Each line carries two fields:
-
-    prev_hash = hash of the previous line (GENESIS for the first line)
-    hash      = sha256(canonical(line without hash/mac))
-
-When ``FOXCLAW_AUDIT_CHAIN_KEY`` (or an explicit key) is configured, every
-chained line also carries ``mac = HMAC-SHA256(key, hash)`` so an attacker who
-can rewrite the file cannot silently recompute a whole valid chain without the
-secret.
-
-Legacy policy:
-  · Unchained rows (no ``hash``) are tolerated only as a contiguous leading
-    prefix of pre-chain history. They are counted separately by ``verify``.
-  · Any unchained row after a chained row started, or interleaved in the chain,
-    is a verification failure (prevents stripping ``hash`` to hide edits).
-
-``verify()`` recomputes each line; a modified line fails its hash check and a
-removed line breaks the successor's prev_hash.
-
-Notes:
-  · The chain assumes a single writer process; multiple processes appending to
-    the same directory would conflict on prev_hash.
+Each line carries ``prev_hash`` (GENESIS for the first line) and
+``hash = sha256(canonical(line without hash/mac))``; when a chain key is set it
+also carries ``mac = HMAC-SHA256(key, hash)`` so a valid chain cannot be
+recomputed without the key. Unchained rows are valid only as a contiguous
+leading legacy prefix; the chain assumes a single writer process.
 """
 from __future__ import annotations
 
@@ -93,7 +76,7 @@ def _repair_tail(path: Path) -> None:
 
 
 def append_record(path, record: dict) -> None:
-    """线程安全追加一行 JSONL：先修复尾部残行，再写入并 fsync。"""
+    """线程安全追加一行 JSONL；先截断尾部残行，再写入并 fsync。"""
     p = Path(path)
     line = json.dumps(record, ensure_ascii=False, default=str) + "\n"
     with _APPEND_LOCK:
@@ -109,11 +92,9 @@ def append_record(path, record: dict) -> None:
 
 
 def tail_hash(path) -> str:
-    """读文件最后一条带 hash 的记录的 hash;不存在/空/无链 → GENESIS。
+    """读最后一条带 hash 的记录；缺失/空/无链返回 GENESIS。
 
-    倒着找而不是顺着读:审计文件可能很长,重启续链只需要最后一行;
-    尾部若有写一半的残行(进程被杀),跳过继续往前找。
-    legacy(无 hash)前缀不会被当作链尾。
+    倒着找以支持大文件续链，并跳过进程被杀留下的尾部残行。
     """
     p = Path(path)
     try:
@@ -156,17 +137,7 @@ def tail_hash(path) -> str:
 
 
 def verify_detailed(path, key=None) -> dict:
-    """校验整条链并返回结构化结果,供接口/回放审计使用。
-
-    返回字段:
-      ok        是否通过
-      chained   已校验的带 hash 记录数
-      legacy    链前缀中无 hash 的 legacy 记录数
-      total     非空行总数(chained + legacy)
-      tail_hash 最后一条有效链记录的 hash(无则 GENESIS)
-      signed    本次校验是否启用 HMAC 密钥
-      message   失败原因(通过时为空串)
-    """
+    """校验整条链并返回结构化结果：ok/chained/legacy/total/tail_hash/signed/message。"""
     p = Path(path)
     key_bytes = chain_key(key)
     result = {
@@ -255,11 +226,7 @@ def verify_detailed(path, key=None) -> dict:
 
 
 def verify(path, key=None) -> tuple:
-    """校验整条链 → (ok, 已校验条数, 问题描述)。
-
-    问题描述为空串表示通过;不通过时给出「第几行 + 断在哪」,便于人工定位。
-    legacy 前缀不计入已校验条数,但会在 verify_detailed 的 legacy 字段单独报告。
-    """
+    """校验整条链 → (ok, 已校验条数, 问题描述)；legacy 前缀不计入已校验条数。"""
     d = verify_detailed(path, key=key)
     return d["ok"], d["chained"], d["message"]
 
