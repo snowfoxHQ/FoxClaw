@@ -131,6 +131,14 @@ def test_attach_blocks_secret_skill_dict_and_allows_normal_skill():
                   "requires_audit": False}})
     assert res2.blocked is False
 
+    local = EdgeCloudRouter(_executor("local"), policy="performance")
+    hooks2 = HookManager()
+    local.attach(hooks2)
+    res3 = hooks2.fire("before_tool_call", "audit_report", {
+        "skill": {"id": "audit_report", "secret_ref": "",
+                  "requires_audit": True}})
+    assert res3.blocked is True
+
 
 def test_attach_writes_decision_to_thoughtchain(tmp_path):
     from foxclaw.core.thought_chain import ThoughtChain, ThoughtNode

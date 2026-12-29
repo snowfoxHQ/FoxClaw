@@ -221,8 +221,11 @@ class EdgeCloudRouter:
         return d
 
     def route(self, ctx: StepContext, skill=None) -> StepDecision:
+        from types import SimpleNamespace
         did = uuid.uuid4().hex[:16]
         cap = self.capability_view.snapshot() if self.capability_view is not None else None
+        if isinstance(skill, dict):
+            skill = SimpleNamespace(**skill)
 
         def _sf(name: str, default=""):
             if isinstance(skill, dict):

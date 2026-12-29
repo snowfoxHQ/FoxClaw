@@ -93,9 +93,10 @@ class McpStore:
                 out: list = []
                 for s in servers:
                     entry = dict(s)
-                    had_headers = bool(entry.pop("headers", None))
+                    had_headers = bool(entry.get("headers"))
                     entry.pop("headers_kr", None)
-                    if had_headers:
+                    if had_headers and not entry.get("headers_ref"):
+                        entry.pop("headers", None)
                         print("[McpStore] ⚠ MCP headers 不落主进程配置(fail-closed);"
                               "凭证须经守门人 mcp_register 注入,调用走 mcp_call 代执行。",
                               file=sys.stderr, flush=True)

@@ -97,6 +97,11 @@ class ServeExecutionClient :
             {"contract_id":cid },
             f"执行回报结果不确定({type (exc ).__name__ })；证据已保留,未自动重试")
         status =str (data .get ("status")or "unknown")
-        self .journal .finish_report (cid ,status ,str (data .get ("reason")or ""))
+        finished =self .journal .finish_report (cid ,status ,str (data .get ("reason")or ""))
+        if not finished :
+            return ServeResult (
+            "execution_uncertain",ServeCategory .EXECUTION_UNCERTAIN ,
+            {"contract_id":cid },
+            "执行回报结果已返回但日志状态落盘失败，未自动重试")
         return ServeResult (status ,self ._category (status ),data ,
         str (data .get ("reason")or ""))
