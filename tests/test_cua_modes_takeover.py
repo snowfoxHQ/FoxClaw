@@ -63,12 +63,12 @@ async def test_desktop_act_guide_and_background_and_drive():
             gate, act, action, args, rules=rules, confirms=broker, mode=mode,
             confirmed=confirmed, confirm_nonce=confirm_nonce, **kw)
 
-    # guide: 零注入，即使动作本来需确认
+    # guide: 不产生输入动作，即使动作本来需确认
     r = await call("mouse:click", {"x": 1, "y": 2}, mode=MODE_GUIDE)
     assert r["ok"] is False and r["denied"] is True and r["mode_blocked"] is True
     assert calls == []
 
-    # dry_run: 零注入，展示将执行/需确认状态
+    # dry_run: 不产生输入动作，展示将执行/需确认状态
     r = await call("ui:locate", {"locator": {"index": 0}}, mode=MODE_DRY_RUN)
     assert r["ok"] is True and r["dry_run"] is True and r["executed"] is False
     assert r["would_execute"] is True and calls == []

@@ -1,16 +1,8 @@
-"""防漂移门禁(FoxClaw 架构宪章 ,机器层防线)。
+"""防漂移门禁：把架构约束中可自动验证的部分钉成测试。
 
-宪章:foxduet/docs/FoxClaw-架构宪章.md。本文件把宪章里能自动验证的部分
-钉成测试,三层中最容易漏的两层:
-
-- 默认值快照:治理开关 opt-in → default-on 的悄悄漂移(Hestia 化最常见入口)。
- 改默认值必须有意更新本快照并在提交信息里写理由。
-- 冷启动回归(D01/D06):清空全部治理开关后,Local 核心路径仍完整可用 ——
- Serve/守门人/Broker 不是核心功能的强制依赖。
-- import 门禁(8):企业侧命名空间/重框架依赖不得进入 foxclaw。
-
- drift 判定问题:这是在增强个人智能体的能力,还是在增强管理个人智能体的
-平台的能力?测试红 = 你正在做后者。
+- 默认值快照：治理开关从 opt-in 漂到 default-on 必须有意更新快照并写理由。
+- 冷启动回归：清空治理开关后 Local 核心路径仍完整可用。
+- import 门禁：企业侧命名空间与重框架依赖不得进入 foxclaw。
 """
 from __future__ import annotations
 
@@ -36,9 +28,9 @@ _GOVERNANCE_SWITCHES = [
     # FOXCLAW_CRED_VAULT_KEY 是部署注入的主密钥(非治理开关),不入快照。
 ]
 
-# 企业侧命名空间/重框架依赖:出现即为架构违例(8)。按需扩充。
+# 企业侧命名空间/重框架依赖：出现即违例。
 _FORBIDDEN_IMPORT_ROOTS = [
-    "foxduet",      # 企业侧治理本体(双模的 Serve 侧),foxclaw 只允许薄 client 且经懒加载的独立实现
+    "foxduet",      # 企业侧治理本体，foxclaw 只允许懒加载的薄 client
     "kubernetes",     # 企业基础设施
     "celery",         # 企业任务调度
     "ldap",           # 企业目录服务
@@ -107,10 +99,9 @@ def _iter_py_files():
 
 
 def test_no_enterprise_namespace_imports():
-    """foxclaw 核心不得 import 企业侧命名空间(D01 的静态形态)。
+    """foxclaw 核心不得 import 企业侧命名空间。
 
-    Serve 接入应做成:foxclaw 侧独立薄 client + 懒加载,或经 HTTP 边界,
-    而不是把 foxduet 包作为依赖引入。
+    Serve 接入应是独立薄 client 加懒加载，或经 HTTP 边界，而不是引入 foxduet 依赖。
     """
     offenders = []
     for py in _iter_py_files():

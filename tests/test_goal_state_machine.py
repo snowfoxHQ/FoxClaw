@@ -54,7 +54,7 @@ def test_budget_exhaustion_auto_pauses_and_resume_continuation():
     assert store.get(gid)["status"] == "paused"
     assert store.get(gid)["pause_reason"] == "budget_exhausted"
 
-    # 预算耗尽不能靠 resume 绕过，只能明确放弃或延长预算
+    # 预算耗尽不能靠 resume 恢复，只能明确放弃或延长预算
     assert store.resume(gid)["code"] == "budget_exhausted"
     assert store.get(gid)["status"] == "abandoned"
 
@@ -96,7 +96,7 @@ def test_daily_plan_stall_detection_and_proactive_integration():
         clock=clock, jobs=jobs, checks=checks, heartbeat_seconds=3600,
         notifier=lambda text, target: sent.append(text) or True,
     )
-    # 08:00 cron 出当日计划
+    # 08:00 cron 触发当日计划
     out = sched.tick(datetime(2026, 12, 25, 8, 0))
     assert out["cron_runs"] and out["cron_runs"][0]["output"]["status"] == "notify"
     assert "写年度报告" in sent[-1]

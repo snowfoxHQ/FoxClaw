@@ -326,7 +326,7 @@ def test_agent_input_suppression_resyncs_pointer_baseline():
     with mon.agent_input():
         state["cursor"] = (400, 400)
         state["keys"].add(0x01)
-        assert mon.poll_once() is None  # Agent 注入期间不判定人类接管
+        assert mon.poll_once() is None  # Agent 输入期间不判定人类接管
     state["keys"].clear()
     assert mon.poll_once() is None  # 基线已同步，Agent 自己的位移不误触发
     assert ctrl.is_cancelled() is False

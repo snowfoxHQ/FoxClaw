@@ -58,7 +58,7 @@ def test_per_card_opt_in_and_grade_mapping():
     assert state.interval >= 1
     assert 0.0 <= state.mastery <= 1.0
 
-    # 切回 SM-2 仅影响后续复习,FSRS 状态保留
+    # 切回 SM-2 仅影响之后复习，FSRS 状态保留
     sr.review(state, 4, algorithm="sm2")
     assert state.signals["fsrs_stability"] == DEFAULT_PARAMETERS[3]
     assert state.ease_factor == 2.5

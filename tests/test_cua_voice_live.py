@@ -247,7 +247,7 @@ async def test_live_default_mode_is_dry_run_and_confirmation_pauses():
     assert boundary.calls[0][2]["mode"] == "dry_run"
     assert out["status"] == "completed" and len(boundary.calls) == 2
 
-    # 确认暂停 + 后续工具调用不执行
+    # 确认暂停，其余工具调用不执行
     boundary2 = _Boundary({"mouse:click": lambda a, ar, kw: {
         "ok": False, "denied": True, "level": "confirm", "confirm_nonce": "n1",
         "decision_id": "d1"}})
@@ -260,7 +260,7 @@ async def test_live_default_mode_is_dry_run_and_confirmation_pauses():
     assert out["pending_actions"][0]["confirm_nonce"] == "n1"
     assert len(boundary2.calls) == 1
 
-    # 拒绝停止，不重试、不执行后续
+    # 拒绝后停止，不重试、不执行其余调用
     boundary3 = _Boundary({"mouse:click": {"ok": False, "denied": True,
                                            "level": "deny", "reason": "blocked"}})
     out = await session2.run(boundary3, prompt="t", mode="drive")

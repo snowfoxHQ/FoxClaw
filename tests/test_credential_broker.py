@@ -1,8 +1,4 @@
-"""凭证隔离 回归:Vault / Broker / 审计 / IPC(验收 + T 矩阵子集)。
-
-全部离线:http 用 httpx.MockTransport;IPC 用进程内回环 HTTP 服务器。
-基准文档:foxduet 仓库 docs/凭证隔离与受控使用机制开发基准.md(已冻结 v1.0)。
-"""
+"""凭证隔离：Vault / Broker / 审计 / IPC 集成测试（全部离线）。"""
 import json
 import os
 import subprocess

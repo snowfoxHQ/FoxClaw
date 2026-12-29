@@ -83,7 +83,7 @@ def _msg(decision_id):
 
 
 def test_end_to_end_attached_decision_id_is_granted(tmp_path):
-    """修复前 request.decision_id 恒为空,合法 proof 必被误拒。"""
+    """随请求附带合法 decision_id 的 proof 应被授予。"""
     out = _handle_authorize(_msg("d-123"), _broker(tmp_path))
     assert out["decision"] == "GRANTED"
 

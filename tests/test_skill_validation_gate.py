@@ -82,7 +82,7 @@ def test_markdown_store_rejects_tampered_and_retired(tmp_path):
     store.load(reg2, ledger=ledger)
     assert reg2.get(skill.id) is not None
 
-    # 篡改正文（含注入）后重启加载 → 拒绝
+    # 篡改正文后重启加载 → 拒绝
     import json
     path = tmp_path / "markdown_skills.json"
     data = json.loads(path.read_text(encoding="utf-8"))

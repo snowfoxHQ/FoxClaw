@@ -132,7 +132,7 @@ def test_prepare_fails_closed_without_confirms():
 
 
 def test_execute_without_confirmation_is_denied():
-    """P0-01 回归:prepare 后只带 plan_id 直接 execute 必须拒绝。"""
+    """prepare 后只带 plan_id 直接 execute 必须拒绝。"""
     act, calls = _act_log()
     ops = [{"action": "invoke", "locator": {"index": 1}}]
     b, confirms, prep = _prepare(act, ops)
@@ -199,7 +199,7 @@ def test_execute_rejects_expired_nonce():
 
 
 def test_execute_still_respects_policy_deny():
-    """整批确认不等于绕过默认拒绝:shell/删除仍被 policy_gate 拦。"""
+    """整批确认不放行默认拒绝的动作：shell/删除仍被 policy_gate 拦。"""
     b = BatchPlanBroker()
     confirms = ConfirmationBroker()
     act, calls = _act_log()

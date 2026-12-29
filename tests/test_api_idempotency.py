@@ -1,4 +1,4 @@
-"""P2-R4-01：/api/task 与 /api/ahs/run 请求幂等。"""
+"""请求幂等：/api/task 与 /api/ahs/run 重复提交不重复执行。"""
 from __future__ import annotations
 
 import os

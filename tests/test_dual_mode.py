@@ -1361,7 +1361,7 @@ def test_loop_detector_factory_injected ():
     assert len (made )==2
 
 
-# ── P5-4：运行时执行模式切换 + 第 8 Tool 反查 ───────────────────────────
+# 运行时执行模式切换与幂等键反查
 
 
 def test_runtime_mode_switch_requires_two_distinct_principals ():

@@ -49,7 +49,7 @@ def test_save_cleans_legacy_keyring_entries(monkeypatch, tmp_path):
 
 
 def test_legacy_plaintext_headers_still_read_until_c7(tmp_path):
-    """C7 边界:历史明文读取本次不动。"""
+    """历史明文 headers 仍按兼容路径读取。"""
     (tmp_path / "mcp_servers.json").write_text(json.dumps({"servers": [
         {"id": "s1", "url": "https://x",
          "headers": {"Authorization": "Bearer LEGACY"}}]}), encoding="utf-8")

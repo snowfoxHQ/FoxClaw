@@ -269,7 +269,7 @@ def test_recovery_status_http_is_live(tmp_path) -> None:
             os.environ["FOXCLAW_API_KEY"] = previous_key
 
 
-# ---------- P2-R2:恢复所有权(原子认领 + token 绑定 + 执行期校验) ----------
+# 恢复所有权：原子认领、token 绑定与执行期校验
 
 def _claim_only_agent(rec):
     ns = types.SimpleNamespace(AGENT_ID="base", _recovery=rec)
@@ -518,7 +518,7 @@ def test_recovery_status_http_exposes_claims_without_token(tmp_path) -> None:
             os.environ["FOXCLAW_API_KEY"] = previous_key
 
 
-# ---------- R4-03:恢复与执行键归属 ----------
+# 恢复与执行键归属
 
 def test_resume_rejects_missing_and_cross_subject_task(tmp_path) -> None:
     rec = RestartRecovery(str(tmp_path / "r403.jsonl"), fsync=False)

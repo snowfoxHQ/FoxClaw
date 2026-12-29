@@ -159,7 +159,7 @@ def test_finance_daily_brief_jobs_use_real_reconcile(tmp_path):
     assert out and out["severity"] == "high" and "异常消费" in out["text"]
     signals = checks[0][1]()
     assert signals and signals[0]["fingerprint"] == out["fingerprint"]
-    # 新增一条高风险待办后巡检指纹随之变化
+    # 添加一条高风险待办后巡检指纹变化
     from foxclaw.finance.daily_brief import _make_item
     item = _make_item("review_anomaly", "high", "异常消费", "测试", {"entity": "extra"},
                       {"action": "review_only"})

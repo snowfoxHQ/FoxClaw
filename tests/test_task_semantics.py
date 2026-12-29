@@ -371,7 +371,7 @@ def test_agent_attaches_opt_in_contract_without_changing_boundaries():
             "verified", "unverified", "failed", "")
         assert r["task_context"]["constraints"] == cons
 
-        # 默认关：不注入 task_contract，行为保持
+        # 默认关时不附加 task_contract，行为不变
         r2 = asyncio.run(os_.finance.run_task("整理今天的笔记"))
         assert "task_contract" not in r2
     finally:

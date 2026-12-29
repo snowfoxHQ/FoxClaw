@@ -119,7 +119,7 @@ def test_store_load_restores_credentials_from_secure_store(monkeypatch, tmp_path
     assert sp.secret_ref == REF
 
 
-# ── P0-02-01A: 凭证持久化结果可感知 ──
+# 凭证持久化结果可感知
 
 def test_save_reports_full_persistence(monkeypatch, tmp_path):
     monkeypatch.setattr(_secrets, "store", lambda name, key: True)

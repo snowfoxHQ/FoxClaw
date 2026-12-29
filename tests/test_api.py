@@ -94,7 +94,7 @@ def test_api():
 
 
 def test_execution_mode_endpoint(monkeypatch):
-    """P5-4：运行时切换端点双人确认、管理员 token fail-closed。"""
+    """运行时切换端点需双人确认，管理员 token fail-closed。"""
     from foxclaw.api import app
 
     monkeypatch.delenv("FOXCLAW_API_KEY", raising=False)

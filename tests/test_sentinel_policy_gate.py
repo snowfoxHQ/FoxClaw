@@ -1,8 +1,7 @@
-"""P1-02-1: PolicyGate 与真实 SentinelClient 的参数契约集成测试。
+"""PolicyGate 与真实 SentinelClient 的参数契约集成测试。
 
-Guardian 开启时 PolicyGate 的 action_evaluator 是 SentinelClient.evaluate;
-关闭时是 skills.permission.evaluate。两条路径必须给出同一套授权语义:
-pre_approved 仅影响 Stage 4,destructive/deny/taint 门槛不放宽,tier 不丢失。
+Guardian 开启时 action_evaluator 是 SentinelClient.evaluate，关闭时是
+skills.permission.evaluate；两条路径必须给出同一套授权语义。
 """
 from __future__ import annotations
 

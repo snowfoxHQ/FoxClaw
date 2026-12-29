@@ -47,7 +47,7 @@ def test_uia_baseline_then_delta_with_stable_refs():
     assert same["mode"] == "delta" and same["items"] == [] and same["unchanged"] == 2
     assert same["baseline_frame_id"] == first["baseline_frame_id"]
 
-    # 改名 + 新增 + 移除，且索引整体后移 → 稳定引用不变
+    # 改名、增删且索引后移，稳定引用不变
     changed = cache.update("uia", _uia(
         {"name": "占位", "automation_id": "btn.placeholder"},
         {"name": "确认", "automation_id": "btn.ok"},
