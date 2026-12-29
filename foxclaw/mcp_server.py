@@ -134,9 +134,46 @@ def build_foxclaw_mcp(os_getter, expose_agents: bool = False) -> FastMCP:
             ku = hkc.container.graph_store.get(str(ku_id or "")[:200])
             if ku is None:
                 return {"error": "not_found"}
+            extra = getattr(ku, "extra", None) or {}
+            ku_type = str(getattr(getattr(ku, "ku_type", None), "value", "") or getattr(ku, "ku_type", ""))
+            cs_raw = getattr(ku, "claim_status", None)
+            claim_status = str(getattr(cs_raw, "value", cs_raw) or extra.get("claim_status", "") or "")
+            if ku_type == "Claim" and not claim_status:
+                claim_status = "pending"
+            sources = list(getattr(ku, "sources", []) or [])
+            supports = list(getattr(ku, "supports", []) or [])
+            contradicts = list(getattr(ku, "contradicts", []) or [])
+            ev_ids = []
+            for eid in supports + sources:
+                if eid and eid not in ev_ids:
+                    ev_ids.append(eid)
+            evidence = []
+            for eid in ev_ids[:5]:
+                ev = hkc.container.graph_store.get(eid)
+                if ev is None:
+                    continue
+                st = getattr(ev, "source_type", "")
+                evidence.append({
+                    "ku_id": ev.ku_id, "name": getattr(ev, "name", ""),
+                    "source": getattr(ev, "source", ""),
+                    "source_type": getattr(st, "value", str(st or "")),
+                    "summary": getattr(ev, "summary", ""),
+                })
             return {"id": getattr(ku, "ku_id", ku_id), "name": getattr(ku, "name", ""),
-                    "summary": getattr(ku, "summary", ""), "type": str(getattr(ku, "ku_type", "")),
-                    "domain": getattr(ku, "domain", ""), "tags": list(getattr(ku, "tags", []) or [])}
+                    "summary": getattr(ku, "summary", ""), "type": ku_type,
+                    "claim_status": claim_status,
+                    "epistemic_confidence": (getattr(ku, "confidence", None)
+                                             if ku_type == "Claim" else None),
+                    "relevance_score": None,
+                    "source_text": (getattr(ku, "source_text", "")
+                                    or extra.get("source_text", "") or ""),
+                    "source_location": dict(extra.get("source_location") or {}),
+                    "sources": sources, "supports": supports,
+                    "contradicts": contradicts,
+                    "conflict_refs": list(getattr(ku, "conflict_refs", []) or []),
+                    "evidence": evidence,
+                    "domain": getattr(ku, "domain", ""),
+                    "tags": list(getattr(ku, "tags", []) or [])}
         except Exception:
             return {"error": "internal error"}
 
