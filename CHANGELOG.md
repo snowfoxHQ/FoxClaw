@@ -17,6 +17,7 @@ Chinese version: [CHANGELOG_CN.md](CHANGELOG_CN.md).
 - **Execution-mode protection**: switching execution modes requires explicit confirmation, takes effect without restarting or interrupting running tasks, and never relaxes restrictions for audited operations.
 - **Reliable recovery and idempotency**: interrupted-task status is visible in real time; resumed work stays bound to its requester; repeated requests are deduplicated and conflicting requests are rejected instead of causing duplicate execution.
 - **Truthful results**: verification status is based on actual execution evidence, and tasks without sufficient evidence are marked incomplete or partial. Execution steps, verification results and delivery state are visible in the chat view.
+- **Security and reliability fixes**: fixed several security and reliability issues across authorization, credential handling, recovery, audit, local storage concurrency and the web interface.
 
 **Computer use**
 
@@ -25,13 +26,22 @@ Chinese version: [CHANGELOG_CN.md](CHANGELOG_CN.md).
 - **Desktop capabilities**: screen capture supports regions and target windows, UI Automation can target a specific window, mouse drag supports start-to-end coordinates, and keyboard shortcuts cover more combinations.
 - **Lower-overhead operation**: common actions such as scrolling, pagination, zooming, tab switching, clicking and typing can be issued directly without a model call; screen reads can return only later changes and wait for expected text or controls before continuing. Optional push-to-talk voice input uses a local speech-to-text service and is off by default; live preview is also off by default and keeps every action under the same mode, confirmation and audit rules.
 
+**Memory, goals and proactive assistance**
+
+- **Memory sovereignty**: you can view, edit and delete learned profile facts with their sources; nightly consolidation keeps only facts that pass privacy and admission checks, and flags stale candidates.
+- **Cross-day goals**: long-running goals track checkpoints, budgets and progress; resuming a paused goal includes a continuation note with completed steps, the next step and remaining budget; stalled or over-budget goals are surfaced in proactive checks.
+- **Proactive assistance**: optional local suggestions and scheduled or periodic checks with quiet hours and duplicate suppression; outbound messages require your confirmation. Suggestions learn from your feedback — accept, dismiss, close, or ask for help — without treating a single dismissal as a permanent block.
+- **Skill validation**: markdown skills are validated at install; changed content must be re-validated, and retired skills are not reloaded.
+- **Spaced repetition**: choose SM-2 (default) or FSRS-6 scheduling per scheduler or per card.
+- **Optional edge-cloud collaboration**: off by default; cloud advice is advisory only and never grants permission, and sensitive content stays local.
+
 **Opt-in task understanding**
 
 - **Task summary (off by default)**: when enabled, a finished task's response includes a read-only summary of the goal, constraints, acceptance criteria, verification state and evidence sources. It only organizes information and never affects authorization or the final outcome.
 
 **Finance, agents and channels**
 
-- **Finance improvements**: finance graph export, category overspend tracing and read-only external reconciliation (reconciliation never writes back to the ledger).
+- **Finance improvements**: finance graph export, category overspend tracing, daily brief with an approval-gated follow-up queue, and read-only external reconciliation (reconciliation never writes back to the ledger).
 - **Agent collaboration**: shared task progress and situation summaries, cross-agent conclusion negotiation, overspend attribution, itinerary visit tracking and replanning, and review records based on actual answers.
 - **Opt-in channel confirmation replies**: messaging channels can confirm replies for pending actions only when enabled; each confirmation applies once and only to the corresponding action.
 - **Configuration guide**: added optional computer-use backend settings.
