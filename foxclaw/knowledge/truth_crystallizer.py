@@ -66,7 +66,11 @@ class TruthCrystallizer:
         evidence_refs = []
         if isinstance(verification, dict):
             st = str(verification.get("status") or "").strip().lower()
-            if verification.get("passed") is True or st in (
+            passed = verification.get("passed")
+            if passed is False:
+                verified = False
+                status = st or "failed"
+            elif passed is True or st in (
                     "pass", "passed", "ok", "verified", "success"):
                 verified = True
                 status = "verified"

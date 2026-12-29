@@ -279,23 +279,20 @@ class HKCContainer:
                 logger.warning("vector.remove_ku(%s) 失败: %s", ku_id, e)
             return
         ku_status = str(getattr(ku, "status", "active") or "active").lower()
-        if ku_status in ("superseded", "rejected", "deleted"):
-            # 历史/已删除不再召回；DISPUTED/PENDING 保留索引，由查询期状态语义控制
+        is_history = ku_status in ("superseded", "rejected")
+        if not is_history and getattr(ku, "ku_type", None) and \
+                getattr(ku.ku_type, "value", "") == "Claim":
+            extra = getattr(ku, "to_dict", lambda: {})().get("extra", {}) or {}
+            cs = str(extra.get("claim_status", "pending") or "pending").lower()
+            is_history = cs in ("superseded", "rejected")
+        if is_history:
+            # 历史 Claim 从向量移除(普通向量召回不命中)，但 BM25 保留以支持
+            # include_history=True 的历史查询。DISPUTED/PENDING 仍留在向量索引。
             try:
                 self.search.remove_ku(ku_id)
             except Exception as e:
                 logger.warning("vector.remove_ku(%s) 失败: %s", ku_id, e)
             return
-        # Claim 还要看 claim_status（仅历史状态移出索引）
-        if getattr(ku, "ku_type", None) and getattr(ku.ku_type, "value", "") == "Claim":
-            extra = getattr(ku, "to_dict", lambda: {} )().get("extra", {}) or {}
-            cs = str(extra.get("claim_status", "active") or "active").lower()
-            if cs in ("superseded", "rejected", "deleted"):
-                try:
-                    self.search.remove_ku(ku_id)
-                except Exception as e:
-                    logger.warning("vector.remove_ku(%s) 失败: %s", ku_id, e)
-                return
         # 4) / 5) / 5b)
         in_vector = ku_id in (self.search.vector._ku_ids or [])
         if not in_vector:

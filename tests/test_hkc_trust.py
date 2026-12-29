@@ -85,6 +85,15 @@ def test_search_status_semantics_and_evidence_fields(container):
     assert hit.supports == ["EVD_1"]
     assert hit.evidence[0]["ku_id"] == "EVD_1"
 
+    from hkc_core.models.enums import ClaimStatus
+    c.graph_store.patch_ku("C_ACT", extra={"claim_status": ClaimStatus.SUPERSEDED.value})
+    c._do_sync_ku("C_ACT")
+    after_default = {r.ku_id for r in c.search.search("Apple", mode="bm25", top_k=20)}
+    assert "C_ACT" not in after_default
+    after_history = {r.ku_id for r in c.search.search(
+        "Apple", mode="bm25", top_k=20, include_history=True)}
+    assert "C_ACT" in after_history
+
 
 def test_kee_history_claims_excluded_and_pending_boundaries(container):
     c = container
@@ -141,7 +150,9 @@ def test_dedup_keeps_retired_history_and_blocks_pending_into_active(container):
     c.graph_store.put(dup)
     c.kee.dedup.rebuild_index()
     hit = c.kee.dedup.check_and_merge(dup)
-    assert hit == "ACT"
+    assert hit is None
+    assert c.graph_store.get("DUP") is not None
+    assert c.graph_store.get("DUP").claim_status.value == "pending"
     act_after = c.graph_store.get("ACT")
     assert act_after.supports == ["EVD_1"]
     assert act_after.confidence == pytest.approx(0.8)
@@ -206,6 +217,8 @@ def test_augment_labels_pending_and_disputed_and_skips_history():
                               claim_status="superseded"),
         types.SimpleNamespace(ku_id="K4", name="预算当前规则", summary="当前有效",
                               claim_status="active"),
+        types.SimpleNamespace(ku_id="K5", name="预算未知规则", summary="状态缺失",
+                              ku_type="Claim", claim_status=""),
     ]
 
     class _HKC:
@@ -235,6 +248,7 @@ def test_augment_labels_pending_and_disputed_and_skips_history():
     ctx = out[0]["content"]
     assert "[候选/未验证]" in ctx
     assert "[有争议]" in ctx
+    assert "[状态未知]" in ctx
     assert "预算旧规则" not in ctx
     assert "预算当前规则" in ctx
 
@@ -269,6 +283,9 @@ def test_truth_crystallizer_provenance_and_unverified_stays_pending(container):
     assert meta_unverified["verification"]["verified"] is False
     meta_verified = hkc.calls[1][2]
     assert meta_verified["verification"]["verified"] is True
+    failed_meta = TruthCrystallizer._build_metadata({
+        "verification": {"passed": False, "status": "verified"}})
+    assert failed_meta["verification"]["verified"] is False
 
     # KDE 写入 metadata；未验证的高置信 Claim 即使 KEE 处理也必须保持 PENDING
     from hkc_kde.models import ExtractionResult, RawExtraction

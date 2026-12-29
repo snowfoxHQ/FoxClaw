@@ -75,8 +75,19 @@ class DirectClient(BaseClient):
             raise HKCNotFoundError(f"KU 不存在: {ku_id}")
         hits = self.c.search.search_neighbors(ku_id, max_depth=max_depth, top_k=top_k)
         return [
-            SearchHit(ku_id=h.ku_id, score=h.score, name=h.name,
-                      summary=h.summary, mode="graph")
+            SearchHit(
+                ku_id=h.ku_id, score=h.score, name=h.name,
+                summary=h.summary, mode="graph",
+                ku_type=getattr(h, "ku_type", "") or "",
+                claim_status=getattr(h, "claim_status", "") or "",
+                epistemic_confidence=getattr(h, "epistemic_confidence", None),
+                source_text=getattr(h, "source_text", "") or "",
+                sources=list(getattr(h, "sources", []) or []),
+                supports=list(getattr(h, "supports", []) or []),
+                contradicts=list(getattr(h, "contradicts", []) or []),
+                conflict_refs=list(getattr(h, "conflict_refs", []) or []),
+                evidence=list(getattr(h, "evidence", []) or []),
+            )
             for h in hits
         ]
 

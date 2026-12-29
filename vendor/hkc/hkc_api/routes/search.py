@@ -74,8 +74,19 @@ def search_neighbors(
     return {
         "ku_id": req.ku_id,
         "hits": [
-            {"ku_id": r.ku_id, "score": r.score,
-             "name": r.name, "summary": r.summary}
+            {
+                "ku_id": r.ku_id, "score": r.score,
+                "name": r.name, "summary": r.summary,
+                "ku_type": getattr(r, "ku_type", "") or "",
+                "claim_status": getattr(r, "claim_status", "") or "",
+                "epistemic_confidence": getattr(r, "epistemic_confidence", None),
+                "source_text": getattr(r, "source_text", "") or "",
+                "sources": list(getattr(r, "sources", []) or []),
+                "supports": list(getattr(r, "supports", []) or []),
+                "contradicts": list(getattr(r, "contradicts", []) or []),
+                "conflict_refs": list(getattr(r, "conflict_refs", []) or []),
+                "evidence": list(getattr(r, "evidence", []) or []),
+            }
             for r in results
         ],
     }

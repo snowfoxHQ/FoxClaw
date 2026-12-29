@@ -107,6 +107,19 @@ class KnowledgeDeduplicator:
             return True
         return str(ver.get("status", "")).lower() in ("verified", "pass", "passed", "ok")
 
+    @classmethod
+    def _claim_merge_blocked(cls, existing_ku, new_ku) -> bool:
+        """未验证 PENDING 证据不得并入 ACTIVE；历史 Claim 不作为合并目标。"""
+        if (getattr(getattr(existing_ku, "ku_type", None), "value", "") != "Claim"
+                or getattr(getattr(new_ku, "ku_type", None), "value", "") != "Claim"):
+            return False
+        ex_status = cls._claim_status_value(existing_ku)
+        new_status = cls._claim_status_value(new_ku)
+        if ex_status not in ("active", "pending"):
+            return True
+        return (ex_status == "active" and new_status == "pending"
+                and not cls._claim_verified(new_ku))
+
     # ── 核心:查重 + 合并 ─────────────────────────────────────
 
     # 来源层级结构节点的标记 tag(与 hkc_kde/packager.py 约定一致):
@@ -168,6 +181,9 @@ class KnowledgeDeduplicator:
                     for k in keys:
                         self._index[k] = new_id
                 return None
+            if self._claim_merge_blocked(existing_ku, new_ku):
+                # 不合并也不删除新候选：保留为 PENDING，交由 KEE 后续裁决/人工确认
+                return None
 
             try:
                 merged = self._merge_fn(existing_ku, new_ku)
@@ -211,17 +227,8 @@ class KnowledgeDeduplicator:
         合并后去重,并按新增证据数微调置信度(每条 +0.02,上限 0.98;
         Fact 置信度固定 1.0 不动)。
         """
-        # Claim 去重合并边界：未验证 PENDING 证据不得并入 ACTIVE 作为独立支持；
-        # 历史状态 Claim 不作为普通合并目标。
-        if (getattr(getattr(existing_ku, "ku_type", None), "value", "") == "Claim"
-                and getattr(getattr(new_ku, "ku_type", None), "value", "") == "Claim"):
-            ex_status = self._claim_status_value(existing_ku)
-            new_status = self._claim_status_value(new_ku)
-            if ex_status not in ("active", "pending"):
-                return False
-            if (ex_status == "active" and new_status == "pending"
-                    and not self._claim_verified(new_ku)):
-                return False
+        if self._claim_merge_blocked(existing_ku, new_ku):
+            return False
 
         added = 0
 

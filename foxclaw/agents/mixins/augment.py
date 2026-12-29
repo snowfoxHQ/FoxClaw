@@ -49,10 +49,13 @@ class AugmentMixin:
                 if cs in ("superseded", "rejected", "deleted"):
                     continue
                 tag = ""
+                ku_type = str(getattr(h, "ku_type", "") or "")
                 if cs == "pending":
                     tag = "[候选/未验证] "
                 elif cs == "disputed":
                     tag = "[有争议] "
+                elif ku_type == "Claim" and cs != "active":
+                    tag = "[状态未知] "
                 rendered.append(f"- {tag}{h.name}: {h.summary}")
             if not rendered:
                 return messages

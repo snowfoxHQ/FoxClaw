@@ -74,7 +74,7 @@ class HybridSearch:
     # 普通检索默认排除的状态（历史/已删除/争议）；PENDING 保留但带状态标记
     _INACTIVE_STATUSES = {"superseded", "rejected", "deleted", "disputed"}
     _HISTORY_STATUSES = {"superseded", "rejected", "deleted"}
-    _INDEX_EXCLUDED_STATUSES = {"superseded", "rejected", "deleted"}
+    _INDEX_EXCLUDED_STATUSES = {"deleted"}
 
     def search(
         self,
@@ -120,13 +120,20 @@ class HybridSearch:
         max_depth: int = 2,
         top_k:     int = 20,
         rel_types: list[str] | None = None,
+        include_disputed: bool = False,
+        include_history: bool = False,
     ) -> list[SearchResult]:
-        """从指定 KU 出发做图谱邻居展开。"""
+        """从指定 KU 出发做图谱邻居展开，默认按状态语义过滤并补全字段。"""
         with self._lock:
             graph_results = self.graph.search_neighbors(
                 ku_id, max_depth=max_depth, top_k=top_k, rel_types=rel_types
             )
-            return [self._graph_to_search(r) for r in graph_results]
+            results = [self._graph_to_search(r) for r in graph_results]
+            return self._filter(
+                results, "", None, True,
+                include_disputed=include_disputed,
+                include_history=include_history,
+            )[:top_k]
 
     def find_path(self, from_id: str, to_id: str) -> list[str]:
         """两 KU 间最短路径。"""
@@ -284,7 +291,7 @@ class HybridSearch:
             is_claim = ku_type == "Claim"
             extra = getattr(ku, "extra", None) or {}
             claim_status = (
-                str(extra.get("claim_status", "active") or "active").lower()
+                str(extra.get("claim_status", "pending") or "pending").lower()
                 if is_claim else ""
             )
             if exclude_inactive:
@@ -376,7 +383,7 @@ class HybridSearch:
         filtered = []
         for k in active:
             if k.ku_type.value == "Claim":
-                cs = str(k.to_dict().get("extra", {}).get("claim_status", "active")).lower()
+                cs = str(k.to_dict().get("extra", {}).get("claim_status", "pending")).lower()
                 if cs in self._INDEX_EXCLUDED_STATUSES:
                     continue
             filtered.append(k)
