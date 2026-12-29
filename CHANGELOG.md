@@ -4,6 +4,21 @@ Changes from the first public release 0.1.0 to the current version, newest first
 
 Chinese version: [CHANGELOG_CN.md](CHANGELOG_CN.md).
 
+## 0.2.2 — 2026-12-29
+
+**Knowledge trust**
+
+- **Visible knowledge status**: knowledge entries are marked as active, candidate, disputed, superseded or rejected; candidate, disputed and historical knowledge is never injected as established fact, and historical knowledge is excluded from ordinary retrieval by default while remaining queryable on demand.
+- **Sources and evidence are traceable**: search results include knowledge sources, evidence references, supporting/contradicting relationships and source fragment locations, so you can check why a piece of knowledge should be trusted.
+- **Relevance is separate from confidence**: a search ranking score only reflects relevance to the current query and no longer stands in for the knowledge's own confidence; when no independent confidence exists, the ranking score is not substituted.
+- **Unverified execution results stay candidates**: truths produced by task execution record their source and verification state; content with only an execution record and no verification does not become active knowledge automatically.
+
+**File-ingestion integrity**
+
+- **Partial success is visible**: file ingestion clearly distinguishes complete success, partial success, failure and skipped/duplicate; the interface reports partial or failed ingestion and whether it can be resumed.
+- **Chunk-level resume and completion**: after hitting the chunk cap, an extraction failure or an interruption, re-uploading the same file processes only the remaining chunks without re-extracting completed ones; re-uploading a fully ingested file is still rejected.
+- **Position-level traceability**: knowledge can be traced back to the original document and the specific fragment, section or page when the source provides one.
+
 ## 0.2.1 — 2026-12-29
 
 **Safer credentials and untrusted content**

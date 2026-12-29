@@ -180,7 +180,7 @@ Leave it unset if you do not need semantic precision (defaults to `stub` pseudo-
 
 ### How much can I ingest at once?
 
-**The limits are hard — exceeding them returns an error, never a silent truncation:**
+**Limits are enforced explicitly — input over a hard limit returns an error, and chunk-cap overflow is reported as partial instead of silent truncation:**
 
 | Entry point | Limit | On overflow |
 |---|---|---|
@@ -228,11 +228,20 @@ Token ratio: **~4k input + 2k output tokens per 10k characters** — multiply by
 
 > Costs are rough order-of-magnitude estimates at DeepSeek list prices.
 
-**Why not raise it (especially not to 0):** uploads accept up to 20 MB. With no cap, one accidental upload runs in the background for most of a day while billing the whole time, with no checkpoint or rollback. The default exists to stop obviously unreasonable volumes up front.
+**Why not raise it (especially not to 0):** uploads accept up to 20 MB. With no cap, one accidental upload runs in the background for most of a day while billing the whole time. The default exists to stop obviously unreasonable volumes up front.
 
 **Why not shrink it either:** past the cap a pass processes the next N chunks and marks the rest partial. Re-uploading the same file resumes from the remaining chunks and skips completed ones; only a fully ingested file is rejected as duplicate. 800 chunks leaves enough headroom that ordinary documents never hit the cap.
 
 **If you genuinely need a whole book**, raise the cap for that one ingest and set it back to 800 afterwards. A "document too large" warning in the log means only part of the file was processed; re-upload the same file to continue.
+
+### Knowledge status, sources and ingestion integrity
+
+- **Knowledge status**: entries carry an explicit status. Active knowledge is usable as current knowledge; candidate (awaiting verification), disputed, superseded and rejected entries are clearly marked and are not injected as established facts. Superseded and rejected history is excluded from ordinary retrieval by default and remains queryable on demand.
+- **Sources and evidence**: search results include the knowledge source, evidence references, supporting/contradicting relationships and source fragment location (section, page or chunk index when available), so you can verify why a piece of knowledge should be trusted.
+- **Relevance is not confidence**: a search ranking score reflects relevance to the current query, not how trustworthy the knowledge itself is; when no independent confidence exists, the ranking score is not used as a substitute.
+- **Unverified execution results stay candidates**: truths crystallized from task execution record their source and verification state; content backed only by an execution record is a candidate and does not become active knowledge directly.
+- **Ingestion integrity**: file ingestion distinguishes complete success, partial success, failure and skipped/duplicate. Partial or failed ingestion keeps progress for completed chunks, and re-uploading the same file only completes the missing chunks. Re-uploading a fully ingested file is still rejected with `409`.
+- **Position traceability**: knowledge can be traced to the original document and specific fragment location; source text remains reference material and does not turn model conclusions into verified facts.
 
 ## Memory isolation
 

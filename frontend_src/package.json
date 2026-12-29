@@ -1,7 +1,7 @@
 {
   "name": "foxclaw-deck-next",
   "private": true,
-  "version": "0.2.1",
+  "version": "0.2.2",
   "type": "module",
   "description": "Foxclaw Deck v3 - Vue 3 rendering layer (builds into frontend/v3)",
   "scripts": {
