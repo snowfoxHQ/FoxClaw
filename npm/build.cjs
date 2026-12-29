@@ -37,6 +37,7 @@ const SKIP_PATTERNS = [
   /^foxclaw\/web(\/|$)/,                         // wheel 专用前端副本,与 frontend/ 重复
   /^dist[_-]/,                                   // 本地临时产物目录(如 dist_ui_test),别混进包
   /^frontend_src\/node_modules(\/|$)/,
+  /^\.verify_tmp(\/|$)/,                         // 本地验证临时产物
   /^docs\/internal(\/|$)/,                       // 内部文档
   /^docs\/reports(\/|$)/,                        // 审计报告
   /^docs\/superpowers(\/|$)/,                    // 设计稿/计划
