@@ -18,6 +18,7 @@ import threading
 
 from .models import ExtractionResult
 from .relation_disc import RelationshipDiscovery
+from hkc_core.models.enums import SourceType
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +76,27 @@ class KUPackager:
                     out[key] = val
             return out
 
+        def _item_extra(item: dict) -> dict:
+            ex = _meta_extra()
+            loc = {}
+            for out_k, in_k in (
+                ("chunk_id", "_chunk_id"), ("chunk_index", "_chunk_index"),
+                ("char_start", "_char_start"), ("char_end", "_char_end"),
+                ("page_start", "_page_start"), ("page_end", "_page_end"),
+                ("section", "_source_hint"),
+            ):
+                val = item.get(in_k)
+                if val not in (None, ""):
+                    loc[out_k] = val
+            if loc:
+                loc["doc_id"] = result.doc_id
+                if source_id:
+                    loc["source"] = source_id
+                if content_hash:
+                    loc["content_hash"] = content_hash
+                ex["source_location"] = loc
+            return ex
+
         new_kus = []
         # 需要在 Evidence 就绪后回连来源的知识 KU(③ KU←Evidence 链闭环)
         # 分两类:entity 用 MENTIONS 关系;concept/fact 填入 sources 字段。
@@ -97,7 +119,7 @@ class KUPackager:
                 entity_type = etype,
                 aliases     = item.get("aliases", []),
                 source_text = item.get("_src", ""),   # 原文段落
-                extra       = _meta_extra(),
+                extra       = _item_extra(item),
             )
             new_kus.append(ku)
             entities_to_link.append(ku)
@@ -112,7 +134,7 @@ class KUPackager:
                 definition  = item.get("definition", ""),
                 summary     = item.get("definition", ""),
                 source_text = item.get("_src", ""),   # 原文段落
-                extra       = _meta_extra(),
+                extra       = _item_extra(item),
             )
             new_kus.append(ku)
             sourced_to_link.append(ku)
@@ -130,7 +152,7 @@ class KUPackager:
                 source_ref  = "",
                 summary     = stmt,
                 source_text = item.get("_src", ""),   # 原文段落
-                extra       = _meta_extra(),
+                extra       = _item_extra(item),
             )
             new_kus.append(ku)
             sourced_to_link.append(ku)
@@ -161,6 +183,9 @@ class KUPackager:
                 )
                 if content_hash:
                     ku.extra["content_hash"] = content_hash
+                ku.extra["doc_id"] = result.doc_id
+                if source_title:
+                    ku.extra["source_title"] = source_title
             evd_kus.append(ku)
             if not evd_reused:
                 new_kus.append(ku)
@@ -221,7 +246,7 @@ class KUPackager:
                 supports     = [e.ku_id for e in evd_kus],
                 summary      = stmt,
                 source_text  = item.get("_src", ""),   # 原文段落
-                extra        = _meta_extra(),
+                extra        = _item_extra(item),
             )
             claim_kus.append(ku)
             new_kus.append(ku)
@@ -334,8 +359,7 @@ class KUPackager:
             logger.info("新建合集节点: %s (%s)", collection, ku.ku_id)
             return ku
 
-    def _guess_source_type(self, source: str) -> "SourceType":
-        from hkc_core.models.enums import SourceType
+    def _guess_source_type(self, source: str) -> SourceType:
         s = source.lower()
         if s.startswith("http"):
             return SourceType.WEB

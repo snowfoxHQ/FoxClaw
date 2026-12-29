@@ -51,6 +51,7 @@ def search(
                 contradicts=list(getattr(r, "contradicts", []) or []),
                 conflict_refs=list(getattr(r, "conflict_refs", []) or []),
                 evidence=list(getattr(r, "evidence", []) or []),
+                source_location=dict(getattr(r, "source_location", {}) or {}),
             )
             for r in results
         ],
@@ -86,6 +87,7 @@ def search_neighbors(
                 "contradicts": list(getattr(r, "contradicts", []) or []),
                 "conflict_refs": list(getattr(r, "conflict_refs", []) or []),
                 "evidence": list(getattr(r, "evidence", []) or []),
+                "source_location": dict(getattr(r, "source_location", {}) or {}),
             }
             for r in results
         ],

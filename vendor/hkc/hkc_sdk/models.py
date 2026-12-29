@@ -62,6 +62,7 @@ class SearchHit:
     contradicts: list[str] = field(default_factory=list)
     conflict_refs: list[str] = field(default_factory=list)
     evidence: list[dict] = field(default_factory=list)
+    source_location: dict = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, d: dict) -> "SearchHit":
@@ -80,6 +81,7 @@ class SearchHit:
             contradicts = list(d.get("contradicts", []) or []),
             conflict_refs = list(d.get("conflict_refs", []) or []),
             evidence = list(d.get("evidence", []) or []),
+            source_location = dict(d.get("source_location") or {}),
         )
 
 

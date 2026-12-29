@@ -186,7 +186,7 @@ Leave it unset if you do not need semantic precision (defaults to `stub` pseudo-
 |---|---|---|
 | File upload | **20 MB per file** | `413 file too large` |
 | Pasted text | **2,000,000 characters** | `413 text too large` |
-| Chunks per document | **800 by default** (~1.25M chars); `HKC_MAX_CHUNKS_PER_DOC=0` disables the cap | Only the first N chunks are processed, with a warning |
+| Chunks per document | **800 by default** (~1.25M chars); `HKC_MAX_CHUNKS_PER_DOC=0` disables the cap | Processes up to N chunks per pass; remaining chunks stay partial and can be completed by re-uploading the same file |
 
 Supported formats: `.pdf` `.md` `.markdown` `.txt` `.epub` `.mobi` `.azw3` `.azw` `.docx` `.xlsx`. `.doc` is not supported, and scanned PDFs get no OCR.
 
@@ -213,7 +213,7 @@ Token ratio: **~4k input + 2k output tokens per 10k characters** — multiply by
 - **Keep single files at 2–5 MB** — an ordinary ebook finishes within tens of minutes.
 - **Leave `HKC_MAX_CHUNKS_PER_DOC` at its default of 800** until you have read the section below.
 - **Use file upload, not paste, for anything long** — uploads run in the background with progress.
-- **Re-uploading the same file is free** — a content hash is checked first and duplicates are rejected.
+- **Re-uploading the same file is free** — completed files are rejected as duplicates; a partial or failed file resumes from the remaining chunks without re-extracting completed ones.
 - **When extraction fails, check the log for "JSON parse failed"** first — lower `HKC_EXTRACT_BATCH` or raise `HKC_EXTRACT_MAX_TOKENS` (default 8192). Only when that message is absent should you check the API key or network.
 
 ### Per-document chunk cap: why the default is 800
@@ -230,9 +230,9 @@ Token ratio: **~4k input + 2k output tokens per 10k characters** — multiply by
 
 **Why not raise it (especially not to 0):** uploads accept up to 20 MB. With no cap, one accidental upload runs in the background for most of a day while billing the whole time, with no checkpoint or rollback. The default exists to stop obviously unreasonable volumes up front.
 
-**Why not shrink it either:** past the cap only the first N chunks are processed, but the whole file's content hash is already recorded, so a re-upload is rejected. A truncated ingest cannot be completed by raising the cap and sending the file again — you must split it by chapter. 800 chunks leaves enough headroom that ordinary documents never hit the cap.
+**Why not shrink it either:** past the cap a pass processes the next N chunks and marks the rest partial. Re-uploading the same file resumes from the remaining chunks and skips completed ones; only a fully ingested file is rejected as duplicate. 800 chunks leaves enough headroom that ordinary documents never hit the cap.
 
-**If you genuinely need a whole book**, raise the cap for that one ingest and set it back to 800 afterwards. A "document too large" warning in the log means truncation happened and reports how much was dropped.
+**If you genuinely need a whole book**, raise the cap for that one ingest and set it back to 800 afterwards. A "document too large" warning in the log means only part of the file was processed; re-upload the same file to continue.
 
 ## Memory isolation
 

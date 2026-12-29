@@ -246,6 +246,7 @@ python_files = [
     "test_hkc_manifest_reuse.py",
     "test_hkc_search_event_sync.py",
     "test_hkc_trust.py",
+    "test_hkc_ingest_integrity.py",
     "test_import_path_guard.py",
     "test_injection_guard.py",
     "test_integration.py",

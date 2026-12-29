@@ -106,6 +106,13 @@ async function pollIngest(jobId) {
       chat.ingest = { name: j.filename, pct, status: j.status, ku: j.ku_count, msg: j.error }
       if (j.status === 'done') {
         chat.ingest = null
+        const st = j.ingest_status || 'complete'
+        if (st === 'partial') {
+          return say(`${j.filename} 部分摄入 · ${j.ku_count} 条；再次上传同一文件可续跑补齐剩余分段`)
+        }
+        if (st === 'failed') {
+          return say(`${j.filename} 摄入失败 · 未抽取到知识${j.error ? '：' + j.error : '；可重新上传重试'}`)
+        }
         return say(`${j.filename} 摄入完成 · ${j.ku_count} 条`)
       }
       if (j.status === 'error') return say(`${j.filename} 摄入失败:${j.error || '未知'}`)

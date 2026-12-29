@@ -41,6 +41,11 @@ class Chunk:
     source_hint:  str   # 章节标题，用于 Evidence 溯源
     doc_id:       str
     char_count:   int   = 0
+    chunk_index:  int   = -1
+    char_start:   int   = 0
+    char_end:     int   = 0
+    page_start:   int   = 0
+    page_end:     int   = 0
 
     def __post_init__(self):
         self.char_count = len(self.content)
@@ -86,6 +91,7 @@ class Chunker:
         if not merged_text.strip():
             return []
 
+        page_start, page_end = self._page_range(sections)
         if len(merged_text) <= MAX_CHARS:
             # 整章一个 Chunk
             return [Chunk(
@@ -93,6 +99,11 @@ class Chunker:
                 content     = merged_text,
                 source_hint = chapter_title,
                 doc_id      = doc_id,
+                chunk_index = start_idx,
+                char_start  = 0,
+                char_end    = len(merged_text),
+                page_start  = page_start,
+                page_end    = page_end,
             )]
 
         # 滑动窗口切割
@@ -101,7 +112,14 @@ class Chunker:
             source_hint   = chapter_title,
             doc_id        = doc_id,
             start_idx     = start_idx,
+            page_start    = page_start,
+            page_end      = page_end,
         )
+
+    @staticmethod
+    def _page_range(sections: list[Section]) -> tuple[int, int]:
+        pages = [s.page for s in sections if getattr(s, "page", 0)]
+        return (min(pages), max(pages)) if pages else (0, 0)
 
     def _merge_sections(self, sections: list[Section]) -> str:
         """
@@ -137,6 +155,8 @@ class Chunker:
         source_hint: str,
         doc_id:      str,
         start_idx:   int,
+        page_start:  int = 0,
+        page_end:    int = 0,
     ) -> list[Chunk]:
         """
         固定步长滑动窗口，步长 = MAX_CHARS - OVERLAP_CHARS。
@@ -160,6 +180,11 @@ class Chunker:
                     content     = fragment,
                     source_hint = source_hint,
                     doc_id      = doc_id,
+                    chunk_index = start_idx + len(chunks),
+                    char_start  = pos,
+                    char_end    = end,
+                    page_start  = page_start,
+                    page_end    = page_end,
                 ))
 
             # 下一个窗口起点 = 当前终点 - 重叠

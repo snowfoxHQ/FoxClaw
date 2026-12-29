@@ -14,6 +14,7 @@ class Section:
     content:    str
     tables:     list[dict] = field(default_factory=list)  # 表格内容
     images:     list[str]  = field(default_factory=list)  # OCR 文字
+    page:       int        = 0   # 原始页码（1-based；未知为 0）
 
 
 @dataclass
@@ -60,6 +61,32 @@ class RawExtraction:
     entities: list[dict] = field(default_factory=list)
     concepts: list[dict] = field(default_factory=list)
     source_hint: str = ""   # 所在章节标题，用于 Evidence 溯源
+    chunk_id: str = ""
+    chunk_index: int = -1
+
+    def to_cache_dict(self) -> dict:
+        """轻量持久化：去掉重复的原文 _src，重放时用 chunk.content 回填。"""
+        def _strip(items):
+            return [{k: v for k, v in d.items() if k != "_src"} for d in items]
+        return {
+            "facts": _strip(self.facts), "claims": _strip(self.claims),
+            "entities": _strip(self.entities), "concepts": _strip(self.concepts),
+            "source_hint": self.source_hint,
+            "chunk_index": self.chunk_index,
+        }
+
+    @classmethod
+    def from_cache_dict(cls, data: dict) -> "RawExtraction":
+        if not isinstance(data, dict):
+            return cls()
+        return cls(
+            facts=list(data.get("facts") or []),
+            claims=list(data.get("claims") or []),
+            entities=list(data.get("entities") or []),
+            concepts=list(data.get("concepts") or []),
+            source_hint=str(data.get("source_hint") or ""),
+            chunk_index=int(data.get("chunk_index", -1) or -1),
+        )
 
 
 @dataclass
@@ -68,6 +95,7 @@ class ExtractionResult:
     doc_id:   str
     source:   str
     items:    list[RawExtraction] = field(default_factory=list)
+    failed_chunk_ids: list[str] = field(default_factory=list)
 
     def all_facts(self)    -> list[dict]: return [f for r in self.items for f in r.facts]
     def all_claims(self)   -> list[dict]: return [c for r in self.items for c in r.claims]

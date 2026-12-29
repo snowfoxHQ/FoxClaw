@@ -87,6 +87,7 @@ class DirectClient(BaseClient):
                 contradicts=list(getattr(h, "contradicts", []) or []),
                 conflict_refs=list(getattr(h, "conflict_refs", []) or []),
                 evidence=list(getattr(h, "evidence", []) or []),
+                source_location=dict(getattr(h, "source_location", {}) or {}),
             )
             for h in hits
         ]
@@ -116,6 +117,7 @@ class DirectClient(BaseClient):
                 contradicts=list(getattr(r, "contradicts", []) or []),
                 conflict_refs=list(getattr(r, "conflict_refs", []) or []),
                 evidence=list(getattr(r, "evidence", []) or []),
+                source_location=dict(getattr(r, "source_location", {}) or {}),
             )
             for r in results
         ]

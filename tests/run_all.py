@@ -66,6 +66,7 @@ TESTS = [
     ("test_hkc_search_event_sync.py",     "P1·Stage B — 事件→索引 C/U/D 五分支同步(text_hash 跳过/立即落盘)"),
     ("test_hkc_index_build_manager.py",   "P1·Stage C — 后台冷构建(状态机/检查点/锁/batch/取消/重启续传)"),
     ("test_hkc_trust.py",                "HKC-01 · 知识可信度(状态语义/证据字段/置信度分离/Truth来源)"),
+    ("test_hkc_ingest_integrity.py",     "HKC-03 · 摄入完整性(chunk位置/部分成功/续跑补齐/重复语义)"),
     ("test_search.py",       "认知搜索(HSR融入:编排/证据融合/迭代上限/端口降级)"),
     ("test_embedding_singleton.py", "P0·EmbeddingService单例(同名模型进程内只加载一次)"),
     ("test_event_spine.py",  "P0·统一事件脊柱(EventSpine/SystemBus门面/harness转发/统一投影)"),

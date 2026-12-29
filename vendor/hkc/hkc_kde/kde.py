@@ -12,8 +12,11 @@ Knowledge Digest Engine 主引擎。
 # TODO: Replace with proper package install before v1 release
 
 import hashlib
+import inspect
 import logging
 import os
+import threading
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
@@ -21,7 +24,7 @@ from hkc_core.graph.base import GraphStore
 from hkc_core.utils.id_gen import IDGenerator
 from hkc_kep.event_bus import EventBus
 
-from .models import ParsedDocument
+from .models import ParsedDocument, RawExtraction, ExtractionResult
 from .chunker import Chunker, MAX_CHARS, OVERLAP_CHARS
 
 # 单文档最多处理的 chunk 数(防止误传超大文件导致数小时的 LLM 调用与不可控账单)。
@@ -41,8 +44,24 @@ DEFAULT_MAX_CHUNKS_PER_DOC = 800
 
 
 class DuplicateDocumentError(Exception):
-    """同一内容已摄入（内容 SHA-256 命中），拒绝重复摄入。"""
+    """同一内容已完整摄入（内容 SHA-256 命中），拒绝重复摄入。"""
     pass
+
+
+@dataclass
+class IngestOutcome:
+    """单次摄入的结果与可恢复状态，供 API/调用方区分完整/部分/失败/跳过。"""
+    kus:               list = field(default_factory=list)
+    status:            str  = "complete"   # complete | partial | failed | skipped
+    content_hash:      str  = ""
+    doc_id:            str  = ""
+    source:            str  = ""
+    source_title:      str  = ""
+    total_chunks:      int  = 0
+    completed_chunks:  int  = 0
+    failed_chunks:     list = field(default_factory=list)
+    skipped_chunks:    list = field(default_factory=list)
+    error:             str  = ""
 
 
 def content_hash_of(data: bytes) -> str:
@@ -85,6 +104,46 @@ class KnowledgeDigestEngine:
         self.chunker   = Chunker()
         self.extractor = Extractor(api_key=api_key, model=model, provider=provider, base_url=base_url)
         self.packager  = KUPackager(graph_store, event_bus, id_gen)
+        self._ingest_memory: dict[str, dict] = {}
+
+    # ── 文档摄入状态存取（默认随 GraphStore 持久化，非 SQLite 回落内存）──
+
+    def _load_ingest_record(self, content_hash: str) -> Optional[dict]:
+        if not content_hash:
+            return None
+        try:
+            rec = self.store.get_ingest_record(content_hash)
+        except Exception:
+            rec = None
+        if rec:
+            return rec
+        return self._ingest_memory.get(content_hash)
+
+    def _save_ingest_record(self, content_hash: str, record: dict) -> None:
+        if not content_hash:
+            return
+        self._ingest_memory[content_hash] = dict(record)
+        try:
+            self.store.save_ingest_record(content_hash, record)
+        except Exception as e:
+            logger.warning("保存摄入状态失败(%s): %s", content_hash[:12], e)
+
+    @staticmethod
+    def _chunk_key(chunk) -> str:
+        idx = getattr(chunk, "chunk_index", -1)
+        return hashlib.sha1(f"{idx}:{chunk.content}".encode("utf-8", "ignore")).hexdigest()[:16]
+
+    def _chunk_descriptor(self, chunk, status: str) -> dict:
+        return {
+            "chunk_index": getattr(chunk, "chunk_index", -1),
+            "chunk_id": getattr(chunk, "chunk_id", ""),
+            "char_start": getattr(chunk, "char_start", 0),
+            "char_end": getattr(chunk, "char_end", 0),
+            "page_start": getattr(chunk, "page_start", 0),
+            "page_end": getattr(chunk, "page_end", 0),
+            "source_hint": getattr(chunk, "source_hint", ""),
+            "status": status,
+        }
 
     # ── 公开接口 ─────────────────────────────────────────────
 
@@ -98,23 +157,34 @@ class KnowledgeDigestEngine:
         collection:   str = "",
         progress_cb=None,
     ) -> list:
-        """
-        摄入本地文件。
-        支持：.pdf / .md / .markdown / .txt / .epub / .mobi / .azw3 / .docx / .xlsx
-        返回写入的 KU 列表。
+        """摄入本地文件并返回写入的 KU 列表（兼容旧调用方）。"""
+        return self.ingest_file_detailed(
+            path, source_title=source_title, source_year=source_year,
+            domain=domain, source=source, collection=collection,
+            progress_cb=progress_cb,
+        ).kus
 
-        source: 有意义的来源标识(如原始上传文件名)。留空时回退到文件路径。
-                上传场景下 path 是临时盘路径,必须传 source 覆盖,否则
-                Evidence 的来源会变成临时路径(可追溯链 KU←Evidence 失真)。
-        progress_cb: 可选 (processed,total)->None,逐 chunk 上报抽取进度(异步摄入用)。
-        """
+    def ingest_file_detailed(
+        self,
+        path:         str,
+        source_title: str = "",
+        source_year:  int = 0,
+        domain:       str = "",
+        source:       str = "",
+        collection:   str = "",
+        progress_cb=None,
+    ) -> IngestOutcome:
+        """摄入文件并返回带状态的 IngestOutcome；部分/失败文件可重传续跑补齐。"""
         path   = Path(path)
         suffix = path.suffix.lower()
 
-        # 方向一：入口精确哈希查重。同一文件（内容 SHA-256 相同）重复上传直接拒绝，
-        # 不让它流到知识级去重（否则会重复建 Evidence 再靠 KEE 合并，触发大量关系重定向）。
         content_hash = content_hash_of(path.read_bytes())
-        if self.find_evidence_by_content_hash(content_hash):
+        state = self._load_ingest_record(content_hash)
+        if state and state.get("status") == "complete":
+            raise DuplicateDocumentError(
+                f"文件内容已摄入过（指纹 {content_hash[:12]}），请勿重复上传"
+            )
+        if state is None and self.find_evidence_by_content_hash(content_hash):
             raise DuplicateDocumentError(
                 f"文件内容已摄入过（指纹 {content_hash[:12]}），请勿重复上传"
             )
@@ -139,10 +209,13 @@ class KnowledgeDigestEngine:
                 f"不支持的文件格式: {suffix}，"
                 "支持: .pdf .md .txt .epub .mobi .azw3 .docx .xlsx")
 
+        if state:
+            source = state.get("source") or source
+            source_title = state.get("source_title") or source_title
         if source:
             doc.source = source   # 用调用方提供的来源标识覆盖临时盘路径
 
-        return self._run_pipeline(
+        return self._run_file_pipeline(
             doc,
             source_title = source_title or path.stem,
             source_year  = source_year,
@@ -150,6 +223,7 @@ class KnowledgeDigestEngine:
             collection   = collection,
             content_hash = content_hash,
             progress_cb  = progress_cb,
+            state        = state,
         )
 
     def ingest_url(
@@ -192,6 +266,368 @@ class KnowledgeDigestEngine:
         )
 
     # ── 内部流程 ─────────────────────────────────────────────
+
+    def _run_file_pipeline(
+        self,
+        doc,
+        source_title: str,
+        source_year:  int,
+        domain:       str,
+        collection:   str,
+        content_hash: str,
+        progress_cb=None,
+        state:        dict | None = None,
+    ) -> IngestOutcome:
+        """文件摄入主管线：按 chunk 记录进度，支持失败/截断续跑与缺失段补齐。"""
+        chunks = self.chunker.chunk(doc)
+        total = len(chunks)
+        if not chunks:
+            record = {
+                "content_hash": content_hash, "source": doc.source,
+                "source_title": source_title, "doc_id": doc.doc_id,
+                "status": "skipped", "total_chunks": 0,
+                "completed_chunks": [], "failed_chunks": [],
+                "skipped_chunks": [], "chunk_map": {}, "chunk_results": {},
+                "ku_ids": [], "error": "文档无有效内容",
+            }
+            self._save_ingest_record(content_hash, record)
+            return IngestOutcome(
+                kus=[], status="skipped", content_hash=content_hash,
+                doc_id=doc.doc_id, source=doc.source, source_title=source_title,
+                total_chunks=0, completed_chunks=0, error="文档无有效内容")
+
+        prev = state or {}
+        all_pairs = [(c, self._chunk_key(c)) for c in chunks]
+        all_keys = [k for _, k in all_pairs]
+        key_set = set(all_keys)
+        done = {k for k in (prev.get("completed_chunks") or []) if k in key_set}
+        prev_ku_ids = list(prev.get("ku_ids") or [])
+        prev_cache = prev.get("chunk_results") or {}
+        all_cache = {
+            k: v for k, v in prev_cache.items()
+            if k in key_set and k not in done and isinstance(v, dict)
+        } if isinstance(prev_cache, dict) else {}
+
+        outstanding = [(c, k) for c, k in all_pairs if k not in done]
+        cap = _max_chunks_per_doc()
+        if cap > 0 and len(outstanding) > cap:
+            selected = outstanding[:cap]
+            not_selected = outstanding[cap:]
+            logger.warning(
+                "文档过大:仍有 %d 个 chunk 待处理,本次按上限处理前 %d 个;"
+                "其余 %d 个标记为 skipped,可再次上传同一文件续跑补齐",
+                len(outstanding), len(selected), len(not_selected),
+            )
+        else:
+            selected = outstanding
+            not_selected = []
+
+        if not selected:
+            status = "complete" if not outstanding else "partial"
+            chunk_map = {
+                k: self._chunk_descriptor(c, "done" if k in done else "pending")
+                for c, k in all_pairs
+            }
+            record = self._merge_ingest_record(prev, {
+                "content_hash": content_hash, "source": doc.source,
+                "source_title": source_title, "doc_id": doc.doc_id,
+                "status": status, "total_chunks": total,
+                "completed_chunks": sorted(done), "failed_chunks": [],
+                "skipped_chunks": [k for _, k in outstanding],
+                "chunk_map": chunk_map, "chunk_results": dict(all_cache),
+                "ku_ids": prev_ku_ids, "error": "",
+            })
+            self._save_ingest_record(content_hash, record)
+            return IngestOutcome(
+                kus=[], status=status, content_hash=content_hash,
+                doc_id=doc.doc_id, source=doc.source, source_title=source_title,
+                total_chunks=total, completed_chunks=len(done),
+                skipped_chunks=[k for _, k in outstanding])
+
+        selected_keys = {k for _, k in selected}
+        selected_key_by_chunk_id = {c.chunk_id: k for c, k in selected}
+        to_extract = [(c, k) for c, k in selected if k not in all_cache]
+
+        def _chunk_map_with(cache: dict, failed_set: set[str] | None = None) -> dict:
+            failed_set = failed_set or set()
+            not_sel = {k for _, k in not_selected}
+            out = {}
+            for c, k in all_pairs:
+                if k in done:
+                    st = "done"
+                elif k in cache:
+                    st = "extracted"
+                elif k in failed_set:
+                    st = "failed"
+                elif k in not_sel:
+                    st = "skipped"
+                else:
+                    st = "pending"
+                out[k] = self._chunk_descriptor(c, st)
+            return out
+
+        record_live = self._merge_ingest_record(prev, {
+            "content_hash": content_hash, "source": doc.source,
+            "source_title": source_title, "doc_id": doc.doc_id,
+            "status": "in_progress", "total_chunks": total,
+            "completed_chunks": sorted(done), "failed_chunks": [],
+            "skipped_chunks": [k for _, k in not_selected],
+            "chunk_map": _chunk_map_with(all_cache),
+            "chunk_results": dict(all_cache),
+            "ku_ids": prev_ku_ids, "error": "",
+        })
+        self._save_ingest_record(content_hash, record_live)
+        cache_lock = threading.Lock()
+
+        def _on_chunk(chunk, raw):
+            if raw is None:
+                return
+            key = selected_key_by_chunk_id.get(getattr(chunk, "chunk_id", ""))
+            if not key:
+                return
+            with cache_lock:
+                all_cache[key] = raw.to_cache_dict()
+                record_live["chunk_results"] = dict(all_cache)
+                record_live["chunk_map"] = _chunk_map_with(all_cache)
+                self._save_ingest_record(content_hash, dict(record_live))
+
+        def _progress(processed, _total_sel):
+            if progress_cb is not None:
+                try:
+                    base = len(done) + len(selected) - len(to_extract)
+                    progress_cb(min(total, base + processed), total)
+                except Exception:
+                    pass
+
+        def _call_extract(chunks, progress, on_chunk):
+            fn = self.extractor.extract
+            kwargs = {}
+            if progress is not None:
+                kwargs["progress_cb"] = progress
+            if on_chunk is not None:
+                try:
+                    params = inspect.signature(fn).parameters
+                    if "on_chunk" in params or any(
+                            p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+                        kwargs["on_chunk"] = on_chunk
+                except (TypeError, ValueError):
+                    pass
+            return fn(chunks, **kwargs)
+
+        result = None
+        extract_error = None
+        if to_extract:
+            try:
+                if progress_cb is not None or all_cache:
+                    result = _call_extract([c for c, _ in to_extract], _progress, _on_chunk)
+                else:
+                    result = _call_extract([c for c, _ in to_extract], None, _on_chunk)
+            except Exception as e:
+                extract_error = e
+                if not any(k in all_cache for k in selected_keys):
+                    record = self._merge_ingest_record(prev, {
+                        "content_hash": content_hash, "source": doc.source,
+                        "source_title": source_title, "doc_id": doc.doc_id,
+                        "status": "partial" if done else "failed",
+                        "total_chunks": total, "completed_chunks": sorted(done),
+                        "failed_chunks": sorted(selected_keys - set(all_cache)),
+                        "skipped_chunks": [k for _, k in not_selected],
+                        "chunk_map": _chunk_map_with(
+                            all_cache, selected_keys - set(all_cache)),
+                        "chunk_results": dict(all_cache),
+                        "ku_ids": prev_ku_ids, "error": str(e)[:500],
+                    })
+                    self._save_ingest_record(content_hash, record)
+                    raise
+        elif progress_cb is not None and all_cache:
+            try:
+                progress_cb(min(total, len(done) + len(selected_keys)), total)
+            except Exception:
+                pass
+
+        new_raws = list(getattr(result, "items", []) or []) if result is not None else []
+        failed_raw_ids = list(getattr(result, "failed_chunk_ids", []) or []) if result is not None else []
+        by_chunk_id = {c.chunk_id: (c, k) for c, k in selected}
+        raw_to_chunk = {}
+        raw_for_key = {}
+        for c, k in selected:
+            if k in all_cache:
+                raw = RawExtraction.from_cache_dict(all_cache[k])
+                raw.chunk_id = c.chunk_id
+                raw.chunk_index = c.chunk_index
+                raw_for_key[k] = raw
+                raw_to_chunk[id(raw)] = (c, k)
+
+        legacy_all_success = False
+        if new_raws and all(getattr(r, "chunk_id", "") for r in new_raws):
+            for r in new_raws:
+                pair = by_chunk_id.get(getattr(r, "chunk_id", ""))
+                if pair is not None:
+                    raw_for_key[pair[1]] = r
+                    raw_to_chunk[id(r)] = pair
+                    all_cache[pair[1]] = r.to_cache_dict()
+        elif failed_raw_ids:
+            failed_pairs = []
+            for cid in failed_raw_ids:
+                pair = by_chunk_id.get(cid)
+                if pair is not None and pair not in failed_pairs:
+                    failed_pairs.append(pair)
+            uncached = [p for p in selected
+                        if p[1] not in raw_for_key and p not in failed_pairs]
+            for i, r in enumerate(new_raws):
+                if i < len(uncached):
+                    raw_for_key[uncached[i][1]] = r
+                    raw_to_chunk[id(r)] = uncached[i]
+                    all_cache[uncached[i][1]] = r.to_cache_dict()
+        elif new_raws:
+            # 兼容旧 MockExtractor:不返回 chunk 级标识时按整批成功处理
+            if len(new_raws) == len(selected) and not raw_for_key:
+                for r, pair in zip(new_raws, selected):
+                    raw_for_key[pair[1]] = r
+                    raw_to_chunk[id(r)] = pair
+                    all_cache[pair[1]] = r.to_cache_dict()
+            elif len(selected) == 1 and not raw_for_key:
+                raw_for_key[selected[0][1]] = new_raws[0]
+                raw_to_chunk[id(new_raws[0])] = selected[0]
+                all_cache[selected[0][1]] = new_raws[0].to_cache_dict()
+            else:
+                legacy_all_success = True
+
+        if legacy_all_success:
+            succeeded_keys = set(selected_keys)
+        elif new_raws and all(getattr(r, "chunk_id", "") for r in new_raws):
+            succeeded_keys = {k for k in selected_keys if k in raw_for_key}
+        elif failed_raw_ids or result is not None:
+            succeeded_keys = {k for k in selected_keys if k in raw_for_key}
+        elif any(k in raw_for_key for k in selected_keys):
+            succeeded_keys = {k for k in selected_keys if k in raw_for_key}
+        else:
+            succeeded_keys = set(selected_keys)
+        failed_keys = [k for k in selected_keys if k not in succeeded_keys]
+
+        raws = []
+        seen_raw_ids = set()
+        for _, k in selected:
+            r = raw_for_key.get(k)
+            if r is not None:
+                raws.append(r)
+                seen_raw_ids.add(id(r))
+        for r in new_raws:
+            if id(r) not in seen_raw_ids:
+                raws.append(r)
+        for r in raws:
+            pair = raw_to_chunk.get(id(r))
+            if pair is None:
+                continue
+            chunk = pair[0]
+            r.source_hint = getattr(r, "source_hint", "") or chunk.source_hint
+            for d in (r.facts + r.claims + r.concepts + r.entities):
+                d["_src"] = d.get("_src") or chunk.content
+                d["_chunk_id"] = chunk.chunk_id
+                d["_chunk_index"] = chunk.chunk_index
+                d["_char_start"] = chunk.char_start
+                d["_char_end"] = chunk.char_end
+                d["_page_start"] = chunk.page_start
+                d["_page_end"] = chunk.page_end
+                d["_source_hint"] = chunk.source_hint
+
+        if result is None or extract_error is not None:
+            result = ExtractionResult(
+                doc_id=doc.doc_id, source=doc.doc_id, items=raws,
+                failed_chunk_ids=[c.chunk_id for c, k in selected if k in failed_keys])
+        else:
+            result.items = raws
+
+        if domain:
+            for item in result.all_claims():
+                if not item.get("domain"):
+                    item["domain"] = domain
+
+        try:
+            new_kus = self.packager.package(
+                result,
+                source_title = source_title,
+                source_year  = source_year,
+                source_id    = doc.source,
+                collection   = collection,
+                content_hash = content_hash,
+            )
+        except Exception as e:
+            record = self._merge_ingest_record(prev, {
+                "content_hash": content_hash, "source": doc.source,
+                "source_title": source_title, "doc_id": doc.doc_id,
+                "status": "partial" if done else "failed",
+                "total_chunks": total, "completed_chunks": sorted(done),
+                "failed_chunks": sorted(failed_keys),
+                "skipped_chunks": [k for _, k in not_selected],
+                "chunk_map": _chunk_map_with(all_cache, set(failed_keys)),
+                "chunk_results": dict(all_cache),
+                "ku_ids": prev_ku_ids, "error": str(e)[:500],
+            })
+            self._save_ingest_record(content_hash, record)
+            raise
+
+        done |= succeeded_keys
+        for k in done:
+            all_cache.pop(k, None)
+        failed_keys = sorted(set(failed_keys) - done)
+        skipped_keys = [k for _, k in not_selected if k not in done]
+        remaining = [k for k in all_keys if k not in done]
+        if not remaining:
+            status = "complete"
+            failed_keys = []
+            skipped_keys = []
+        elif done:
+            status = "partial"
+        else:
+            status = "failed"
+
+        failed_set = set(failed_keys)
+        skipped_set = set(skipped_keys)
+        chunk_map = {}
+        for c, k in all_pairs:
+            if k in done:
+                st = "done"
+            elif k in failed_set:
+                st = "failed"
+            elif k in skipped_set:
+                st = "skipped"
+            else:
+                st = "pending"
+            chunk_map[k] = self._chunk_descriptor(c, st)
+
+        ku_ids = prev_ku_ids + [ku.ku_id for ku in new_kus]
+        err = ""
+        if status != "complete":
+            err = str(getattr(self.extractor, "_last_error", "") or "")[:500]
+        record = self._merge_ingest_record(prev, {
+            "content_hash": content_hash, "source": doc.source,
+            "source_title": source_title, "doc_id": doc.doc_id,
+            "status": status, "total_chunks": total,
+            "completed_chunks": sorted(done),
+            "failed_chunks": failed_keys,
+            "skipped_chunks": skipped_keys,
+            "chunk_map": chunk_map,
+            "chunk_results": dict(all_cache),
+            "ku_ids": ku_ids, "error": err,
+        })
+        self._save_ingest_record(content_hash, record)
+        logger.info(
+            "KDE 文件 pipeline 完成: status=%s chunks=%d/%d failed=%d skipped=%d kus=%d",
+            status, len(done), total, len(failed_keys), len(skipped_keys), len(new_kus),
+        )
+        return IngestOutcome(
+            kus=new_kus, status=status, content_hash=content_hash,
+            doc_id=doc.doc_id, source=doc.source, source_title=source_title,
+            total_chunks=total, completed_chunks=len(done),
+            failed_chunks=failed_keys, skipped_chunks=skipped_keys, error=err,
+        )
+
+    @staticmethod
+    def _merge_ingest_record(prev: dict, updates: dict) -> dict:
+        rec = dict(prev or {})
+        rec.update(updates)
+        return rec
 
     def _run_pipeline(
         self,
@@ -280,8 +716,12 @@ class KnowledgeDigestEngine:
         return None
 
     def is_duplicate_content(self, data: bytes) -> bool:
-        """供 API 层在提交/创建 job 前提前拦截重复上传（避免起后台任务）。"""
-        return self.find_evidence_by_content_hash(content_hash_of(data)) is not None
+        """仅“已完整摄入”算重复；部分/失败/跳过状态允许续跑与补齐。"""
+        content_hash = content_hash_of(data)
+        state = self._load_ingest_record(content_hash)
+        if state is not None:
+            return state.get("status") == "complete"
+        return self.find_evidence_by_content_hash(content_hash) is not None
 
     def _load_pdf(self, path: str) -> ParsedDocument:
         try:

@@ -116,7 +116,8 @@ def build_foxclaw_mcp(os_getter, expose_agents: bool = False) -> FastMCP:
                      "supports": list(getattr(h, "supports", []) or []),
                      "contradicts": list(getattr(h, "contradicts", []) or []),
                      "conflict_refs": list(getattr(h, "conflict_refs", []) or []),
-                     "evidence": list(getattr(h, "evidence", []) or [])}
+                     "evidence": list(getattr(h, "evidence", []) or []),
+                     "source_location": dict(getattr(h, "source_location", {}) or {})}
                     for h in (hits or [])]
         except Exception:
             return [{"error": "internal error"}]

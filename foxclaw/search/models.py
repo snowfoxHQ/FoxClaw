@@ -55,6 +55,7 @@ class RawEvidence:
     contradicts: list[str] = field(default_factory=list)
     conflict_refs: list[str] = field(default_factory=list)
     evidence: list[dict] = field(default_factory=list)
+    source_location: dict = field(default_factory=dict)
     raw: Any = None
     grounded_by: Optional[str] = None
 
@@ -74,6 +75,7 @@ class EvidenceNode:
     contradicts: list[str] = field(default_factory=list)
     conflict_refs: list[str] = field(default_factory=list)
     evidence: list[dict] = field(default_factory=list)
+    source_location: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -116,6 +118,7 @@ class EvidenceGraph:
                     "contradicts": list(n.contradicts),
                     "conflict_refs": list(n.conflict_refs),
                     "evidence": list(n.evidence),
+                    "source_location": dict(n.source_location),
                     "grounded_by": n.grounded_by,
                 }
                 for n in self.nodes.values()

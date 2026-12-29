@@ -41,15 +41,30 @@ def _ku_to_response(ku, *, include_source_text: bool = True) -> KUResponse:
     )
 
 
-def _ingest_response(kus) -> IngestResponse:
+def _ingest_response(kus, outcome=None) -> IngestResponse:
     counts = {}
     for ku in kus:
         t = ku.ku_type.value
         counts[t] = counts.get(t, 0) + 1
+    extra = {}
+    if outcome is not None:
+        extra = {
+            "status": getattr(outcome, "status", "complete"),
+            "content_hash": getattr(outcome, "content_hash", ""),
+            "doc_id": getattr(outcome, "doc_id", ""),
+            "chunks_total": getattr(outcome, "total_chunks", 0),
+            "chunks_completed": getattr(outcome, "completed_chunks", 0),
+            "chunks_failed": len(getattr(outcome, "failed_chunks", []) or []),
+            "chunks_skipped": len(getattr(outcome, "skipped_chunks", []) or []),
+            "failed_chunks": list(getattr(outcome, "failed_chunks", []) or []),
+            "skipped_chunks": list(getattr(outcome, "skipped_chunks", []) or []),
+            "error": getattr(outcome, "error", "") or "",
+        }
     return IngestResponse(
         ku_count = len(kus),
         ku_ids   = [ku.ku_id for ku in kus],
         counts   = counts,
+        **extra,
     )
 
 
@@ -170,13 +185,13 @@ async def ingest_file(
         with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tf:
             tf.write(data)
             tmp_path = tf.name
-        kus = c.kde.ingest_file(
+        outcome = c.kde.ingest_file_detailed(
             path         = tmp_path,
             source_title = source_title or os.path.splitext(filename)[0],
             domain       = domain,
             source       = filename,   # 原始上传文件名作来源标识,而非临时盘路径
         )
-        return _ingest_response(kus)
+        return _ingest_response(outcome.kus, outcome)
     except HTTPException:
         raise
     except DuplicateDocumentError as e:
@@ -230,7 +245,7 @@ async def ingest_file_async(
 
     def work(progress):
         try:
-            return c.kde.ingest_file(
+            return c.kde.ingest_file_detailed(
                 path         = tmp_path,
                 source_title = source_title or os.path.splitext(filename)[0],
                 domain       = domain,
@@ -589,6 +604,7 @@ def get_ku_neighbors(
                 "contradicts": list(getattr(h, "contradicts", []) or []),
                 "conflict_refs": list(getattr(h, "conflict_refs", []) or []),
                 "evidence": list(getattr(h, "evidence", []) or []),
+                "source_location": dict(getattr(h, "source_location", {}) or {}),
             }
             for h in hits
         ],

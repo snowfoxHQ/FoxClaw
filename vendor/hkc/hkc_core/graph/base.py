@@ -144,6 +144,16 @@ class GraphStore(ABC):
         """返回 KU ID 路径列表，不可达返回空列表。"""
         ...
 
+    # ── 文档摄入状态（HKC-03 续跑/补齐）────────
+
+    def get_ingest_record(self, content_hash: str) -> Optional[dict]:
+        """按内容指纹读取文档摄入记录；默认无持久化返回 None。"""
+        return None
+
+    def save_ingest_record(self, content_hash: str, record: dict) -> None:
+        """保存文档摄入记录；默认空实现。"""
+        return None
+
     # ── Conflict Cards ────────────────────────
 
     @abstractmethod

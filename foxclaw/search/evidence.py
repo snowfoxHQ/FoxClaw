@@ -74,6 +74,7 @@ class EvidenceFusion:
                 contradicts=list(e.contradicts),
                 conflict_refs=list(e.conflict_refs),
                 evidence=list(e.evidence),
+                source_location=dict(e.source_location),
                 grounded_by=e.grounded_by,
             ))
 

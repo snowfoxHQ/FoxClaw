@@ -128,6 +128,7 @@ class PDFLoader:
                     current_sections.append(Section(
                         section_id = sec_id,
                         content    = block_text,
+                        page       = page_num + 1,
                     ))
 
         # 收尾

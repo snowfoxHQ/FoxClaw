@@ -270,6 +270,24 @@ class SQLiteGraphStore(GraphStore):
                 FOREIGN KEY(claim_a_id) REFERENCES knowledge_units(ku_id),
                 FOREIGN KEY(claim_b_id) REFERENCES knowledge_units(ku_id)
             );
+
+            CREATE TABLE IF NOT EXISTS ingest_documents (
+                content_hash     TEXT PRIMARY KEY,
+                source           TEXT DEFAULT '',
+                source_title     TEXT DEFAULT '',
+                doc_id           TEXT DEFAULT '',
+                status           TEXT DEFAULT 'in_progress',
+                total_chunks     INTEGER DEFAULT 0,
+                completed_chunks TEXT DEFAULT '[]',
+                failed_chunks    TEXT DEFAULT '[]',
+                skipped_chunks   TEXT DEFAULT '[]',
+                chunk_map        TEXT DEFAULT '{}',
+                chunk_results    TEXT DEFAULT '{}',
+                ku_ids           TEXT DEFAULT '[]',
+                error            TEXT DEFAULT '',
+                created_at       TEXT,
+                updated_at       TEXT
+            );
         """)
         self._db.commit()
 
@@ -695,6 +713,82 @@ class SQLiteGraphStore(GraphStore):
             return nx.shortest_path(self._graph, from_id, to_id)
         except (nx.NetworkXNoPath, nx.NodeNotFound):
             return []
+
+    # ── 文档摄入状态 ─────────────────────────────────────────
+
+    _INGEST_JSON_FIELDS = ("completed_chunks", "failed_chunks", "skipped_chunks",
+                           "chunk_map", "chunk_results", "ku_ids")
+    _INGEST_JSON_DEFAULTS = {"chunk_map": {}, "chunk_results": {}}
+
+    def get_ingest_record(self, content_hash: str) -> Optional[dict]:
+        if not content_hash:
+            return None
+        with self._lock:
+            row = self._db.execute(
+                "SELECT * FROM ingest_documents WHERE content_hash=?",
+                (content_hash,),
+            ).fetchone()
+            if row is None:
+                return None
+            out = dict(row)
+        for key in self._INGEST_JSON_FIELDS:
+            default = self._INGEST_JSON_DEFAULTS.get(key, [])
+            default_text = "{}" if isinstance(default, dict) else "[]"
+            try:
+                out[key] = json.loads(out.get(key) or default_text)
+            except (TypeError, ValueError):
+                out[key] = dict(default) if isinstance(default, dict) else []
+        return out
+
+    def save_ingest_record(self, content_hash: str, record: dict) -> None:
+        if not content_hash:
+            return
+        with self._lock:
+            existing = self._db.execute(
+                "SELECT created_at FROM ingest_documents WHERE content_hash=?",
+                (content_hash,),
+            ).fetchone()
+            now = datetime.now(timezone.utc).isoformat()
+            created_at = (record.get("created_at")
+                          or (existing["created_at"] if existing else "")
+                          or now)
+            vals = []
+            for key in self._INGEST_JSON_FIELDS:
+                default = self._INGEST_JSON_DEFAULTS.get(key, [])
+                vals.append(json.dumps(record.get(key, default), ensure_ascii=False))
+            self._db.execute("""
+                INSERT INTO ingest_documents
+                    (content_hash, source, source_title, doc_id, status,
+                     total_chunks, completed_chunks, failed_chunks, skipped_chunks,
+                     chunk_map, chunk_results, ku_ids, error, created_at, updated_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(content_hash) DO UPDATE SET
+                    source=excluded.source,
+                    source_title=excluded.source_title,
+                    doc_id=excluded.doc_id,
+                    status=excluded.status,
+                    total_chunks=excluded.total_chunks,
+                    completed_chunks=excluded.completed_chunks,
+                    failed_chunks=excluded.failed_chunks,
+                    skipped_chunks=excluded.skipped_chunks,
+                    chunk_map=excluded.chunk_map,
+                    chunk_results=excluded.chunk_results,
+                    ku_ids=excluded.ku_ids,
+                    error=excluded.error,
+                    updated_at=excluded.updated_at
+            """, (
+                content_hash,
+                str(record.get("source") or "")[:1000],
+                str(record.get("source_title") or "")[:500],
+                str(record.get("doc_id") or "")[:200],
+                str(record.get("status") or "in_progress"),
+                int(record.get("total_chunks") or 0),
+                *vals,
+                str(record.get("error") or "")[:1000],
+                created_at,
+                now,
+            ))
+            self._db.commit()
 
     # ── Conflict Cards ────────────────────────────────────────
 

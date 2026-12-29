@@ -37,9 +37,19 @@ class CrystallizeRequest(BaseModel):
 
 
 class IngestResponse(BaseModel):
-    ku_count:  int
-    ku_ids:    list[str]
-    counts:    dict[str, int] = Field(default_factory=dict)
+    ku_count:         int
+    ku_ids:           list[str]
+    counts:           dict[str, int] = Field(default_factory=dict)
+    status:           str = "complete"   # complete | partial | failed | skipped
+    content_hash:     str = ""
+    doc_id:           str = ""
+    chunks_total:     int = 0
+    chunks_completed: int = 0
+    chunks_failed:    int = 0
+    chunks_skipped:   int = 0
+    failed_chunks:    list[str] = Field(default_factory=list)
+    skipped_chunks:   list[str] = Field(default_factory=list)
+    error:            str = ""
 
 
 # ── KU ───────────────────────────────────────────────────────
@@ -90,6 +100,7 @@ class SearchHit(BaseModel):
     contradicts: list[str] = Field(default_factory=list)
     conflict_refs: list[str] = Field(default_factory=list)
     evidence: list[dict[str, Any]] = Field(default_factory=list)
+    source_location: dict[str, Any] = Field(default_factory=dict)
 
 
 class SearchResponse(BaseModel):

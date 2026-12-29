@@ -1192,7 +1192,12 @@ async function pollIngestJobs(){
       j.status=s.status; j.processed=s.processed; j.total=s.total; j.ku=s.ku_count; j.error=s.error;
       if(s.status==='done'){
         anyDone=true;
-        if((s.ku_count||0) > 0){
+        const st=s.ingest_status||'complete';
+        if(st==='partial'){
+          toast(`『${j.name}』部分摄入：${s.ku_count||0} 个知识单元，还有分段未处理；再次上传同一文件可续跑补齐`,'ok');
+        }else if(st==='failed'){
+          toast(`『${j.name}』摄入失败：未抽取到知识${s.error?'（'+String(s.error).slice(0,60)+'）':'，可重新上传重试'}`,'err');
+        }else if((s.ku_count||0) > 0){
           toast(`『${j.name}』摄入完成：${s.ku_count} 个知识单元`,'ok');
         }else{
           toast(`『${j.name}』已上传但未抽取到知识(0 个)。多半是 LLM API Key 无效/未配置——请到「连接设置」重填正确 key 后重传`,'err');

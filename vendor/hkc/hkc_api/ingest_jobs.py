@@ -19,13 +19,18 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class IngestJob:
-    job_id:    str
-    filename:  str
-    status:    str = "queued"    # queued | running | done | error
-    processed: int = 0           # 已抽取 chunk 数
-    total:     int = 0           # chunk 总数(截断后的实际处理数)
-    ku_count:  int = 0           # 产出 KU 数
-    error:     str = ""
+    job_id:         str
+    filename:       str
+    status:         str = "queued"    # queued | running | done | error
+    processed:      int = 0           # 已抽取 chunk 数
+    total:          int = 0           # chunk 总数
+    ku_count:       int = 0           # 产出 KU 数
+    ingest_status:  str = ""          # complete | partial | failed | skipped
+    content_hash:   str = ""
+    chunks_completed: int = 0
+    chunks_failed:  int = 0
+    chunks_skipped: int = 0
+    error:          str = ""
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
 
@@ -85,14 +90,21 @@ class IngestJobRegistry:
                 job.updated_at = time.time()
 
         try:
-            kus = work(progress)
+            res = work(progress)
+            kus = getattr(res, "kus", res)
             with self._lock:
                 job.status = "done"
                 job.ku_count = len(kus) if kus else 0
+                job.ingest_status = getattr(res, "status", "") or "complete"
+                job.content_hash = getattr(res, "content_hash", "") or ""
+                job.chunks_completed = int(getattr(res, "completed_chunks", 0) or 0)
+                job.chunks_failed = len(getattr(res, "failed_chunks", []) or [])
+                job.chunks_skipped = len(getattr(res, "skipped_chunks", []) or [])
                 if job.total == 0:            # 空文档等:没触发过进度回调
                     job.total = job.processed
                 job.updated_at = time.time()
-            logger.info("摄入 job 完成: %s (%s), %d KU", job.job_id, job.filename, job.ku_count)
+            logger.info("摄入 job 完成: %s (%s), %d KU, status=%s",
+                        job.job_id, job.filename, job.ku_count, job.ingest_status)
         except Exception as e:
             with self._lock:
                 job.status = "error"; job.error = str(e)[:200]

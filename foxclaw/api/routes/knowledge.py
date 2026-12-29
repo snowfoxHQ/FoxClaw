@@ -93,6 +93,7 @@ async def knowledge_search(p: KnowledgeSearchPayload):
             "contradicts": list(getattr(h, "contradicts", []) or []),
             "conflict_refs": list(getattr(h, "conflict_refs", []) or []),
             "evidence": list(getattr(h, "evidence", []) or []),
+            "source_location": dict(getattr(h, "source_location", {}) or {}),
         }
         for h in hits], **_flags}
 

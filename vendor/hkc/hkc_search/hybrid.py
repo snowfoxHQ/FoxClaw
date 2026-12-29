@@ -44,6 +44,7 @@ class SearchResult:
     contradicts: list[str] = field(default_factory=list)
     conflict_refs: list[str] = field(default_factory=list)
     evidence: list[dict] = field(default_factory=list)
+    source_location: dict = field(default_factory=dict)
 
 
 SearchMode = Literal["bm25", "vector", "graph", "hybrid"]
@@ -318,6 +319,8 @@ class HybridSearch:
             r.supports = list(getattr(ku, "supports", []) or [])
             r.contradicts = list(getattr(ku, "contradicts", []) or [])
             r.conflict_refs = list(getattr(ku, "conflict_refs", []) or [])
+            loc = extra.get("source_location")
+            r.source_location = dict(loc) if isinstance(loc, dict) else {}
             ev_ids = []
             for eid in list(r.supports) + list(r.sources):
                 if eid and eid not in ev_ids:

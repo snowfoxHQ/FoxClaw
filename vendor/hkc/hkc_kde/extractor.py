@@ -160,12 +160,13 @@ class Extractor:
                 raise ImportError("openai SDK 未安装，请运行: pip install openai")
         return self._client
 
-    def extract(self, chunks: list[Chunk], progress_cb=None) -> ExtractionResult:
+    def extract(self, chunks: list[Chunk], progress_cb=None, on_chunk=None) -> ExtractionResult:
         """
         批量提取：每个 Chunk 单独调用 LLM，汇总为 ExtractionResult。
 
         progress_cb: 可选 (processed, total) -> None 回调，每处理完一个 chunk 触发一次，
                      供异步摄入上报真进度。
+        on_chunk: 可选 (chunk, raw_or_None) -> None 回调，逐 chunk 持久化抽取结果。
         """
         if not chunks:
             return ExtractionResult(doc_id="", source="", items=[])
@@ -173,6 +174,7 @@ class Extractor:
         doc_id = chunks[0].doc_id
         source = doc_id  # ExtractionResult.source 存 doc_id，真实路径由 Packager 从外部传入
         items: list[RawExtraction] = []
+        failed_chunk_ids: list[str] = []
         fail_count = 0
         total = len(chunks)
 
@@ -196,16 +198,24 @@ class Extractor:
         except ValueError:
             batch_size = 1
         if batch_size > 1:
-            return self._extract_batched(chunks, workers, llm_timeout, batch_size, progress_cb)
+            return self._extract_batched(chunks, workers, llm_timeout, batch_size,
+                                         progress_cb, on_chunk)
         workers = min(workers, total)
         done = 0
 
-        def _tick(raw):
+        def _tick(raw, chunk=None):
             nonlocal fail_count, done
             if raw:
                 items.append(raw)
             else:
                 fail_count += 1
+                if chunk is not None and getattr(chunk, "chunk_id", ""):
+                    failed_chunk_ids.append(chunk.chunk_id)
+            if on_chunk is not None and chunk is not None:
+                try:
+                    on_chunk(chunk, raw)
+                except Exception:
+                    pass
             done += 1
             logger.info("提取 Chunk %d/%d (doc=%s)", done, total, doc_id)
             if progress_cb is not None:
@@ -216,18 +226,19 @@ class Extractor:
 
         if workers <= 1:
             for chunk in chunks:
-                _tick(self._extract_chunk(chunk))
+                _tick(self._extract_chunk(chunk), chunk)
         else:
             from concurrent.futures import ThreadPoolExecutor, as_completed
             with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="extract") as pool:
-                futures = [pool.submit(self._extract_chunk, ch, llm_timeout) for ch in chunks]
+                futures = {pool.submit(self._extract_chunk, ch, llm_timeout): ch
+                           for ch in chunks}
                 for fut in as_completed(futures):
                     try:
                         raw = fut.result()
                     except Exception as e:
                         logger.error("Chunk 提取线程异常: %s", e)
                         raw = None
-                    _tick(raw)
+                    _tick(raw, futures[fut])
 
         # 全部 chunk 都抽取失败 → 分两种情况,不能一刀切:
         #   1) 根本没配 key:这是**设计内的降级**(无 LLM 时知识库照常读写,只是抽不出 KU,
@@ -248,7 +259,8 @@ class Extractor:
                 )
             logger.warning("未配置 API Key —— 按降级处理,本次不产出知识单元。")
 
-        return ExtractionResult(doc_id=doc_id, source=source, items=items)
+        return ExtractionResult(doc_id=doc_id, source=source, items=items,
+                                failed_chunk_ids=failed_chunk_ids)
 
     def _retry_llm(self, func, *args, max_retries: int = 3, base_delay: float = 1.0, max_delay: float = 8.0, **kwargs):
         """
@@ -355,6 +367,8 @@ class Extractor:
                 raw_text = resp.choices[0].message.content.strip()
             raw = self._parse_response(raw_text, chunk.source_hint)
             if raw:
+                raw.chunk_id = chunk.chunk_id
+                raw.chunk_index = chunk.chunk_index
                 # 把本 chunk 的原文段落挂到每条抽取结果上,供 packager 存进 KU,
                 # 前端点击知识节点时可显示"原文段落"(见 KU.source_text)。
                 src = chunk.content
@@ -369,7 +383,8 @@ class Extractor:
             self._last_error = e
             return None
 
-    def _extract_batched(self, chunks, workers, llm_timeout, batch_size, progress_cb):
+    def _extract_batched(self, chunks, workers, llm_timeout, batch_size,
+                         progress_cb, on_chunk=None):
         """批量抽取:把 chunks 按 batch_size 分组,每组一次 LLM 调用。返回 ExtractionResult。"""
         total = len(chunks)
         groups = [chunks[i:i + batch_size] for i in range(0, total, batch_size)]
@@ -380,6 +395,15 @@ class Extractor:
         def _collect(gi, raws):
             nonlocal done
             results[gi] = raws
+            if on_chunk is not None:
+                group = groups[gi]
+                for ci, raw in enumerate(raws or []):
+                    if ci >= len(group):
+                        break
+                    try:
+                        on_chunk(group[ci], raw)
+                    except Exception:
+                        pass
             done += len(groups[gi])
             if progress_cb is not None:
                 try:
@@ -406,11 +430,16 @@ class Extractor:
                     _collect(gi, raws)
 
         items = []
+        failed_chunk_ids: list[str] = []
         fail_count = 0
         for gi in range(n_groups):
-            for r in (results[gi] or []):
+            group = groups[gi]
+            raws = results[gi] or []
+            for ci, r in enumerate(raws):
                 if r is None:
                     fail_count += 1
+                    if ci < len(group):
+                        failed_chunk_ids.append(group[ci].chunk_id)
                 else:
                     items.append(r)
 
@@ -424,7 +453,8 @@ class Extractor:
             )
 
         doc_id = chunks[0].doc_id
-        return ExtractionResult(doc_id=doc_id, source=doc_id, items=items)
+        return ExtractionResult(doc_id=doc_id, source=doc_id, items=items,
+                                failed_chunk_ids=failed_chunk_ids)
 
     @staticmethod
     def _batch_max_tokens(n: int) -> int:
@@ -495,6 +525,8 @@ class Extractor:
             if raw is None:
                 continue
             raw.source_hint = chunks[i].source_hint
+            raw.chunk_id = chunks[i].chunk_id
+            raw.chunk_index = chunks[i].chunk_index
             src = chunks[i].content
             for d in (raw.facts + raw.claims + raw.concepts + raw.entities):
                 d["_src"] = src
