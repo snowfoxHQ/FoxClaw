@@ -207,10 +207,14 @@ class MemorySovereigntyStore:
                 res = self._distill(
                     ep["content"], episode=ep,
                     source_tag=STATED if durable and ep.get("source") == "user" else None)
-                ep["distilled"] = True
                 if res.get("ok"):
+                    ep["distilled"] = True
                     distilled.append(res["fact"]["id"])
                 else:
+                    ep["reject_code"] = res.get("code", "")
+                    ep["reject_count"] = int(ep.get("reject_count") or 0) + 1
+                    if ep["reject_count"] >= 3:
+                        ep["distilled"] = True
                     rejected.append({"episode_id": ep["id"], "code": res["code"]})
 
             active = [f for f in self._state["facts"] if f["status"] == "active"]
@@ -247,14 +251,16 @@ def build_memory_jobs(store: MemorySovereigntyStore):
 
     def _nightly():
         report = store.dream()
-        if not report["distilled"]:
+        if not report["distilled"] and not report["stale_candidates"]:
             return None
+        has_stale = bool(report["stale_candidates"])
         return {
-            "fingerprint": ":".join(report["distilled"]),
+            "fingerprint": ":".join(report["distilled"]) or "memory_dream:stale",
             "title": "夜间记忆压缩",
             "text": f"夜间压缩完成：新增 {len(report['distilled'])} 条事实，"
                     f"待复核过期候选 {len(report['stale_candidates'])} 条。",
-            "severity": "low", "actionable_next": "",
+            "severity": "medium" if has_stale else "low",
+            "actionable_next": ("复核过期候选" if has_stale else "查看记忆档案"),
         }
 
     return [CronJob("memory_dream", "0 3 * * *", _nightly,

@@ -105,38 +105,49 @@ class Reconciler:
         return same_direction and abs(abs(a) - abs(b)) <= self.amount_tolerance
 
     def reconcile(self, transactions: list, external: list) -> ReconciliationResult:
-        """对账主流程。transactions=系统交易,external=[ExternalRecord]。"""
+        """对账主流程。transactions=系统交易,external=[ExternalRecord]。
+
+        先全局精确匹配、再全局模糊日期匹配、最后才处理金额不符，避免靠前的
+        内部交易抢占本应精确匹配的外部流水。
+        """
         res = ReconciliationResult()
         used_ext = set()
+        assigned: dict[int, tuple[int, str]] = {}
 
-        for t in transactions:
-            t_date = _date_only(t.timestamp)
-            best = None
-            for j, ext in enumerate(external):
-                if j in used_ext:
+        def _pick(kind: str) -> None:
+            for i, t in enumerate(transactions):
+                if i in assigned:
                     continue
-                if (self._amount_eq(t.amount, ext.amount)
-                        and _entity_similar(t.entity, ext.entity)
-                        and _days_apart(t_date, ext.date) == 0):
-                    best = (j, "exact"); break
-            if best is None:
+                t_date = _date_only(t.timestamp)
                 for j, ext in enumerate(external):
                     if j in used_ext:
                         continue
-                    if (self._amount_eq(t.amount, ext.amount)
-                            and _entity_similar(t.entity, ext.entity)
-                            and _days_apart(t_date, ext.date) <= self.tolerance_days):
-                        best = (j, "fuzzy_date"); break
-            if best is None:
-                for j, ext in enumerate(external):
-                    if j in used_ext:
-                        continue
-                    same_direction = (t.amount >= 0) == (ext.amount >= 0)
-                    if (_entity_similar(t.entity, ext.entity)
-                            and _days_apart(t_date, ext.date) <= self.tolerance_days
-                            and same_direction
-                            and not self._amount_eq(t.amount, ext.amount)):
-                        best = (j, "amount_mismatch"); break
+                    if kind == "exact":
+                        hit = (self._amount_eq(t.amount, ext.amount)
+                               and _entity_similar(t.entity, ext.entity)
+                               and _days_apart(t_date, ext.date) == 0)
+                    elif kind == "fuzzy_date":
+                        hit = (self._amount_eq(t.amount, ext.amount)
+                               and _entity_similar(t.entity, ext.entity)
+                               and _days_apart(t_date, ext.date) <= self.tolerance_days)
+                    else:
+                        same_direction = (t.amount >= 0) == (ext.amount >= 0)
+                        hit = (_entity_similar(t.entity, ext.entity)
+                               and _days_apart(t_date, ext.date) <= self.tolerance_days
+                               and same_direction
+                               and not self._amount_eq(t.amount, ext.amount))
+                    if hit:
+                        assigned[i] = (j, kind)
+                        used_ext.add(j)
+                        break
+
+        _pick("exact")
+        _pick("fuzzy_date")
+        _pick("amount_mismatch")
+
+        for i, t in enumerate(transactions):
+            t_date = _date_only(t.timestamp)
+            best = assigned.get(i)
 
             if best is None:
                 res.unmatched_internal.append(self._txn_brief(t))
@@ -152,7 +163,6 @@ class Reconciler:
                 continue
 
             j, mtype = best
-            used_ext.add(j)
             ext = external[j]
             if mtype == "amount_mismatch":
                 diff = abs(t.amount) - abs(ext.amount)

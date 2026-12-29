@@ -76,12 +76,15 @@ class Goal:
 
     def remaining_budget(self, today: _date | None = None) -> dict:
         today = today or _today(datetime.now)
-        start = _parse_day(self.last_active_date) or _parse_day(self.created_at)
-        elapsed = (today - start).days if start else 0
+        start = _parse_day(self.created_at)
+        due = _parse_day(self.due_date)
+        if due is None and start is not None:
+            due = start + timedelta(days=self.budget["max_days"])
+        days = max(0, (due - today).days) if due is not None else self.budget["max_days"]
         return {
             "runs": max(0, self.budget["max_runs"] - self.used_runs),
             "actions": max(0, self.budget["max_actions"] - self.used_actions),
-            "days": max(0, self.budget["max_days"] - elapsed),
+            "days": days,
         }
 
     def to_dict(self, today: _date | None = None) -> dict:
@@ -274,6 +277,44 @@ class GoalStore:
             self._save()
             return {"ok": True, "goal": self._dict(g),
                     "continuation": continuation or self.continuation(g.id)}
+
+    def extend_budget(self, goal_id: str, *, max_runs: int | None = None,
+                      max_actions: int | None = None, max_days: int | None = None,
+                      due_date: str | None = None) -> dict:
+        """延长/补足目标预算；预算耗尽暂停的目标解除暂停恢复 active。"""
+        with self._lock:
+            g = self._goals.get(str(goal_id or ""))
+            if g is None:
+                return {"ok": False, "code": "unknown_goal"}
+            if g.status in ("completed", "abandoned"):
+                return {"ok": False, "code": "terminal", "status": g.status}
+            budget = dict(g.budget)
+            changed = False
+            if max_runs is not None:
+                budget["max_runs"] = max(int(budget["max_runs"]),
+                                         int(max_runs), g.used_runs)
+                changed = True
+            if max_actions is not None:
+                budget["max_actions"] = max(int(budget["max_actions"]),
+                                            int(max_actions), g.used_actions)
+                changed = True
+            if max_days is not None:
+                budget["max_days"] = max(int(budget["max_days"]), int(max_days))
+                changed = True
+            if due_date is not None:
+                g.due_date = str(due_date or "")
+                changed = True
+            if not changed:
+                return {"ok": False, "code": "empty_update"}
+            g.budget = budget
+            if g.status == "paused":
+                g.status = "active"
+                g.pause_reason = ""
+            g.last_active_date = _today(self.clock).isoformat()
+            g.updated_at = self.clock().isoformat()
+            self._audit_log(g, "extended", budget=budget, due_date=g.due_date)
+            self._save()
+            return {"ok": True, "goal": self._dict(g)}
 
     def abandon(self, goal_id: str, reason: str = "") -> dict:
         with self._lock:

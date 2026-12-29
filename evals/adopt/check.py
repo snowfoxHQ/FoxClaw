@@ -82,11 +82,15 @@ def check_shadow_policy(policy: dict, criteria: dict) -> list[dict]:
         rid = str(rule.get("id") or "")
         actual = next((h.get("event") for h in reversed(history)
                        if h.get("rule_id") == rid and h.get("event") in ("promote", "discard")), None)
+        if expected in ("promote", "discard"):
+            matches = actual == expected
+        else:
+            matches = actual is None or actual == expected
         out.append({
             "rule_id": rid, "observations": sh.get("observations", 0),
             "would_block": sh.get("would_block", 0), "would_pass": sh.get("would_pass", 0),
             "expected": expected, "runtime_event": actual,
-            "matches_runtime": actual is None or actual == expected,
+            "matches_runtime": matches,
         })
     return out
 

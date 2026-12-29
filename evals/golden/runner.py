@@ -91,7 +91,8 @@ def summarize_edge_cloud(results: list[dict], trace: list[dict] | None = None,
                          *, k: int = 3, total_cost: float | None = None) -> dict | None:
     if not trace:
         return None
-    rel = summarize_reliability(results, k=k, total_cost=total_cost)
+    step_rows = [{"ok": bool(t.get("ok"))} for t in trace]
+    rel = summarize_reliability(step_rows, k=k, total_cost=total_cost)
     cloud = [t for t in trace if t.get("backend") == "serve"]
     local = [t for t in trace if t.get("backend") == "local"]
     return {

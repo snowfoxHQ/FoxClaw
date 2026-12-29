@@ -7,13 +7,14 @@
   · 指纹去重 + 静音时段 + 人在场避让；
   · 分级权限 —— 只读直做、写本机留审计、对外触达必须经 confirm_nonce 确认。
 
-默认关闭（FOXCLAW_PROACTIVE=1 才由 API lifespan 启动），不改动认知主链。
+默认开启（FOXCLAW_PROACTIVE=0 关闭），不改动认知主链。
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import threading
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -230,8 +231,7 @@ class ProactiveScheduler:
             req = self.request_outbound(
                 now, str(signal.get("action") or source),
                 dict(signal.get("args") or {}), text, target,
-                session=str(signal.get("session") or ""))
-            self._mark(fp, now)
+                session=str(signal.get("session") or ""), fingerprint=fp)
             return {"status": "pending_confirmation", "fingerprint": fp,
                     "confirm_nonce": req.get("confirm_nonce")}
         delivered = self._deliver(text, target)
@@ -243,26 +243,44 @@ class ProactiveScheduler:
         return {"status": status, "fingerprint": fp}
 
     def request_outbound(self, now: datetime, action: str, args: dict,
-                         text: str, target: str, session: str = "") -> dict:
+                         text: str, target: str, session: str = "",
+                         fingerprint: str = "") -> dict:
         """对外触达只签发确认码，绝不自动执行。"""
         # 主动触发时没有活跃会话，nonce 不绑会话，便于渠道或 HTTP 任一端确认；
         # 动作与参数指纹仍由 ConfirmationBroker 严格校验。
         issued = self.broker.issue(session or "", action, args)
         nonce = issued["nonce"]
         with self._lock:
-            self._state["pending"][nonce] = {
+            # 清理过期 pending，并限制积压上限。
+            now_ts = time.time()
+            pending = self._state["pending"]
+            for key in [k for k, v in pending.items()
+                        if float(v.get("expires_at") or 0) <= now_ts]:
+                pending.pop(key, None)
+            while len(pending) >= 200:
+                oldest = min(pending.values(), key=lambda x: x.get("issued", ""))
+                pending.pop(oldest.get("nonce", ""), None)
+            pending[nonce] = {
                 "action": action, "args": args, "text": text,
                 "target": target, "session": session or "",
-                "issued": now.isoformat(),
+                "issued": now.isoformat(), "fingerprint": fingerprint,
+                "expires_at": issued["expires_at"],
             }
             self._audit(now, "pending_confirmation", action=action, nonce=nonce)
             self._save()
         return {"ok": True, "confirm_nonce": nonce, "action": action,
                 "text": text, "expires_at": issued["expires_at"]}
 
+    def _drop_expired_pending(self, now_ts: float) -> None:
+        pending = self._state.get("pending") or {}
+        for key in [k for k, v in pending.items()
+                    if float(v.get("expires_at") or 0) <= now_ts]:
+            pending.pop(key, None)
+
     def pending_outbound(self, nonce: str) -> dict | None:
         """供 ChannelConfirmHandler.pending_lookup 复用。"""
         with self._lock:
+            self._drop_expired_pending(time.time())
             rec = self._state["pending"].get(str(nonce or ""))
             return dict(rec) if rec else None
 
@@ -273,6 +291,8 @@ class ProactiveScheduler:
             if rec is None:
                 return {"ok": False, "code": "unknown_pending"}
             delivered = self._deliver(rec["text"], rec["target"])
+            if rec.get("fingerprint"):
+                self._mark(rec["fingerprint"], self.clock())
             self._audit(self.clock(), "outbound_confirmed", action=rec["action"],
                         nonce=nonce, delivered=delivered)
             self._save()
@@ -281,6 +301,7 @@ class ProactiveScheduler:
     def confirm_outbound(self, nonce: str, session: str = "") -> dict:
         """确认码校验通过后，才投递已登记的对外动作（HTTP 入口）。"""
         with self._lock:
+            self._drop_expired_pending(time.time())
             rec = self._state["pending"].get(str(nonce or ""))
             if rec is None:
                 return {"ok": False, "code": "unknown_pending"}
@@ -392,8 +413,17 @@ def build_finance_jobs(brief_store, *, target: str = "owner") -> tuple[list[Cron
     if not isinstance(brief_store, DailyBriefStore):
         raise TypeError("brief_store 需为 DailyBriefStore")
 
+    built_day = {"day": ""}
+
+    def _refresh_brief():
+        today = datetime.now().strftime("%Y-%m-%d")
+        if built_day["day"] != today:
+            brief_store.build()
+            built_day["day"] = today
+
     def _daily():
         brief = brief_store.build()
+        built_day["day"] = datetime.now().strftime("%Y-%m-%d")
         high = [i["id"] for i in brief["items"] if i["status"] == "pending"
                 and i["severity"] == "high"]
         if not high:
@@ -407,6 +437,7 @@ def build_finance_jobs(brief_store, *, target: str = "owner") -> tuple[list[Cron
         }
 
     def _pending_check() -> list[dict]:
+        _refresh_brief()
         items = [i for i in brief_store.pending_items() if i["severity"] == "high"]
         if not items:
             return []

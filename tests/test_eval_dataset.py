@@ -14,7 +14,7 @@ def test_manifest_integrity_and_splits(tmp_path):
     ds = runner.load_dataset()
     m = ds["manifest"]
     rows = ds["cases"]
-    assert m["version"] == "v1.0.0"
+    assert m["version"] == "v1.0.1"
     assert m["holdout_locked"] is True
     assert len(rows) == m["counts"]["total"]
     assert len({r["id"] for r in rows}) == len(rows)

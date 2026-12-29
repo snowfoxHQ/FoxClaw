@@ -3,6 +3,7 @@
 仅远程传输,无本地代码执行。"""
 from __future__ import annotations
 import asyncio
+import json
 import threading
 from contextlib import asynccontextmanager
 
@@ -107,11 +108,21 @@ def call_streamable_http_tool(url: str, headers: dict, name: str, args: dict,
 
 
 def _norm(cfg: dict) -> dict:
+    headers = dict(cfg.get("headers") or {})
+    ref = str(cfg.get("headers_ref") or "")
+    if not headers and ref:
+        try:
+            from ..core import secrets as _secrets
+            raw = _secrets.load(ref)
+            if raw:
+                headers = dict(json.loads(raw))
+        except Exception:
+            pass
     return {"id": cfg["id"], "name": cfg.get("name") or cfg["id"], "url": cfg["url"],
-            "headers": dict(cfg.get("headers") or {}),
+            "headers": headers,
             "transport": cfg.get("transport") or "streamable_http",
             # B1:只保留迁移准备所需的引用标记。执行路径仍只读 headers,不用它注入凭证。
-            "headers_ref": str(cfg.get("headers_ref") or "")}
+            "headers_ref": ref}
 
 
 def _get(tool, key, default=None):

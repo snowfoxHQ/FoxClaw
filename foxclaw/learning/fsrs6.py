@@ -168,8 +168,12 @@ class Fsrs6Scheduler:
             retrievability = self.retrievability(stability, elapsed_days or 0)
             stability = self.next_stability(difficulty, stability, retrievability, rating)
             difficulty = self.next_difficulty(difficulty, rating)
+            if state_name == "learning":
+                state_name, step = "review", 0
 
         previous_state = state_name
+        if rating == 1 and previous_state == "review":
+            state_name, step = "relearning", 0
         state_name, step, delta = self._next_step_interval(
             state_name, step, rating, stability
         )
@@ -177,7 +181,7 @@ class Fsrs6Scheduler:
         state.total_reviews += 1
         state.last_review = now.isoformat()
         state.due_date = (now + delta).isoformat()
-        state.interval = max(1, math.ceil(delta.total_seconds() / 86400))
+        state.interval = max(0, int(delta.total_seconds() // 86400))
         if rating == 1:
             state.repetitions = 0
             if previous_state == "review":

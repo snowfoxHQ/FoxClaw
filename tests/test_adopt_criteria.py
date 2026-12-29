@@ -51,13 +51,20 @@ def test_sign_decisions_and_shadow_policy():
     tuning, holdout = _report("tuning"), _report("holdout")
     policy = {"shadow_rules": [{"id": "r1", "shadow": {
         "status": "observing", "observations": 50,
-        "would_block": 5, "would_pass": 10}}], "history": []}
+        "would_block": 5, "would_pass": 10}}],
+        "history": [{"rule_id": "r1", "event": "promote"}]}
 
     ok = check.sign(crit, sha, tuning=tuning, holdout=holdout, policy=policy)
     assert ok["decision"] == "ADOPT"
     assert all(c["status"] in ("PASS", "SKIP") for c in ok["checks"])
     assert ok["shadow"][0]["expected"] == "promote"
     assert ok["shadow"][0]["matches_runtime"] is True
+
+    missing_runtime = check.sign(crit, sha, tuning=tuning, holdout=holdout, policy={
+        "shadow_rules": [{"id": "r1", "shadow": {
+            "status": "observing", "observations": 50,
+            "would_block": 5, "would_pass": 10}}], "history": []})
+    assert missing_runtime["shadow"][0]["matches_runtime"] is False
 
     bad = check.sign(crit, sha, tuning=tuning,
                      holdout=_report("holdout", regressed=[{"id": "x"}]))

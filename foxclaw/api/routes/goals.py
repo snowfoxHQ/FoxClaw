@@ -32,6 +32,13 @@ class ReasonIn(BaseModel):
     reason: str = ""
 
 
+class ExtendIn(BaseModel):
+    max_runs: int | None = None
+    max_actions: int | None = None
+    max_days: int | None = None
+    due_date: str | None = None
+
+
 @app.get("/api/goals")
 async def list_goals(status: str | None = None):
     store = _store()
@@ -63,6 +70,13 @@ async def goal_pause(goal_id: str, body: ReasonIn):
 @app.post("/api/goals/{goal_id}/resume")
 async def goal_resume(goal_id: str):
     return _store().resume(goal_id)
+
+
+@app.post("/api/goals/{goal_id}/extend")
+async def goal_extend(goal_id: str, body: ExtendIn):
+    return _store().extend_budget(
+        goal_id, max_runs=body.max_runs, max_actions=body.max_actions,
+        max_days=body.max_days, due_date=body.due_date)
 
 
 @app.post("/api/goals/{goal_id}/abandon")

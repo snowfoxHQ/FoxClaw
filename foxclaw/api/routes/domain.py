@@ -47,6 +47,42 @@ async def finance_analysis(period: Optional[str] = None,
         raise HTTPException(500, f"财务分析失败: {e}")
 
 
+class BriefDecidePayload(BaseModel):
+    decision: str
+
+
+class BriefBuildPayload(BaseModel):
+    external_records: Optional[list] = None
+    date: Optional[str] = None
+
+
+def _brief_store():
+    store = getattr(_api.os_instance(), "daily_brief", None)
+    if store is None:
+        raise HTTPException(503, "财务每日简报未启用")
+    return store
+
+
+@app.get("/api/finance/brief")
+async def finance_brief():
+    return _brief_store().build()
+
+
+@app.post("/api/finance/brief/build")
+async def finance_brief_build(p: BriefBuildPayload):
+    return _brief_store().build(external_records=p.external_records, date=p.date)
+
+
+@app.post("/api/finance/brief/{item_id}/decide")
+async def finance_brief_decide(item_id: str, body: BriefDecidePayload):
+    result = _brief_store().decide(item_id, body.decision)
+    if not result.get("ok"):
+        code = result.get("code", "")
+        status = 404 if code == "unknown_item" else 409
+        raise HTTPException(status, detail=result)
+    return result
+
+
 @app.post("/api/finance/import")
 async def finance_import(p: ImportPayload):
     """导入交易数据(CSV 路径或记录数组)。"""

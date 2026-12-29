@@ -85,7 +85,12 @@ def test_lapse_in_review_increments_lapses_and_resets_repetitions():
 
     sr.fsrs.review(state, 0, now=NOW + timedelta(days=20))
     assert state.repetitions == 0 and state.lapses == 1
+    assert state.signals["fsrs_state"] == "relearning"
     assert state.signals["fsrs_stability"] < DEFAULT_PARAMETERS[3]
+
+    # 重学阶段再次遗忘不再重复累加 lapses
+    sr.fsrs.review(state, 0, now=NOW + timedelta(days=20, minutes=15))
+    assert state.lapses == 1 and state.signals["fsrs_state"] == "relearning"
 
 
 def test_fsrs_state_survives_dict_roundtrip_and_downstream_stats():

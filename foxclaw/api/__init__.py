@@ -126,14 +126,27 @@ def _start_proactive(os_inst, stop: threading.Event):
         os_inst.finance_runtime,
         persist_path=data_dir / "brief_decisions.jsonl",
     )
+    os_inst.daily_brief = brief
     jobs, checks = proactive.build_finance_jobs(brief)
     goal_store = _goals.GoalStore(persist_path=data_dir / "goals.json")
     gjobs, gchecks = _goals.build_goal_jobs(goal_store)
     jobs.extend(gjobs)
     checks.extend(gchecks)
     _goals.set_active(goal_store)
+
+    def _delete_sovereign_fact(fid):
+        hmr = getattr(os_inst, "hmr", None)
+        deleter = getattr(hmr, "delete_memory", None)
+        if callable(deleter):
+            try:
+                deleter(fid)
+            except Exception:
+                pass
+
     memory_store = _ms.MemorySovereigntyStore(
-        persist_path=data_dir / "memory_sovereignty.json")
+        persist_path=data_dir / "memory_sovereignty.json",
+        on_delete=_delete_sovereign_fact)
+    os_inst.memory_sovereignty = memory_store
     jobs.extend(_ms.build_memory_jobs(memory_store))
     _ms.set_active(memory_store)
     sched = proactive.ProactiveScheduler(

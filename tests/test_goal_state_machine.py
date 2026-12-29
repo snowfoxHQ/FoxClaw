@@ -132,6 +132,26 @@ def test_persistence_across_restart(tmp_path):
     assert restarted.status()["by_status"] == {"active": 1}
 
 
+def test_remaining_budget_days_and_extend_budget():
+    clock = _Clock()
+    store = GoalStore(clock=clock)
+    g = store.create("预算目标", steps=["a", "b", "c"],
+                     budget={"max_actions": 1, "max_runs": 1, "max_days": 3})
+    gid = g["id"]
+    assert g["remaining_budget"]["days"] == 3
+    store.record_progress(gid)
+    clock.advance(days=1)
+    # 剩余天数按创建/到期计算，不因进度更新被重置
+    assert store.get(gid)["remaining_budget"]["days"] == 2
+    clock.advance(days=1)
+    blocked = store.record_progress(gid)
+    assert blocked["code"] == "budget_exhausted"
+    # 延长预算后自动恢复 active
+    ext = store.extend_budget(gid, max_actions=3, max_runs=2, max_days=10)
+    assert ext["ok"] and ext["goal"]["status"] == "active"
+    assert store.record_progress(gid)["ok"]
+
+
 def test_goal_api_routes(monkeypatch):
     from foxclaw.api.routes import goals as route
 

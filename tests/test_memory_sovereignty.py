@@ -76,11 +76,14 @@ def test_nightly_dream_distills_once_and_flags_stale():
     assert len(first["rejected"]) == 1
     assert first["semantic"][0]["topic"] == "工作"
     assert first["last_dream"] == clock().isoformat()
-    assert store.episodes(undistilled=True) == []
+    # 被拒条目保留为未蒸馏并带拒绝原因（最多重试 3 次后封存）
+    pending = store.episodes(undistilled=True)
+    assert len(pending) == 1 and pending[0]["reject_code"] == "admission_rejected"
 
-    # 第二次不重复蒸馏
+    # 第二次不重复蒸馏已成功项（被拒项仍会重试，不产生新事实）
     second = store.dream()
     assert second["distilled"] == []
+    assert store.episodes(undistilled=True)[0]["reject_count"] == 2
 
     # Derived 事实超期标为过期候选，用户亲述事实不标
     derived = store.distill_fact("系统通常每天凌晨重启", source_tag="[derived]")

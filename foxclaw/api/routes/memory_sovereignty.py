@@ -19,6 +19,20 @@ class FactIn(BaseModel):
     reason: str = ""
 
 
+class EpisodeIn(BaseModel):
+    content: str
+    source: str = "user"
+    session: str = ""
+    agent_id: str = ""
+    tags: list[str] = []
+
+
+class DistillIn(BaseModel):
+    content: str
+    episode_id: str = ""
+    source_tag: str | None = None
+
+
 @app.get("/api/memory/profile")
 async def profile_status(status: str = "active"):
     store = _store()
@@ -35,6 +49,23 @@ async def edit_profile_fact(fact_id: str, body: FactIn):
 @app.delete("/api/memory/profile/{fact_id}")
 async def delete_profile_fact(fact_id: str, reason: str = ""):
     return _store().delete_fact(fact_id, reason)
+
+
+@app.post("/api/memory/episodes")
+async def add_episode(body: EpisodeIn):
+    store = _store()
+    try:
+        return store.append_episode(
+            body.content, source=body.source, agent_id=body.agent_id,
+            session=body.session, tags=body.tags)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/memory/facts")
+async def add_fact(body: DistillIn):
+    return _store().distill_fact(
+        body.content, episode_id=body.episode_id, source_tag=body.source_tag)
 
 
 @app.post("/api/memory/dream")

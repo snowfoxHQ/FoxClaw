@@ -106,6 +106,15 @@ class SkillStore:
         credential_refs(实际写入的存储键,不含值)。无凭证时凭证视为已持久化。
         """
         with self._lock:
+            old_by_id = {}
+            try:
+                if self._path.exists():
+                    old_doc = json.loads(self._path.read_text(encoding="utf-8"))
+                    for row in old_doc.get("skills", []):
+                        if isinstance(row, dict) and row.get("id"):
+                            old_by_id[row["id"]] = row
+            except Exception:
+                old_by_id = {}
             user_skills, overrides = [], {}
             credentials_ok, refs = True, []
             for sp in registry.all_including_disabled():
@@ -113,7 +122,16 @@ class SkillStore:
                     ok, sp_refs = self._store_credentials(sp)
                     credentials_ok = credentials_ok and ok
                     refs.extend(sp_refs)
-                    user_skills.append(sp.to_dict(redact=True))
+                    redacted = sp.to_dict(redact=True)
+                    if not ok and sp.id in old_by_id:
+                        old = old_by_id[sp.id]
+                        for field in ("http_headers", "secret_ref"):
+                            prev = old.get(field)
+                            if field == "http_headers" and prev:
+                                redacted[field] = prev
+                            elif field == "secret_ref" and prev and prev != REDACTED_CREDENTIAL:
+                                redacted[field] = prev
+                    user_skills.append(redacted)
                 elif sp.enabled is False:
                     overrides[sp.id] = {"enabled": False}
             payload = {"skills": user_skills, "overrides": overrides}
