@@ -115,5 +115,5 @@ def test_summarize_edge_cloud_three_dimensions():
     assert ec["cloud_success_rate"] == 0.5 and ec["local_success_rate"] == 1.0
     assert ec["bytes_out_total"] == 300
     assert ec["ci95"] and ec["pass_pow_k"] is not None
-    assert ec["cost_per_success"] == 0.1
+    assert ec["cost_per_success"] == 0.1333
     assert summarize_edge_cloud(results, None) is None

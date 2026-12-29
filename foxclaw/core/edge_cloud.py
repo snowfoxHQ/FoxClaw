@@ -45,6 +45,7 @@ class StepDecision:
     degraded: bool = False
     decision_id: str = ""
     policy: str = "conservative"
+    degrade_mode: str = ""
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -79,6 +80,7 @@ class EdgeCloudAudit:
             "backend": decision.backend, "action_type": decision.action,
             "model_tier": decision.model_tier, "policy": decision.policy,
             "reason": decision.reason, "degraded": bool(decision.degraded),
+            "degrade_mode": getattr(decision, "degrade_mode", ""),
             "bytes_out": int(getattr(ctx, "bytes_out", 0) or 0),
         }
         with self._lock:
@@ -217,7 +219,7 @@ class EdgeCloudRouter:
                                 True, d.decision_id, self.policy)
         if action in ("local_only", "local_fallback", "defer", "fast_only"):
             return StepDecision("local_act", "local", "fast", d.reason + tail,
-                                True, d.decision_id, self.policy)
+                                True, d.decision_id, self.policy, degrade_mode=action)
         return d
 
     def route(self, ctx: StepContext, skill=None) -> StepDecision:

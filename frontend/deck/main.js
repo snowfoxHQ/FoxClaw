@@ -1057,7 +1057,7 @@ async function transmitTaskStream(task, agent){
   if(_planWrap){ _planWrap.hidden=true; _planWrap.open=true; }
   try{
     const r=await fetch(`${API}/task/stream`,{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({task, agent_id:agent})});
+      body:JSON.stringify({task, agent_id:agent, session_id:_sessionId})});
     if(!r.ok||!r.body){ st.textContent='⚠ 流式任务请求失败: '+r.status; st.style.color='var(--pink)'; markTask(task,'blocked'); return; }
     const reader=r.body.getReader(), dec=new TextDecoder(); let buf='';
     while(true){
@@ -1082,6 +1082,23 @@ async function transmitTaskStream(task, agent){
           if(res.interrupted){ st.textContent='⚠ 任务被中断(部分完成)'; markTask(task,'blocked'); }
           else if(res.error==='harness_blocked'){ st.textContent='⚠ 被 Harness 拦截:'+(res.reason||''); st.style.color='var(--pink)'; markTask(task,'blocked'); }
           else if(res.status==='needs_confirmation'){ st.textContent='⏸ 待确认:'+((res.pending_action||{}).skill_id||''); markTask(task,'blocked'); }
+          else if(Array.isArray(res.pending_actions)&&res.pending_actions.length){
+            st.textContent='⏸ 待确认 '+res.pending_actions.length+' 个桌面操作';
+            markTask(task,'blocked');
+            for(const pa of res.pending_actions){
+              if(!pa||!pa.action||!pa.confirm_nonce) continue;
+              if(window.confirm(`确认执行桌面操作「${pa.action}」?`)){
+                try{
+                  const cr=await fetch(`${API}/desktop/act`,{method:'POST',headers:{'Content-Type':'application/json'},
+                    body:JSON.stringify({action:pa.action,args:pa.args||{},confirmed:true,confirm_nonce:pa.confirm_nonce,session:_sessionId})});
+                  const cj=await cr.json().catch(()=>({}));
+                  if(cj&&cj.ok&&!cj.denied){ acc+=(acc?'\n':'')+`✓ 已执行 ${pa.action}`; st.textContent='✓ 已确认执行'; markTask(task,'ok'); }
+                  else st.textContent='⚠ 确认执行未通过:'+(cj.reason||cj.error||'');
+                }catch(e){ st.textContent='⚠ 确认请求失败:'+e; }
+              }
+            }
+            if(acc){ rp.textContent=acc; renderReply(acc); }
+          }
           else{
             const reply=(typeof res.result==='string'?res.result:(res.result?JSON.stringify(res.result):''))||acc;
             if(!acc && reply){ acc=reply; rp.textContent=reply; }   // skill dispatch 路径无 delta,用 result 兜底
