@@ -4,7 +4,7 @@ Changes from the first public release 0.1.0 to the current version, newest first
 
 Chinese version: [CHANGELOG_CN.md](CHANGELOG_CN.md).
 
-## Unreleased
+## 0.2.1 — 2026-12-29
 
 **Safer credentials and untrusted content**
 
