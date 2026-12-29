@@ -32,10 +32,10 @@ class DirectClient(BaseClient):
     # ── 知识摄入 ─────────────────────────────────────────────
 
     def ingest_text(self, text, source_title="", domain="",
-                    source="inline", source_year=0) -> IngestResult:
+                    source="inline", source_year=0, metadata=None) -> IngestResult:
         kus = self.c.kde.ingest_text(
             text=text, source=source, source_title=source_title,
-            source_year=source_year, domain=domain,
+            source_year=source_year, domain=domain, metadata=metadata,
         )
         return self._ingest_result(kus)
 
@@ -83,16 +83,29 @@ class DirectClient(BaseClient):
     # ── 搜索 ─────────────────────────────────────────────────
 
     def search(self, query, mode="hybrid", top_k=10, domain="",
-               ku_types=None) -> list[SearchHit]:
+               ku_types=None, include_disputed=False,
+               include_history=False) -> list[SearchHit]:
         if mode not in ("bm25", "vector", "graph", "hybrid"):
             raise HKCBadRequest(f"无效 mode: {mode}")
         results = self.c.search.search(
             query=query, mode=mode, top_k=top_k,
             domain=domain, ku_types=ku_types,
+            include_disputed=include_disputed,
+            include_history=include_history,
         )
         return [
-            SearchHit(ku_id=r.ku_id, score=r.score, name=r.name,
-                      summary=r.summary, mode=r.mode, ku_type=r.ku_type)
+            SearchHit(
+                ku_id=r.ku_id, score=r.score, name=r.name,
+                summary=r.summary, mode=r.mode, ku_type=r.ku_type,
+                claim_status=getattr(r, "claim_status", "") or "",
+                epistemic_confidence=getattr(r, "epistemic_confidence", None),
+                source_text=getattr(r, "source_text", "") or "",
+                sources=list(getattr(r, "sources", []) or []),
+                supports=list(getattr(r, "supports", []) or []),
+                contradicts=list(getattr(r, "contradicts", []) or []),
+                conflict_refs=list(getattr(r, "conflict_refs", []) or []),
+                evidence=list(getattr(r, "evidence", []) or []),
+            )
             for r in results
         ]
 

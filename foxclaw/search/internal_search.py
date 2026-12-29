@@ -57,7 +57,7 @@ class InternalSearchEngine:
             trace = self._find_trace(k, memory_hits)
             if trace:
                 k.grounded_by = trace.id
-            else:
+            elif k.confidence is not None:
                 k.confidence = max(0.0, k.confidence - _UNGROUNDED_PENALTY)
             linked.append(k)
         return linked

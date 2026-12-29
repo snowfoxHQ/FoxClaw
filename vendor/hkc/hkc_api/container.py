@@ -278,18 +278,19 @@ class HKCContainer:
             except Exception as e:
                 logger.warning("vector.remove_ku(%s) 失败: %s", ku_id, e)
             return
-        if getattr(ku, "status", "active") not in ("active",):
-            # 3) — superseded / rejected / disputed(非 active 状态)也不该被检索召回
+        ku_status = str(getattr(ku, "status", "active") or "active").lower()
+        if ku_status in ("superseded", "rejected", "deleted"):
+            # 历史/已删除不再召回；DISPUTED/PENDING 保留索引，由查询期状态语义控制
             try:
                 self.search.remove_ku(ku_id)
             except Exception as e:
                 logger.warning("vector.remove_ku(%s) 失败: %s", ku_id, e)
             return
-        # Claim 还要看 claim_status(可能 active 但 claim_status 是 superseded)
+        # Claim 还要看 claim_status（仅历史状态移出索引）
         if getattr(ku, "ku_type", None) and getattr(ku.ku_type, "value", "") == "Claim":
             extra = getattr(ku, "to_dict", lambda: {} )().get("extra", {}) or {}
-            cs = extra.get("claim_status", "active")
-            if cs in ("superseded", "rejected", "disputed"):
+            cs = str(extra.get("claim_status", "active") or "active").lower()
+            if cs in ("superseded", "rejected", "deleted"):
                 try:
                     self.search.remove_ku(ku_id)
                 except Exception as e:

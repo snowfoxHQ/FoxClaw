@@ -1011,7 +1011,10 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
                     resp["pending_action"] = _desk_pend[0]
                     skill_incomplete = True
             blocked = skill_incomplete or ctx.interrupted
-            self._emit_execution(task, ctx.result, blocked=blocked, context=context)
+            _emit_ctx = dict(context)
+            _emit_ctx["_emit_verification"] = _verification
+            _emit_ctx["_emit_evidence"] = _evidence
+            self._emit_execution(task, ctx.result, blocked=blocked, context=_emit_ctx)
             self._maybe_store_preference(task)
             if _hooks is not None:
                 _hooks.fire("agent_end", "", {"task": task, "agent_id": self.AGENT_ID,
@@ -1254,9 +1257,14 @@ class CognitiveAgent(AugmentMixin, LlmMixin, MemoryMixin,
         if spine is None:
             return
         try:
+            _ver = context.get("_emit_verification")
+            _evd = context.get("_emit_evidence")
             spine.publish("execution.completed", {
                 "agent_id": self.AGENT_ID, "task": task,
-                "result": result, "blocked": blocked}, source=self.AGENT_ID)
+                "result": result, "blocked": blocked,
+                "verification": dict(_ver) if isinstance(_ver, dict) else {},
+                "evidence": list(_evd)[:5] if isinstance(_evd, list) else []},
+                source=self.AGENT_ID)
         except Exception:
             pass
 

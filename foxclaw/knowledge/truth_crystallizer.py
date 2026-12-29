@@ -37,7 +37,7 @@ class TruthCrystallizer:
             return self._executor
 
     def on_truth(self, msg) -> None:
-        """订阅 truth.appended 的处理器(同步、非阻塞):只提交后台结晶任务。"""
+        """订阅 truth.appended 的处理器（同步、非阻塞）:只提交后台结晶任务。"""
         if not self.enabled:
             return
         p = getattr(msg, "payload", None) or {}
@@ -47,15 +47,54 @@ class TruthCrystallizer:
         if not fact:
             return
         domain = p.get("agent_id") or "execution"
+        metadata = self._build_metadata(p)
         ex = self._ex()
         if ex is None:
             return
-        fut = ex.submit(self._crystallize, fact, domain)
+        fut = ex.submit(self._crystallize, fact, domain, metadata)
         with self._lock:
             self._pending = [f for f in self._pending if not f.done()]
             self._pending.append(fut)
 
-    def _crystallize(self, fact: str, domain: str) -> bool:
+    @staticmethod
+    def _build_metadata(p: dict) -> dict:
+        """执行来源与验证状态分离：trace 只证明来源，不等于验证通过。"""
+        trace = p.get("trace") if isinstance(p.get("trace"), dict) else {}
+        verification = p.get("verification")
+        verified = False
+        status = "unverified"
+        evidence_refs = []
+        if isinstance(verification, dict):
+            st = str(verification.get("status") or "").strip().lower()
+            if verification.get("passed") is True or st in (
+                    "pass", "passed", "ok", "verified", "success"):
+                verified = True
+                status = "verified"
+            elif st:
+                status = st
+            evidence_refs = list(
+                verification.get("evidence") or p.get("evidence") or [])[:5]
+        else:
+            evidence_refs = list(p.get("evidence") or [])[:5]
+        provenance = {
+            "source": "execution",
+            "event": "execution.completed",
+            "agent_id": str(p.get("agent_id") or ""),
+            "task": str(p.get("task") or "")[:300],
+            "trace": {k: trace.get(k) for k in
+                      ("agent_id", "task", "recorded_at", "blocked") if k in trace},
+        }
+        return {
+            "provenance": provenance,
+            "verification": {
+                "verified": verified,
+                "status": status,
+                "evidence": evidence_refs,
+            },
+        }
+
+    def _crystallize(self, fact: str, domain: str,
+                     metadata: dict | None = None) -> bool:
         """后台执行:惰性取 HKC → ingest_text(KDE→KEE)。任何失败都吞掉,不影响主流程。"""
         try:
             hkc = cast(Any, self._hkc_provider())
@@ -64,7 +103,8 @@ class TruthCrystallizer:
         if hkc is None or not getattr(hkc, "available", False):
             return False
         try:
-            hkc.client.ingest_text(fact, source_title="真值", domain=domain)
+            hkc.client.ingest_text(
+                fact, source_title="真值", domain=domain, metadata=metadata)
             return True
         except Exception:
             return False

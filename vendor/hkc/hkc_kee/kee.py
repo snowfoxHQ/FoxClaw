@@ -136,6 +136,31 @@ class _SimpleEmbedder:
         return min(0.8, overlap * 0.15)
 
 
+# ── Claim 验证标记辅助（HKC-01）────────────────────────────────
+
+def _claim_is_verified(claim) -> bool:
+    """只有当知识显式带有 verified=True 的验证标记才算已验证。"""
+    extra = getattr(claim, "extra", None) or {}
+    ver = extra.get("verification")
+    if not isinstance(ver, dict):
+        return False
+    if ver.get("verified") is True:
+        return True
+    return str(ver.get("status", "")).lower() in ("verified", "pass", "passed", "ok")
+
+
+def _claim_is_unverified(claim) -> bool:
+    """执行真值等路径显式标记未验证时，必须保持 PENDING 候选。"""
+    extra = getattr(claim, "extra", None) or {}
+    ver = extra.get("verification")
+    if not isinstance(ver, dict):
+        return False
+    if ver.get("verified") is False:
+        return True
+    return str(ver.get("status", "")).lower() in (
+        "unverified", "pending", "execution_only", "not_verified")
+
+
 # ── Claim 状态机 ─────────────────────────────────────────────
 
 class ClaimStateMachine:
@@ -292,10 +317,13 @@ class KnowledgeEvolutionEngine:
             new_claim.domain or ""
         )
         new_groups = self._source_groups(new_claim)
-        # 排除自身 + 排除同源(同一分组/合集;同文件夹的多个文件按合集算同源)
+        # 排除自身、历史状态（SUPERSEDED/REJECTED 保留但不参与当前裁决）与同源
         existing_claims = [
             c for c in existing_claims
-            if c.ku_id != new_claim.ku_id
+            if getattr(c, "claim_status", None) not in (
+                ClaimStatus.SUPERSEDED, ClaimStatus.REJECTED)
+            and str(getattr(c, "status", "active") or "active").lower() != "deleted"
+            and c.ku_id != new_claim.ku_id
             and (not new_groups
                  or new_groups.isdisjoint(self._source_groups(c)))
         ]
@@ -330,6 +358,9 @@ class KnowledgeEvolutionEngine:
             has_conflict=has_conflict,
             conflict_gap=conflict_gap,
         )
+        if _claim_is_unverified(new_claim):
+            # 执行来源未验证：只能是 PENDING 候选，不能自动成为 ACTIVE/DISPUTED 确定知识
+            new_status = ClaimStatus.PENDING
 
         if new_status != new_claim.claim_status:
             old_status = new_claim.claim_status
@@ -424,6 +455,13 @@ class KnowledgeEvolutionEngine:
         置信度差 > auto_resolve_gap (0.20) 才自动裁决。
         差距不足 → 保持 open，等待人工介入。
         """
+        # PENDING 只能参与候选匹配/冲突发现，不得自动升级或裁决 ACTIVE；
+        # 未验证 Claim 同样不能走自动裁决，留待 KEE/人工显式处理。
+        if (claim_a.claim_status == ClaimStatus.PENDING
+                or claim_b.claim_status == ClaimStatus.PENDING
+                or _claim_is_unverified(claim_a)
+                or _claim_is_unverified(claim_b)):
+            return
         gap = abs(claim_a.confidence - claim_b.confidence)
         if gap < self.auto_resolve_gap:
             return  # 差距不足，不自动裁决
@@ -476,6 +514,15 @@ class KnowledgeEvolutionEngine:
         把新 Claim 的 Evidence 合并到旧 Claim，提升其置信度。
         """
         if not new_claim.supports:
+            return
+        if old_claim.claim_status not in (ClaimStatus.ACTIVE, ClaimStatus.PENDING):
+            return
+        if new_claim.claim_status not in (ClaimStatus.ACTIVE, ClaimStatus.PENDING):
+            return
+        if (old_claim.claim_status == ClaimStatus.ACTIVE
+                and new_claim.claim_status == ClaimStatus.PENDING
+                and not _claim_is_verified(new_claim)):
+            # 未验证 PENDING 的证据不得直接并入 ACTIVE 作为独立支持证据
             return
         added = [e for e in new_claim.supports if e not in old_claim.supports]
         if not added:

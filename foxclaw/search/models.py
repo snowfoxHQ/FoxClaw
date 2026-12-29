@@ -45,7 +45,16 @@ class RawEvidence:
     fact: str
     source: SourceType
     origin: str
-    confidence: float = 0.5
+    confidence: Optional[float] = None
+    relevance_score: Optional[float] = None
+    epistemic_confidence: Optional[float] = None
+    knowledge_status: str = ""
+    source_text: str = ""
+    sources: list[str] = field(default_factory=list)
+    supports: list[str] = field(default_factory=list)
+    contradicts: list[str] = field(default_factory=list)
+    conflict_refs: list[str] = field(default_factory=list)
+    evidence: list[dict] = field(default_factory=list)
     raw: Any = None
     grounded_by: Optional[str] = None
 
@@ -56,8 +65,15 @@ class EvidenceNode:
     fact: str
     source: SourceType
     origin: str
-    confidence: float
+    confidence: Optional[float] = None
+    relevance_score: Optional[float] = None
+    knowledge_status: str = ""
     grounded_by: Optional[str] = None
+    source_text: str = ""
+    supports: list[str] = field(default_factory=list)
+    contradicts: list[str] = field(default_factory=list)
+    conflict_refs: list[str] = field(default_factory=list)
+    evidence: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -87,7 +103,19 @@ class EvidenceGraph:
             "nodes": [
                 {
                     "id": n.id, "fact": n.fact, "source": n.source.value,
-                    "origin": n.origin, "confidence": round(n.confidence, 2),
+                    "origin": n.origin,
+                    "confidence": (round(n.confidence, 2)
+                                   if n.confidence is not None else None),
+                    "relevance_score": (round(n.relevance_score, 4)
+                                        if n.relevance_score is not None else None),
+                    "epistemic_confidence": (round(n.confidence, 2)
+                                             if n.confidence is not None else None),
+                    "knowledge_status": n.knowledge_status,
+                    "source_text": n.source_text,
+                    "supports": list(n.supports),
+                    "contradicts": list(n.contradicts),
+                    "conflict_refs": list(n.conflict_refs),
+                    "evidence": list(n.evidence),
                     "grounded_by": n.grounded_by,
                 }
                 for n in self.nodes.values()

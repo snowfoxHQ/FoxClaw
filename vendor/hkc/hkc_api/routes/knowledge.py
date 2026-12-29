@@ -72,6 +72,7 @@ def ingest_text(
             source_title = req.source_title,
             source_year  = req.source_year,
             domain       = req.domain,
+            metadata     = req.metadata,
         )
         return _ingest_response(kus)
     except HTTPException:

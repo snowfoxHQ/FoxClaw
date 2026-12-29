@@ -107,7 +107,11 @@ def build_foxclaw_mcp(os_getter, expose_agents: bool = False) -> FastMCP:
             return [{"id": getattr(h, "ku_id", "") or getattr(h, "id", ""),
                      "name": getattr(h, "name", ""),
                      "summary": getattr(h, "summary", ""),
-                     "type": str(getattr(h, "ku_type", ""))}
+                     "type": str(getattr(h, "ku_type", "")),
+                     "claim_status": getattr(h, "claim_status", "") or "",
+                     "epistemic_confidence": getattr(h, "epistemic_confidence", None),
+                     "relevance_score": getattr(h, "score", None),
+                     "source_text": getattr(h, "source_text", "") or ""}
                     for h in (hits or [])]
         except Exception:
             return [{"error": "internal error"}]

@@ -65,11 +65,14 @@ class HTTPClient(BaseClient):
     # ── 知识摄入 ─────────────────────────────────────────────
 
     def ingest_text(self, text, source_title="", domain="",
-                    source="inline", source_year=0) -> IngestResult:
-        data = self._request("POST", "/knowledge/ingest/text", json={
+                    source="inline", source_year=0, metadata=None) -> IngestResult:
+        body = {
             "text": text, "source": source, "source_title": source_title,
             "source_year": source_year, "domain": domain,
-        })
+        }
+        if metadata is not None:
+            body["metadata"] = metadata
+        data = self._request("POST", "/knowledge/ingest/text", json=body)
         return IngestResult.from_dict(data)
 
     def ingest_url(self, url, source_title="", domain="", source_year=0) -> IngestResult:
@@ -102,10 +105,13 @@ class HTTPClient(BaseClient):
     # ── 搜索 ─────────────────────────────────────────────────
 
     def search(self, query, mode="hybrid", top_k=10, domain="",
-               ku_types=None) -> list[SearchHit]:
+               ku_types=None, include_disputed=False,
+               include_history=False) -> list[SearchHit]:
         data = self._request("POST", "/search", json={
             "query": query, "mode": mode, "top_k": top_k,
             "domain": domain, "ku_types": ku_types,
+            "include_disputed": include_disputed,
+            "include_history": include_history,
         })
         return [SearchHit.from_dict(h) for h in data.get("hits", [])]
 

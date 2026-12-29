@@ -50,11 +50,33 @@ class HKCReadPort:
             fact = (h.summary or h.name or "").strip()
             if not fact:
                 continue
+            status = str(getattr(h, "claim_status", "") or "").lower()
+            if status in ("superseded", "rejected", "deleted"):
+                continue
+            raw_conf = getattr(h, "epistemic_confidence", None)
+            try:
+                ep_conf = float(raw_conf) if raw_conf is not None else None
+            except (TypeError, ValueError):
+                ep_conf = None
+            raw_rel = getattr(h, "score", None)
+            try:
+                rel = float(raw_rel) if raw_rel is not None else None
+            except (TypeError, ValueError):
+                rel = None
             out.append(RawEvidence(
                 id=h.ku_id,
                 fact=fact,
                 source=SourceType.KNOWLEDGE,
                 origin=f"hkc:{h.ku_id}",
-                confidence=float(h.score) if h.score else 0.6,
+                confidence=ep_conf,
+                relevance_score=rel,
+                epistemic_confidence=ep_conf,
+                knowledge_status=status,
+                source_text=getattr(h, "source_text", "") or "",
+                sources=list(getattr(h, "sources", []) or []),
+                supports=list(getattr(h, "supports", []) or []),
+                contradicts=list(getattr(h, "contradicts", []) or []),
+                conflict_refs=list(getattr(h, "conflict_refs", []) or []),
+                evidence=list(getattr(h, "evidence", []) or []),
             ))
         return out

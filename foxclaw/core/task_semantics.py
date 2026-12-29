@@ -364,7 +364,8 @@ class EvidenceLink:
     source: str
     origin: str
     summary: str = ""
-    confidence: float = 0.5
+    confidence: float | None = None
+    knowledge_status: str = ""
     taint: str = "knowledge"
     uses: list = field(default_factory=lambda: ["understanding", "evidence"])
     historical_only: bool = False
@@ -374,7 +375,9 @@ class EvidenceLink:
                 "query": self.query, "title": self.title, "ref": self.ref,
                 "source": self.source, "origin": self.origin,
                 "summary": self.summary,
-                "confidence": round(float(self.confidence), 3),
+                "confidence": (round(float(self.confidence), 3)
+                               if self.confidence is not None else None),
+                "knowledge_status": self.knowledge_status,
                 "taint": self.taint, "uses": list(self.uses),
                 "historical_only": bool(self.historical_only),
                 "authorization_effect": "none", "terminal_effect": "none"}
@@ -574,6 +577,9 @@ def _normalize_knowledge_hit(hit, *, default_source: str, index: int) -> dict | 
                      _MAX_SUMMARY)
     if not title and not summary:
         return None
+    status = _clean(_get(hit, "claim_status", "status", default=""), 32).lower()
+    if status in ("superseded", "rejected", "deleted"):
+        return None
     ref = _clean(_get(hit, "ku_id", "id", "ref", default=""), 128)
     if not ref:
         digest = hashlib.sha1((title + "\n" + summary).encode("utf-8", "ignore")).hexdigest()[:12]
@@ -582,9 +588,12 @@ def _normalize_knowledge_hit(hit, *, default_source: str, index: int) -> dict | 
     origin = _clean(_get(hit, "origin", default=""), 160)
     if not origin:
         origin = f"{source}:{ref}"
+    conf_raw = _get(hit, "epistemic_confidence", "confidence", default=None)
+    confidence = None if conf_raw is None else _as_float(conf_raw, 0.0)
     return {"title": title or summary[:80], "summary": summary, "ref": ref,
             "source": source, "origin": origin,
-            "confidence": _as_float(_get(hit, "score", "confidence", default=0.5)),
+            "confidence": confidence,
+            "knowledge_status": status,
             "index": index}
 
 
@@ -650,7 +659,9 @@ def link_entities_knowledge(contract: TaskContract, *, glossary: Glossary | None
                     subject_id=entity.canonical, query=query,
                     title=hit["title"], ref=hit["ref"], source=hit["source"],
                     origin=hit["origin"], summary=hit["summary"],
-                    confidence=hit["confidence"], taint="knowledge",
+                    confidence=hit["confidence"],
+                    knowledge_status=hit.get("knowledge_status", ""),
+                    taint="knowledge",
                     uses=["understanding", "evidence"],
                 )
                 if _add_link(contract, link):
@@ -684,7 +695,9 @@ def link_constraints_knowledge(contract: TaskContract, *, glossary: Glossary | N
                     subject_id=constraint.id, query=query,
                     title=hit["title"], ref=hit["ref"], source=hit["source"],
                     origin=hit["origin"], summary=hit["summary"],
-                    confidence=hit["confidence"], taint="knowledge",
+                    confidence=hit["confidence"],
+                    knowledge_status=hit.get("knowledge_status", ""),
+                    taint="knowledge",
                     uses=["understanding", "evidence"],
                 )
                 if _add_link(contract, link):
@@ -760,6 +773,7 @@ def link_history_evidence(contract: TaskContract, *, memory_recall=None,
                 subject_id="history", query=query, title=norm["title"],
                 ref=norm["ref"], source="hmr", origin=norm["origin"],
                 summary=norm["summary"], confidence=norm["confidence"],
+                knowledge_status=norm.get("knowledge_status", ""),
                 taint="memory", uses=["evidence"], historical_only=True,
             )
             if _add_link(contract, link):

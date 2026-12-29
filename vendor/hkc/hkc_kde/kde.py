@@ -175,10 +175,12 @@ class KnowledgeDigestEngine:
         source_title: str = "",
         source_year:  int = 0,
         domain:       str = "",
+        metadata:     dict | None = None,
     ) -> list:
         """
         直接摄入文本字符串。
         适用于：已有文本内容、测试、管道传入。
+        metadata: 可选来源/验证元数据（provenance / verification），写入 KU extra。
         """
         doc = MarkdownLoader().load_string(text, source=source)
         return self._run_pipeline(
@@ -186,6 +188,7 @@ class KnowledgeDigestEngine:
             source_title = source_title or source,
             source_year  = source_year,
             domain       = domain,
+            ingest_meta  = metadata,
         )
 
     # ── 内部流程 ─────────────────────────────────────────────
@@ -199,6 +202,7 @@ class KnowledgeDigestEngine:
         collection:   str = "",
         content_hash: str = "",
         progress_cb=None,
+        ingest_meta:  dict | None = None,
     ) -> list:
         logger.info(
             "KDE pipeline 开始: doc_id=%s title=%s sections=%d",
@@ -253,6 +257,7 @@ class KnowledgeDigestEngine:
             source_id    = doc.source,   # 精确来源标识(如 memory:agent:finance:mem_001)
             collection   = collection,
             content_hash = content_hash,
+            ingest_meta  = ingest_meta,
         )
 
         logger.info("KDE pipeline 完成: 写入 %d KU", len(new_kus))

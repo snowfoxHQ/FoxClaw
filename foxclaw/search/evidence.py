@@ -67,6 +67,13 @@ class EvidenceFusion:
             graph.add_node(EvidenceNode(
                 id=e.id, fact=e.fact, source=e.source,
                 origin=e.origin, confidence=e.confidence,
+                relevance_score=e.relevance_score,
+                knowledge_status=e.knowledge_status,
+                source_text=e.source_text,
+                supports=list(e.supports),
+                contradicts=list(e.contradicts),
+                conflict_refs=list(e.conflict_refs),
+                evidence=list(e.evidence),
                 grounded_by=e.grounded_by,
             ))
 
@@ -88,7 +95,9 @@ class EvidenceFusion:
     def confidence(self, graph: EvidenceGraph) -> float:
         if not graph.nodes:
             return 0.0
-        base = sum(n.confidence for n in graph.nodes.values()) / len(graph.nodes)
+        known = [n.confidence for n in graph.nodes.values()
+                 if n.confidence is not None]
+        base = (sum(known) / len(known)) if known else 0.0
         penalty = 0.1 * len(graph.contradictions())
         return max(0.0, min(1.0, base - penalty))
 

@@ -46,6 +46,7 @@ class KUPackager:
         source_id:    str = "",
         collection:   str = "",
         content_hash: str = "",
+        ingest_meta:  dict | None = None,
     ) -> list:
         """
         主入口：把 ExtractionResult 转成 KU 列表并写入系统。
@@ -62,6 +63,17 @@ class KUPackager:
         from hkc_core.models.enums import (
             EntityType, ClaimStatus
         )
+
+        def _meta_extra() -> dict:
+            if not isinstance(ingest_meta, dict):
+                return {}
+            out = {}
+            for key, val in ingest_meta.items():
+                if key in ("provenance", "verification") and isinstance(val, dict):
+                    out[key] = dict(val)
+                else:
+                    out[key] = val
+            return out
 
         new_kus = []
         # 需要在 Evidence 就绪后回连来源的知识 KU(③ KU←Evidence 链闭环)
@@ -85,6 +97,7 @@ class KUPackager:
                 entity_type = etype,
                 aliases     = item.get("aliases", []),
                 source_text = item.get("_src", ""),   # 原文段落
+                extra       = _meta_extra(),
             )
             new_kus.append(ku)
             entities_to_link.append(ku)
@@ -99,6 +112,7 @@ class KUPackager:
                 definition  = item.get("definition", ""),
                 summary     = item.get("definition", ""),
                 source_text = item.get("_src", ""),   # 原文段落
+                extra       = _meta_extra(),
             )
             new_kus.append(ku)
             sourced_to_link.append(ku)
@@ -116,6 +130,7 @@ class KUPackager:
                 source_ref  = "",
                 summary     = stmt,
                 source_text = item.get("_src", ""),   # 原文段落
+                extra       = _meta_extra(),
             )
             new_kus.append(ku)
             sourced_to_link.append(ku)
@@ -142,6 +157,7 @@ class KUPackager:
                     year        = source_year,
                     summary     = f"来自 {source_title or source_id or result.source}",
                     domain      = "",
+                    extra       = _meta_extra(),
                 )
                 if content_hash:
                     ku.extra["content_hash"] = content_hash
@@ -205,6 +221,7 @@ class KUPackager:
                 supports     = [e.ku_id for e in evd_kus],
                 summary      = stmt,
                 source_text  = item.get("_src", ""),   # 原文段落
+                extra        = _meta_extra(),
             )
             claim_kus.append(ku)
             new_kus.append(ku)

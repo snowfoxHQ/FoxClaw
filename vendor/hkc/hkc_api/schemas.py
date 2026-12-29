@@ -15,6 +15,7 @@ class IngestTextRequest(BaseModel):
     source_title: str = ""
     source_year:  int = 0
     domain:       str = ""
+    metadata:     Optional[dict[str, Any]] = None
 
 
 class IngestURLRequest(BaseModel):
@@ -70,6 +71,8 @@ class SearchRequest(BaseModel):
     top_k:    int = 10
     domain:   str = ""
     ku_types: Optional[list[str]] = None
+    include_disputed: bool = False
+    include_history: bool = False
 
 
 class SearchHit(BaseModel):
@@ -79,6 +82,14 @@ class SearchHit(BaseModel):
     name:    str
     summary: str
     ku_type: str = ""
+    claim_status: str = ""
+    epistemic_confidence: Optional[float] = None
+    source_text: str = ""
+    sources: list[str] = Field(default_factory=list)
+    supports: list[str] = Field(default_factory=list)
+    contradicts: list[str] = Field(default_factory=list)
+    conflict_refs: list[str] = Field(default_factory=list)
+    evidence: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class SearchResponse(BaseModel):

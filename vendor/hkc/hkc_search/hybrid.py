@@ -14,7 +14,7 @@ k = 60（标准值，平衡头部和尾部排名的影响）
 from __future__ import annotations
 import logging
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 from .bm25          import BM25Index
@@ -30,12 +30,20 @@ MAX_DOCS = 100     # 融合前每路最多取多少结果
 @dataclass
 class SearchResult:
     ku_id:   str
-    score:   float
+    score:   float   # 检索相关度（不是知识置信度）
     mode:    str     # bm25 | vector | graph | hybrid
     name:    str
     summary: str
     ku_type: str = ""
     rel_type: str = ""   # 图谱邻居场景下的关系类型
+    claim_status: str = ""
+    epistemic_confidence: float | None = None
+    source_text: str = ""
+    sources: list[str] = field(default_factory=list)
+    supports: list[str] = field(default_factory=list)
+    contradicts: list[str] = field(default_factory=list)
+    conflict_refs: list[str] = field(default_factory=list)
+    evidence: list[dict] = field(default_factory=list)
 
 
 SearchMode = Literal["bm25", "vector", "graph", "hybrid"]
@@ -63,8 +71,10 @@ class HybridSearch:
 
     # ── 主接口 ───────────────────────────────────────────────
 
-    # 搜索结果中默认排除的 KU 状态（已废弃/删除的不应出现在检索结果）
+    # 普通检索默认排除的状态（历史/已删除/争议）；PENDING 保留但带状态标记
     _INACTIVE_STATUSES = {"superseded", "rejected", "deleted", "disputed"}
+    _HISTORY_STATUSES = {"superseded", "rejected", "deleted"}
+    _INDEX_EXCLUDED_STATUSES = {"superseded", "rejected", "deleted"}
 
     def search(
         self,
@@ -74,13 +84,17 @@ class HybridSearch:
         domain:    str = "",
         ku_types:  list[str] | None = None,
         exclude_inactive: bool = True,
+        include_disputed: bool = False,
+        include_history: bool = False,
     ) -> list[SearchResult]:
         """
         统一搜索接口。
         mode: bm25 | vector | graph | hybrid（默认）
         domain: 限定领域
         ku_types: 限定 KU 类型，如 ["Claim", "Concept"]
-        exclude_inactive: 排除 superseded/rejected/deleted/disputed 状态的 KU（默认 True）
+        exclude_inactive: 排除历史/已删除/争议状态（默认 True；PENDING 仍召回并带标记）
+        include_disputed: 显式包含 DISPUTED Claim（冲突调查/解释场景）
+        include_history: 显式包含 SUPERSEDED / REJECTED Claim（历史查询）
         """
         with self._lock:      # 与 append_ku/build_index 互斥,防 faiss 并发 add+search
             if mode == "bm25":
@@ -92,8 +106,12 @@ class HybridSearch:
             else:
                 raw = self._hybrid_search(query, top_k * 2)
 
-            # 过滤 domain / ku_types / 废弃状态
-            filtered = self._filter(raw, domain, ku_types, exclude_inactive)
+            # 过滤 domain / ku_types / 状态，并补全知识状态与证据字段
+            filtered = self._filter(
+                raw, domain, ku_types, exclude_inactive,
+                include_disputed=include_disputed,
+                include_history=include_history,
+            )
             return filtered[:top_k]
 
     def search_neighbors(
@@ -249,29 +267,68 @@ class HybridSearch:
         domain:   str,
         ku_types: list[str] | None,
         exclude_inactive: bool = True,
+        *,
+        include_disputed: bool = False,
+        include_history: bool = False,
     ) -> list[SearchResult]:
-        """按 domain / ku_types / 状态过滤，需要回查 GraphStore。"""
-        # 无任何过滤条件时直接返回，省去 N+1 查询
-        if not domain and not ku_types and not exclude_inactive:
-            return results
-
+        """按 domain / ku_types / 状态过滤，并补全状态、置信度与证据字段。"""
         filtered = []
         for r in results:
             ku = self.store.get(r.ku_id)
             if not ku:
                 continue
-            if exclude_inactive and ku.status in self._INACTIVE_STATUSES:
+            ku_type = getattr(getattr(ku, "ku_type", None), "value", "") or ""
+            ku_status = str(getattr(ku, "status", "active") or "active").lower()
+            if ku_status == "deleted":
                 continue
-            # Claim 还要看 claim_status（active 之外的废弃状态）
-            if exclude_inactive and ku.ku_type.value == "Claim":
-                cs = ku.to_dict().get("extra", {}).get("claim_status", "active")
-                if cs in self._INACTIVE_STATUSES:
+            is_claim = ku_type == "Claim"
+            extra = getattr(ku, "extra", None) or {}
+            claim_status = (
+                str(extra.get("claim_status", "active") or "active").lower()
+                if is_claim else ""
+            )
+            if exclude_inactive:
+                if not include_history and (
+                    ku_status in self._HISTORY_STATUSES
+                    or claim_status in self._HISTORY_STATUSES
+                ):
+                    continue
+                if not include_disputed and (
+                    ku_status == "disputed" or claim_status == "disputed"
+                ):
                     continue
             if domain and ku.domain != domain:
                 continue
-            if ku_types and ku.ku_type.value not in ku_types:
+            if ku_types and ku_type not in ku_types:
                 continue
-            r.ku_type = ku.ku_type.value
+            r.ku_type = ku_type
+            r.claim_status = claim_status
+            r.epistemic_confidence = (
+                float(ku.confidence) if is_claim and ku.confidence is not None else None
+            )
+            r.source_text = str(getattr(ku, "source_text", "") or "")
+            r.sources = list(getattr(ku, "sources", []) or [])
+            r.supports = list(getattr(ku, "supports", []) or [])
+            r.contradicts = list(getattr(ku, "contradicts", []) or [])
+            r.conflict_refs = list(getattr(ku, "conflict_refs", []) or [])
+            ev_ids = []
+            for eid in list(r.supports) + list(r.sources):
+                if eid and eid not in ev_ids:
+                    ev_ids.append(eid)
+            evidence = []
+            for eid in ev_ids[:5]:
+                ev = self.store.get(eid)
+                if ev is None:
+                    continue
+                src_type = getattr(ev, "source_type", "")
+                evidence.append({
+                    "ku_id": ev.ku_id,
+                    "name": getattr(ev, "name", ""),
+                    "source": getattr(ev, "source", ""),
+                    "source_type": getattr(src_type, "value", str(src_type or "")),
+                    "summary": getattr(ev, "summary", ""),
+                })
+            r.evidence = evidence
             filtered.append(r)
         return filtered
 
@@ -314,14 +371,13 @@ class HybridSearch:
             kus = self.store.query_all(limit=99999999) if hasattr(self.store, "query_all") else []
         except Exception:
             kus = []
-        # 排除非活动状态(检索不该召回的)
-        active = [k for k in kus if k.status not in self._INACTIVE_STATUSES]
-        # Claim 还要看 claim_status
+        # 只排除历史/删除状态；PENDING 与 DISPUTED 保留索引，由查询期状态语义控制
+        active = [k for k in kus if str(getattr(k, "status", "active")).lower() not in self._INDEX_EXCLUDED_STATUSES]
         filtered = []
         for k in active:
             if k.ku_type.value == "Claim":
-                cs = k.to_dict().get("extra", {}).get("claim_status", "active")
-                if cs in self._INACTIVE_STATUSES:
+                cs = str(k.to_dict().get("extra", {}).get("claim_status", "active")).lower()
+                if cs in self._INDEX_EXCLUDED_STATUSES:
                     continue
             filtered.append(k)
         if not filtered:

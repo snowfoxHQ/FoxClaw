@@ -33,6 +33,8 @@ def search(
         top_k    = req.top_k,
         domain   = req.domain,
         ku_types = req.ku_types,
+        include_disputed = req.include_disputed,
+        include_history = req.include_history,
     )
     return SearchResponse(
         query = req.query,
@@ -41,6 +43,14 @@ def search(
             SearchHit(
                 ku_id=r.ku_id, score=r.score, mode=r.mode,
                 name=r.name, summary=r.summary, ku_type=r.ku_type,
+                claim_status=getattr(r, "claim_status", "") or "",
+                epistemic_confidence=getattr(r, "epistemic_confidence", None),
+                source_text=getattr(r, "source_text", "") or "",
+                sources=list(getattr(r, "sources", []) or []),
+                supports=list(getattr(r, "supports", []) or []),
+                contradicts=list(getattr(r, "contradicts", []) or []),
+                conflict_refs=list(getattr(r, "conflict_refs", []) or []),
+                evidence=list(getattr(r, "evidence", []) or []),
             )
             for r in results
         ],

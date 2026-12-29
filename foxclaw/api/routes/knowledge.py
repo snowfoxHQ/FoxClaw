@@ -18,12 +18,15 @@ class KnowledgeSearchPayload(BaseModel):
     mode: str = "hybrid"
     top_k: int = 10
     domain: str = ""
+    include_disputed: bool = False
+    include_history: bool = False
 
 
 class KnowledgeIngestPayload(BaseModel):
     text: str
     source_title: str = ""
     domain: str = ""
+    metadata: dict | None = None
 
 
 def _hkc_or_none():
@@ -59,13 +62,38 @@ async def knowledge_search(p: KnowledgeSearchPayload):
               "embedding": _ei.get("backend", ""),
               "embedding_degraded": bool(_ei.get("degraded"))}
     try:
-        hits = await asyncio.to_thread(
-            hkc.client.search, p.query, p.mode, p.top_k, p.domain)
+        search_kwargs = {}
+        if p.include_disputed:
+            search_kwargs["include_disputed"] = True
+        if p.include_history:
+            search_kwargs["include_history"] = True
+        if search_kwargs:
+            hits = await asyncio.to_thread(
+                hkc.client.search, p.query, p.mode, p.top_k, p.domain,
+                **search_kwargs)
+        else:
+            hits = await asyncio.to_thread(
+                hkc.client.search, p.query, p.mode, p.top_k, p.domain)
     except Exception as e:
         return {"available": True, "hits": [], "error": str(e), **_flags}
     return {"available": True, "hits": [
-        {"ku_id": h.ku_id, "score": h.score, "name": h.name,
-         "summary": h.summary, "mode": h.mode, "ku_type": getattr(h, "ku_type", "")}
+        {
+            "ku_id": h.ku_id,
+            "score": h.score,
+            "relevance_score": getattr(h, "score", None),
+            "name": h.name,
+            "summary": h.summary,
+            "mode": h.mode,
+            "ku_type": getattr(h, "ku_type", ""),
+            "claim_status": getattr(h, "claim_status", "") or "",
+            "epistemic_confidence": getattr(h, "epistemic_confidence", None),
+            "source_text": getattr(h, "source_text", "") or "",
+            "sources": list(getattr(h, "sources", []) or []),
+            "supports": list(getattr(h, "supports", []) or []),
+            "contradicts": list(getattr(h, "contradicts", []) or []),
+            "conflict_refs": list(getattr(h, "conflict_refs", []) or []),
+            "evidence": list(getattr(h, "evidence", []) or []),
+        }
         for h in hits], **_flags}
 
 
@@ -76,8 +104,10 @@ async def knowledge_ingest(p: KnowledgeIngestPayload):
     if hkc is None or not hkc.available:
         raise HTTPException(503, "HKC 未启用(未 vendor 或缺依赖)")
     try:
+        ingest_kwargs = {"metadata": p.metadata} if p.metadata is not None else {}
         res = await asyncio.to_thread(
-            hkc.client.ingest_text, p.text, p.source_title, p.domain)
+            hkc.client.ingest_text, p.text, p.source_title, p.domain,
+            **ingest_kwargs)
         return {"ku_count": res.ku_count, "ku_ids": res.ku_ids, "counts": res.counts}
     except Exception as e:
         msg = str(e).strip() or e.__class__.__name__

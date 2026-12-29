@@ -71,6 +71,8 @@ class KnowledgeDeduplicator:
             for ku in all_kus:
                 if self._is_structural_source(ku):
                     continue   # 来源层级节点(合集/文件)不进按名去重索引
+                if self._is_retired_claim(ku):
+                    continue   # 历史 Claim 保留在库中，但不作为当前去重/合并的 canonical
                 for k in identity_keys(ku):
                     # 已存在则保留最早的(先到先得),避免后来者覆盖
                     self._index.setdefault(k, ku.ku_id)
@@ -82,6 +84,28 @@ class KnowledgeDeduplicator:
         with self._lock:
             if not self._rebuilt:
                 self.rebuild_index()
+
+    @staticmethod
+    def _is_retired_claim(ku) -> bool:
+        """历史的 SUPERSEDED/REJECTED Claim 保留但不参与当前去重合并。"""
+        if getattr(getattr(ku, "ku_type", None), "value", "") != "Claim":
+            return False
+        status = str(getattr(getattr(ku, "claim_status", None), "value", "") or "").lower()
+        return status in ("superseded", "rejected")
+
+    @staticmethod
+    def _claim_status_value(ku) -> str:
+        return str(getattr(getattr(ku, "claim_status", None), "value", "") or "").lower()
+
+    @staticmethod
+    def _claim_verified(ku) -> bool:
+        extra = getattr(ku, "extra", None) or {}
+        ver = extra.get("verification")
+        if not isinstance(ver, dict):
+            return False
+        if ver.get("verified") is True:
+            return True
+        return str(ver.get("status", "")).lower() in ("verified", "pass", "passed", "ok")
 
     # ── 核心:查重 + 合并 ─────────────────────────────────────
 
@@ -138,6 +162,12 @@ class KnowledgeDeduplicator:
                 for k in keys:
                     self._index[k] = new_id
                 return None
+            if self._is_retired_claim(existing_ku):
+                # 历史 Claim 不能作为当前 canonical：让新 Claim 正常进入 KEE 裁决
+                if new_id:
+                    for k in keys:
+                        self._index[k] = new_id
+                return None
 
             try:
                 merged = self._merge_fn(existing_ku, new_ku)
@@ -181,6 +211,18 @@ class KnowledgeDeduplicator:
         合并后去重,并按新增证据数微调置信度(每条 +0.02,上限 0.98;
         Fact 置信度固定 1.0 不动)。
         """
+        # Claim 去重合并边界：未验证 PENDING 证据不得并入 ACTIVE 作为独立支持；
+        # 历史状态 Claim 不作为普通合并目标。
+        if (getattr(getattr(existing_ku, "ku_type", None), "value", "") == "Claim"
+                and getattr(getattr(new_ku, "ku_type", None), "value", "") == "Claim"):
+            ex_status = self._claim_status_value(existing_ku)
+            new_status = self._claim_status_value(new_ku)
+            if ex_status not in ("active", "pending"):
+                return False
+            if (ex_status == "active" and new_status == "pending"
+                    and not self._claim_verified(new_ku)):
+                return False
+
         added = 0
 
         # 通用 sources(所有 KU 都有)

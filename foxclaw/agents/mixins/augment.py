@@ -43,7 +43,20 @@ class AugmentMixin:
                                      domain=best.get("domain", ""))
             if not hits:
                 return messages
-            lines = "\n".join(f"- {h.name}: {h.summary}" for h in hits[:5])
+            rendered = []
+            for h in hits[:5]:
+                cs = str(getattr(h, "claim_status", "") or "").lower()
+                if cs in ("superseded", "rejected", "deleted"):
+                    continue
+                tag = ""
+                if cs == "pending":
+                    tag = "[候选/未验证] "
+                elif cs == "disputed":
+                    tag = "[有争议] "
+                rendered.append(f"- {tag}{h.name}: {h.summary}")
+            if not rendered:
+                return messages
+            lines = "\n".join(rendered)
             from ...core import injection_guard as _ig
             ctx = (f"【能力知识增强 · {best.get('display_name') or best['ability_key']}】"
                    f"以下是知识库中与本任务相关、且该能力已达覆盖的知识,供参考:\n"

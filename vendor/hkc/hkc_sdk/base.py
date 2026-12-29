@@ -32,6 +32,7 @@ class BaseClient(ABC):
         domain: str = "",
         source: str = "inline",
         source_year: int = 0,
+        metadata: dict | None = None,
     ) -> IngestResult:
         """摄入文本，返回写入的 KU 信息。"""
         ...
@@ -74,6 +75,8 @@ class BaseClient(ABC):
         top_k: int = 10,
         domain: str = "",
         ku_types: list[str] | None = None,
+        include_disputed: bool = False,
+        include_history: bool = False,
     ) -> list[SearchHit]:
         """统一搜索。mode: bm25 | vector | graph | hybrid。"""
         ...

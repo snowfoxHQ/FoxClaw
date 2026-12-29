@@ -10,7 +10,7 @@ SDK 对外数据模型。
 """
 from __future__ import annotations
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Optional
 
 
 @dataclass
@@ -49,11 +49,19 @@ class KU:
 @dataclass
 class SearchHit:
     ku_id:   str
-    score:   float
+    score:   float   # 检索相关度（不是知识置信度）
     name:    str
     summary: str = ""
     mode:    str = ""
     ku_type: str = ""
+    claim_status: str = ""
+    epistemic_confidence: Optional[float] = None
+    source_text: str = ""
+    sources: list[str] = field(default_factory=list)
+    supports: list[str] = field(default_factory=list)
+    contradicts: list[str] = field(default_factory=list)
+    conflict_refs: list[str] = field(default_factory=list)
+    evidence: list[dict] = field(default_factory=list)
 
     @classmethod
     def from_dict(cls, d: dict) -> "SearchHit":
@@ -64,6 +72,14 @@ class SearchHit:
             summary = d.get("summary", ""),
             mode    = d.get("mode", ""),
             ku_type = d.get("ku_type", ""),
+            claim_status = d.get("claim_status", "") or "",
+            epistemic_confidence = d.get("epistemic_confidence"),
+            source_text = d.get("source_text", "") or "",
+            sources = list(d.get("sources", []) or []),
+            supports = list(d.get("supports", []) or []),
+            contradicts = list(d.get("contradicts", []) or []),
+            conflict_refs = list(d.get("conflict_refs", []) or []),
+            evidence = list(d.get("evidence", []) or []),
         )
 
 
