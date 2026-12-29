@@ -101,7 +101,7 @@
 | 配置项 | 说明 | 默认 |
 |--------|------|------|
 | `FOXCLAW_EXECUTION_BACKEND` | 写操作执行模式：`local` 本地、`serve` 受治理、`auto` 自动选择；只读操作始终在本地 | `local` |
-| `FOXCLAW_ADMIN_TOKEN` | `POST /api/execution-mode` 必填，通过 `X-FoxClaw-Admin-Token` 传递；未配置时拒绝请求 | 空 |
+| `FOXCLAW_ADMIN_TOKEN` | 运行时切换执行模式所需的管理令牌；留空时拒绝运行时切换 | 空 |
 | `FOXCLAW_SERVE_URL` | 治理服务地址 | 空 |
 | `FOXCLAW_SERVE_TOKEN` | 访问治理服务的凭证，优先级高于 `FOXCLAW_SERVE_TOKEN_FILE` | 空 |
 | `FOXCLAW_SERVE_TOKEN_FILE` | 凭证文件路径，仅在未设置上面的凭证时读取，去除首尾空白 | 空 |
@@ -126,6 +126,19 @@
 | `FOXCLAW_BROWSER_GUARD_REQUESTS` | 浏览器网络请求防护 | 开启 |
 
 敏感目录与凭据文件始终受保护，不因上述配置放行。每次写操作仍需单独确认，确认一次性有效。
+
+### 电脑操控后端（可选）
+
+| 配置项 | 说明 | 默认 |
+|--------|------|------|
+| `FOXCLAW_CUA_BACKEND` | 启用可插拔电脑操控模型后端（`1` 开启） | 关闭 |
+| `FOXCLAW_CUA_ALLOW_CLOUD` | 允许云端电脑操控后端 | 关闭 |
+| `FOXCLAW_CUA_PROVIDER` | 强制指定电脑操控云端服务商；留空自动选择 | 空 |
+| `FOXCLAW_CUA_BACKEND_MODEL` | 覆盖云端后端模型名 | 空 |
+| `FOXCLAW_CUA_MASK_REGIONS` | 发送截图前遮罩的屏幕区域，JSON 数组，元素为 `{"x","y","width","height"}` 像素矩形 | 空 |
+| `FOXCLAW_CUA_AUTO_MASK` | 云端截图前自动识别并遮罩敏感输入区域（`0` 关闭） | 开启 |
+
+云端后端默认关闭。启用云端访问并完成遮罩配置后，截图才会发送到所选服务商；遮罩失败时不发送。
 
 ### 安全与部署（可选）
 

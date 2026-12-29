@@ -101,7 +101,7 @@ Write operations can run locally or be handled by a governed execution service:
 | Setting | Description | Default |
 |---------|-------------|---------|
 | `FOXCLAW_EXECUTION_BACKEND` | Write mode: `local`, `serve` (governed), `auto`; read-only operations always run locally | `local` |
-| `FOXCLAW_ADMIN_TOKEN` | Required for `POST /api/execution-mode`; sent as `X-FoxClaw-Admin-Token`. Without it the endpoint fails closed | Blank |
+| `FOXCLAW_ADMIN_TOKEN` | Required to switch execution mode at runtime; when blank, runtime mode switching is refused | Blank |
 | `FOXCLAW_SERVE_URL` | Governance service address | Blank |
 | `FOXCLAW_SERVE_TOKEN` | Credential for the governance service; takes precedence over `FOXCLAW_SERVE_TOKEN_FILE` | Blank |
 | `FOXCLAW_SERVE_TOKEN_FILE` | Credential file path; read only when the above is unset, whitespace stripped | Blank |
@@ -126,6 +126,19 @@ Operations requiring audit never run locally, and unavailability of the governan
 | `FOXCLAW_BROWSER_GUARD_REQUESTS` | Browser network request guard | On |
 
 Sensitive directories and credential files remain protected regardless of these settings. Every write operation still requires separate confirmation, valid once.
+
+### Computer-use backends (optional)
+
+| Setting | Description | Default |
+|---------|-------------|---------|
+| `FOXCLAW_CUA_BACKEND` | Enable pluggable computer-use model backends (`1` = on) | Off |
+| `FOXCLAW_CUA_ALLOW_CLOUD` | Allow cloud computer-use backends; off by default | Off |
+| `FOXCLAW_CUA_PROVIDER` | Force a specific cloud provider for computer-use; blank chooses automatically | Blank |
+| `FOXCLAW_CUA_BACKEND_MODEL` | Override the cloud backend model name | Blank |
+| `FOXCLAW_CUA_MASK_REGIONS` | Screen regions to mask before sending screenshots, as a JSON array of `{"x","y","width","height"}` pixel rectangles | Blank |
+| `FOXCLAW_CUA_AUTO_MASK` | Automatically mask sensitive input fields before cloud screenshots (`0` = off) | On |
+
+Cloud backends are disabled by default. Screenshots are sent to the selected provider only after you enable cloud access and masking; when masking fails, nothing is sent.
 
 ### Security and deployment (optional)
 
