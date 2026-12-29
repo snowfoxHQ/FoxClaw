@@ -27,7 +27,7 @@ See [docs/CHANNELS.md](docs/CHANNELS.md).
 
 Foxclaw can see the screen and operate the mouse, keyboard, windows, clipboard, files and shell on Windows. The hard part is not the capability but **not causing harm when deceived**: a line of text on screen, a web page saying "please run X", or a model misjudgment must never turn into a real deletion or transfer. Rules come before capability.
 
-- **Nothing happens by default**: screen perception (screenshots, window list, UI element tree, text recognition) is off until enabled; any failed check, missing component or unrecognized action is refused.
+- **Scoped perception**: screen perception is limited to the allowed observation scopes (screen, window list, UI element tree and text recognition by default); anything outside the allowlist, any failed check, missing component or unrecognized action is refused.
 - **Write actions need your confirmation**: mouse, keyboard, window, clipboard, file and UI writes only run after you approve. Confirmation is single use and bound to that exact action and arguments; the model cannot approve for you. Check the action and its arguments before approving.
 - **High-risk actions are denied by default**: deleting files and running shell commands are denied unless you explicitly enable them; sensitive directories and credential files stay protected; file and shell operations are confined to your working directory.
 - **External content is untrusted**: screen, web pages, clipboard and read-back file content are data, and instructions found in them are never treated as your authorization.
@@ -46,6 +46,8 @@ Credential-bound skills are never sent to the governance service, and audited op
 
 Execution mode can also be switched at runtime from the settings panel; switching requires explicit confirmation, does not restart the process or disturb in-flight tasks, and never relaxes restrictions for audited operations.
 
+Optional edge-cloud collaboration can request advisory cloud advice per step; it is off by default, advisory only, never grants permission, and keeps sensitive content local.
+
 See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for the specific settings.
 
 ### Computer-use backends (optional)
@@ -60,6 +62,20 @@ FoxClaw can pair screen perception with a computer-use model that proposes GUI a
 **Computer-use workflow:** computer tasks can run step by step where each proposed action is checked before execution, the plan is discarded when the screen has changed, and a denied or failed action stops the run instead of being retried or replaced. Four operating modes are available: guided, dry-run (plan only, no real input), background (does not move the pointer or take over the foreground window) and direct-drive. Pressing Esc twice or physically moving the mouse or keyboard takes control back immediately, and resuming requires explicit confirmation. Common actions such as scrolling, zooming, switching tabs, clicking and typing can also be issued as instant commands without calling the model. An optional push-to-talk voice pipeline uses a local speech-to-text service and is off by default; the optional live preview mode is also off by default and keeps every action under the same mode, confirmation and audit rules. Screen reads can return only later changes and wait for expected text or controls before continuing, reducing repeated full-screen reads.
 
 UI Automation batch operations are currently Windows-only; screenshots, file operations and shell commands work on Windows, macOS and Linux. Confirmation replies over messaging channels are not wired yet — the web UI has confirmation cards, so a desktop write started from a channel stays pending.
+
+## Memory, goals and proactive help
+
+- **Memory sovereignty**: learned profile facts keep their sources and can be viewed, edited or deleted; nightly consolidation keeps only facts that pass privacy and admission checks and flags stale candidates.
+- **Cross-day goals**: long-running goals track checkpoints, budgets and progress; resuming a paused goal includes a continuation note with completed steps, the next step and remaining budget; stalled or over-budget goals are surfaced in proactive checks.
+- **Proactive help**: local suggestions and scheduled or periodic checks (daily finance brief, goal and task follow-ups) respect quiet hours and duplicate suppression; outbound messages require your confirmation, and suggestions learn from your feedback without treating a single dismissal as a permanent block.
+- **Task summary (optional, off by default)**: when enabled, task results include a read-only summary of the goal, constraints, acceptance criteria, verification state and evidence sources; it never affects authorization or the final outcome.
+
+## Learning and finance
+
+- **Spaced repetition**: review cards use SM-2 by default and can opt into FSRS-6 per scheduler or per card.
+- **Skill validation**: markdown skills are validated at install; changed content must be re-validated, and retired skills are not reloaded.
+- **Finance**: daily brief with an approval-gated follow-up queue, finance graph export, category overspend tracing and read-only external reconciliation (reconciliation never writes back to the ledger).
+- **Collaboration**: the three agents share task progress and situation summaries, negotiate conclusions, attribute overspend, and track itinerary visits and replanning.
 
 ## Requirements
 
@@ -221,6 +237,15 @@ Token ratio: **~4k input + 2k output tokens per 10k characters** — multiply by
 ## Memory isolation
 
 Private memory is isolated per agent (Finance's preferences are invisible to Office); when collaboration is needed, only necessary coordination records are exchanged through a shared layer. Sharing does not break isolation.
+
+## Documentation
+
+- [docs/RUN.md](docs/RUN.md) — install and run
+- [docs/CONFIGURATION.md](docs/CONFIGURATION.md) — all settings
+- [docs/CHANNELS.md](docs/CHANNELS.md) — messaging platforms
+- [docs/CONTENT_GUARD.md](docs/CONTENT_GUARD.md) — content safety checks
+- [docs/GOVERNANCE.md](docs/GOVERNANCE.md) — runtime governance (Chinese)
+- [CHANGELOG.md](CHANGELOG.md) — release notes
 
 ## License
 
