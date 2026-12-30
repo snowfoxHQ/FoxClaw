@@ -5,8 +5,10 @@ bench/bm25_stress.py
 import os, sys, random, time
 from dataclasses import dataclass
 
+from bm25_common import gen_queries as _gen_queries
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'vendor'))
-from hkc.hkc_search.bm25 import BM25Index as NewBM25, _tokenize
+from hkc.hkc_search.bm25 import BM25Index as NewBM25
 
 
 @dataclass
@@ -46,20 +48,6 @@ def gen_corpus(n, seed=42):
         tags = topics + [action, lang]
         corpus.append(MockKU(ku_id=f"ku_{i:08d}", name=name, summary=summary, tags=tags))
     return corpus
-
-
-def gen_queries(n, seed=99):
-    rng = random.Random(seed)
-    queries = []
-    for _ in range(n):
-        k = rng.randint(1, 3)
-        terms = [rng.choice(TOPICS_EN) for _ in range(k)]
-        if rng.random() < 0.3:
-            terms.append(rng.choice(TOPICS_CN))
-        if rng.random() < 0.4:
-            terms.append(rng.choice(ACTIONS))
-        queries.append(" ".join(terms))
-    return queries
 
 
 def bench_build(n):
@@ -117,14 +105,15 @@ def main():
     print("=" * 60)
 
     idx, corpus = bench_build(50_000)
-    queries = gen_queries(200)
+    queries = _gen_queries(200, topics_en=TOPICS_EN,
+                           topics_cn=TOPICS_CN, actions=ACTIONS)
     bench_search(idx, queries)
     bench_remove(idx, 1000)
     tmp = "_tmp_bm25_50k.pkl"
     bench_save_load(idx, tmp)
     os.remove(tmp)
 
-    print(f"\n[build] +5万 增量 (5万 -> 10万) ...")
+    print("\n[build] +5万 增量 (5万 -> 10万) ...")
     extra_corpus = gen_corpus(50_000, seed=43)
     extra_corpus = []
     rng = random.Random(43)

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from ..core.untrusted_text import has_external_text
+
 # browser action → (side_effect, external)。与 intent.py 的 effect 严格一致;未知 type 宁紧勿松。
 _BROWSER_ACTION_META ={
 "navigate":("write",True ),# 导航发起外部请求且改变页面
@@ -37,17 +39,6 @@ _BROWSER_TRUSTED_KEYS =frozenset ({
 })
 
 
-def _has_external_text (value )->bool :
-    """数值/布尔不承载指令;字符串及其嵌套结构才需要隔离。"""
-    if isinstance (value ,str ):
-        return bool (value )
-    if isinstance (value ,dict ):
-        return any (_has_external_text (v )for v in value .values ())
-    if isinstance (value ,(list ,tuple )):
-        return any (_has_external_text (v )for v in value )
-    return False
-
-
 def _wrap_browser_result (result )->dict :
     """页面语义/提取内容属外部数据;系统状态与校验结论保持可信。
     包装放在能力层,API 与 Agent 两条调用路径输出一致。"""
@@ -58,7 +49,7 @@ def _wrap_browser_result (result )->dict :
             json .dumps (result ,ensure_ascii =False ,default =str ),source ="browser")
     out ={}
     for key ,value in result .items ():
-        if key in _BROWSER_TRUSTED_KEYS or not _has_external_text (value ):
+        if key in _BROWSER_TRUSTED_KEYS or not has_external_text (value ):
             out [key ]=value
             continue
         out [key ]=_ig .wrap_untrusted (

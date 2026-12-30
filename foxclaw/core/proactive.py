@@ -7,7 +7,6 @@ cron 精确时刻触发，heartbeat 低频巡检多个确定性信号源；只�
 from __future__ import annotations
 
 import hashlib
-import json
 import threading
 import time
 from dataclasses import dataclass
@@ -16,6 +15,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .confirm_nonce import ConfirmationBroker
+from .json_state import load_json_state, save_json_state
 
 DEFAULT_HEARTBEAT_SECONDS = 7200
 DEDUP_COOLDOWN_SECONDS = 86400
@@ -131,25 +131,10 @@ class ProactiveScheduler:
             self._load()
 
     def _load(self):
-        try:
-            data = json.loads(self.persist_path.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                for k in self._state:
-                    if k in data:
-                        self._state[k] = data[k]
-        except Exception:
-            pass
+        load_json_state(self.persist_path, self._state)
 
     def _save(self):
-        if self.persist_path is None:
-            return
-        try:
-            self.persist_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.persist_path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self._state, ensure_ascii=False), encoding="utf-8")
-            tmp.replace(self.persist_path)
-        except OSError:
-            pass
+        save_json_state(self.persist_path, self._state)
 
     def _audit(self, now: datetime, kind: str, **fields):
         rec = {"ts": now.isoformat(), "kind": kind, **fields}

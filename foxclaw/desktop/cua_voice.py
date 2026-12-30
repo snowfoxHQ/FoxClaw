@@ -6,30 +6,17 @@ partial transcript 交由 Decider 判断“是否对当前任务说/请求是否
 """
 from __future__ import annotations
 
-import ipaddress
 import json
 import os
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
+from .url_utils import is_loopback_url
+
 
 def _truthy(v) -> bool:
     return str(v or "").strip().lower() in ("1", "true", "yes", "on")
-
-
-def _is_loopback_url(url: str) -> bool:
-    try:
-        host = urllib.parse.urlparse(str(url or "")).hostname or ""
-    except Exception:
-        return False
-    host = host.strip().lower()
-    if host == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
 
 
 @dataclass
@@ -62,7 +49,7 @@ class VoiceConfig:
             scheme = urllib.parse.urlparse(self.stt_url).scheme
         except Exception:
             return False
-        return scheme in ("http", "https") and _is_loopback_url(self.stt_url)
+        return scheme in ("http", "https") and is_loopback_url(self.stt_url)
 
     @property
     def local_stt_enabled(self) -> bool:

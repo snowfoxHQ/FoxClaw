@@ -20,6 +20,7 @@ import threading
 from pathlib import Path
 
 from .broker import CredentialRequest, mint_authorization_proof
+from ..core.proc_client import close_stdio_client
 
 
 class BrokerUnavailable(RuntimeError):
@@ -72,15 +73,7 @@ class CredentialBrokerClient:
                 pass
 
     def close(self) -> None:
-        if self._proc is not None and self._proc.poll() is None:
-            try:
-                self._request("shutdown", {})
-            except Exception:
-                pass
-            try:
-                self._proc.terminate()
-            except Exception:
-                pass
+        close_stdio_client(self)
 
     def _request(self, op: str, payload: dict) -> dict:
         with self._lock:

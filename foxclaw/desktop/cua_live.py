@@ -9,7 +9,6 @@ import asyncio
 import base64
 import inspect
 import io
-import ipaddress
 import json
 import os
 import urllib.parse
@@ -18,6 +17,7 @@ from dataclasses import dataclass
 from .cua_mask import (
     auto_sensitive_regions, mask_sensitive_regions, merge_regions, minimal_disclosure,
 )
+from .url_utils import is_loopback_url
 
 _QS_TOOLS = [{
     "type": "function",
@@ -91,20 +91,6 @@ def _truthy(v) -> bool:
     return str(v or "").strip().lower() in ("1", "true", "yes", "on")
 
 
-def _is_loopback_url(url: str) -> bool:
-    try:
-        host = urllib.parse.urlparse(str(url or "")).hostname or ""
-    except Exception:
-        return False
-    host = host.strip().lower()
-    if host == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
-
-
 @dataclass
 class LiveConfig:
     enabled: bool = False
@@ -141,7 +127,7 @@ class LiveConfig:
 
     @property
     def local(self) -> bool:
-        return _is_loopback_url(self.url)
+        return is_loopback_url(self.url)
 
     @property
     def configured(self) -> bool:

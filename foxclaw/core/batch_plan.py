@@ -15,9 +15,10 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
-import threading
 import time
 from dataclasses import dataclass, field
+
+from .token_broker import TokenBrokerBase
 
 
 def op_fingerprint(op: dict) -> str:
@@ -54,16 +55,8 @@ class BatchPlan:
                 "expires_at": self.expires, "used": self.used}
 
 
-class BatchPlanBroker:
+class BatchPlanBroker(TokenBrokerBase):
     """签发 / 校验批量计划锁定。与 ConfirmationBroker 同款 fail-closed 语义。"""
-
-    def __init__(self, ttl: float = 300.0, max_pending: int = 128,
-                 clock=time.time):
-        self.ttl = float(ttl)
-        self.max_pending = max(8, int(max_pending))
-        self._clock = clock
-        self._items: dict[str, BatchPlan] = {}
-        self._lock = threading.Lock()
 
     def issue(self, session: str, action: str, ops: list) -> dict:
         fps = plan_fingerprints(ops)

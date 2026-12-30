@@ -20,10 +20,11 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
-import threading
 import time
 from dataclasses import dataclass ,field
 from typing import Optional ,Tuple
+
+from .token_broker import TokenBrokerBase
 
 CRITICAL_SIDE_EFFECTS =("send","pay")
 
@@ -74,16 +75,11 @@ class PendingConfirm :
         "scope":self .scope }
 
 
-class ConfirmationBroker :
+class ConfirmationBroker (TokenBrokerBase ):
     """签发 / 校验一次性确认码。"""
 
-    def __init__ (self ,ttl :float =DEFAULT_TTL ,max_pending :int =256 ,
-    clock =time .time ):
-        self .ttl =float (ttl )
-        self .max_pending =max (8 ,int (max_pending ))
-        self ._clock =clock
-        self ._items :dict [str ,PendingConfirm ]={}
-        self ._lock =threading .Lock ()
+    _DEFAULT_TTL = DEFAULT_TTL
+    _DEFAULT_MAX_PENDING = 256
 
     def issue (self ,session :str ,action :str ,args :dict ,
     ttl :float |None =None ,scope :str ="single")->dict :

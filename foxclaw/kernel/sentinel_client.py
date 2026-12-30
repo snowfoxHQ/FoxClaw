@@ -16,6 +16,8 @@ import sys
 import threading
 from pathlib import Path
 
+from ..core.proc_client import close_stdio_client
+
 
 class SentinelUnavailable(RuntimeError):
     pass
@@ -61,15 +63,7 @@ class SentinelClient:
                 pass
 
     def close(self) -> None:
-        if self._proc is not None and self._proc.poll() is None:
-            try:
-                self._request("shutdown", {})
-            except Exception:
-                pass
-            try:
-                self._proc.terminate()
-            except Exception:
-                pass
+        close_stdio_client(self)
 
     def _request(self, op: str, payload: dict):
         with self._lock:

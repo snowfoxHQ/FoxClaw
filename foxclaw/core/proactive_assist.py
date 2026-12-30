@@ -16,6 +16,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
+from .json_state import load_json_state, save_json_state
+
 MAX_OBSERVATIONS = 500
 MAX_PROPOSITIONS = 200
 MAX_RULES = 50
@@ -251,25 +253,10 @@ class AssistStore:
             self._load()
 
     def _load(self):
-        try:
-            data = json.loads(self.persist_path.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                for k in self._state:
-                    if k in data:
-                        self._state[k] = data[k]
-        except Exception:
-            pass
+        load_json_state(self.persist_path, self._state)
 
     def _save(self):
-        if self.persist_path is None:
-            return
-        try:
-            self.persist_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.persist_path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self._state, ensure_ascii=False), encoding="utf-8")
-            tmp.replace(self.persist_path)
-        except OSError:
-            pass
+        save_json_state(self.persist_path, self._state)
 
     def _now(self) -> str:
         return self.clock().isoformat()

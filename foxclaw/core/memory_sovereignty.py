@@ -7,13 +7,13 @@ Episode 为带时间戳与出处渠道的 append-only 事件流；Profile 是从
 from __future__ import annotations
 
 import hashlib
-import json
 import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
 from .memory_admission import STATED, evaluate_write
+from .json_state import load_json_state, save_json_state
 from .sensitive_write import SensitivityClassifier
 
 MAX_EPISODES = 500
@@ -43,25 +43,10 @@ class MemorySovereigntyStore:
             self._load()
 
     def _load(self):
-        try:
-            data = json.loads(self.persist_path.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                for k in self._state:
-                    if k in data:
-                        self._state[k] = data[k]
-        except Exception:
-            pass
+        load_json_state(self.persist_path, self._state)
 
     def _save(self):
-        if self.persist_path is None:
-            return
-        try:
-            self.persist_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.persist_path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self._state, ensure_ascii=False), encoding="utf-8")
-            tmp.replace(self.persist_path)
-        except OSError:
-            pass
+        save_json_state(self.persist_path, self._state)
 
     def _audit(self, action: str, **fields):
         self._state["audit"].append(

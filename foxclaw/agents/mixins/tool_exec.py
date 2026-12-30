@@ -15,6 +15,7 @@ import time
 
 from ._context import _active_tc, _taint_get, _taint_raise, _untrusted_get, _task_scope
 from ...core import settings
+from ...core.untrusted_text import has_external_text
 from ...core.injection_guard import redact_obj, redact_secrets
 from ...skills.observation import screen_capture_request
 from typing import Any
@@ -189,17 +190,6 @@ def _untrusted_source_for(action: str) -> str:
     return _UNTRUSTED_SOURCE_FOR.get(prefix, prefix)
 
 
-def _has_external_text(value) -> bool:
-    """数值/布尔不能承载指令;字符串及其嵌套结构才需要隔离。"""
-    if isinstance(value, str):
-        return bool(value)
-    if isinstance(value, dict):
-        return any(_has_external_text(v) for v in value.values())
-    if isinstance(value, (list, tuple)):
-        return any(_has_external_text(v) for v in value)
-    return False
-
-
 def _wrap_external_fields(res: dict, source: str) -> tuple[dict, bool]:
     """只包装外部字符串字段,保留可信元数据与原有 JSON 键结构。"""
     import json
@@ -208,7 +198,7 @@ def _wrap_external_fields(res: dict, source: str) -> tuple[dict, bool]:
         return res, False
     out, changed = {}, False
     for key, value in res.items():
-        if key in _TRUSTED_RESULT_KEYS or not _has_external_text(value):
+        if key in _TRUSTED_RESULT_KEYS or not has_external_text(value):
             out[key] = value
             continue
         out[key] = _ig.wrap_untrusted(

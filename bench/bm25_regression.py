@@ -14,6 +14,7 @@ from dataclasses import dataclass
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'vendor'))
 
 from hkc.hkc_search.bm25 import BM25Index as NewBM25, _tokenize
+from bm25_common import gen_queries as _gen_queries
 
 
 @dataclass
@@ -83,20 +84,6 @@ def rank_bm25_search(bm25, query, top_k, corpus):
     return [(corpus[i].ku_id, float(s)) for i, s in indexed if s > 0]
 
 
-def gen_queries(n=100, seed=99):
-    rng = random.Random(seed)
-    queries = []
-    for _ in range(n):
-        k = rng.randint(1, 3)
-        terms = [rng.choice(TOPICS_EN) for _ in range(k)]
-        if rng.random() < 0.3:
-            terms.append(rng.choice(TOPICS_CN))
-        if rng.random() < 0.4:
-            terms.append(rng.choice(ACTIONS))
-        queries.append(" ".join(terms))
-    return queries
-
-
 def top10_overlap(rank_results, new_results):
     rank_ids = [ku_id for ku_id, _ in rank_results[:10]]
     new_ids  = {ku_id for ku_id, _ in new_results[:10]}
@@ -126,7 +113,8 @@ def main():
         print("      rank_bm25 未安装,跳过一致率比对(只测性能)")
 
     print("\n[3/4] 100 query 跑搜索 ...")
-    queries = gen_queries(100, seed=99)
+    queries = _gen_queries(100, 99, topics_en=TOPICS_EN,
+                           topics_cn=TOPICS_CN, actions=ACTIONS)
     new_topk = 0
     rank_topk = 0
     overlap_sum = 0.0

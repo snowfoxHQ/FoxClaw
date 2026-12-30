@@ -18,6 +18,7 @@ import threading
 
 from .models import ExtractionResult
 from .relation_disc import RelationshipDiscovery
+from .evidence_lookup import find_evidence_by_content_hash as _find_evidence
 from hkc_core.models.enums import SourceType
 
 logger = logging.getLogger(__name__)
@@ -167,7 +168,7 @@ class KUPackager:
         evd_reused = False
         if any(any([raw.facts, raw.claims, raw.entities, raw.concepts]) for raw in result.items):
             src = source_id or source_title or result.source
-            ku = self._find_evidence_by_hash(content_hash) if content_hash else None
+            ku = _find_evidence(self.store, content_hash) if content_hash else None
             if ku is not None:
                 evd_reused = True
             else:
@@ -324,18 +325,6 @@ class KUPackager:
     def _query_all_kus(self, limit: int = 1000) -> list:
         """全量查询所有非删除 KU，供关系发现使用。"""
         return self.store.query_all(limit=limit)
-
-    def _find_evidence_by_hash(self, content_hash: str):
-        """按内容 SHA-256 指纹查找已入库的文件 Evidence（find-or-create 的「find」）。"""
-        if not content_hash:
-            return None
-        from hkc_core.models.enums import KUType
-        for ku in self.store.query_by_type(
-            KUType.EVIDENCE, status="active", limit=10_000_000
-        ):
-            if (getattr(ku, "extra", None) or {}).get("content_hash") == content_hash:
-                return ku
-        return None
 
     def _ensure_collection_evidence(self, collection: str):
         """找到或新建"合集 Evidence"(文件夹一级节点,name=文件夹名)。按名去重、

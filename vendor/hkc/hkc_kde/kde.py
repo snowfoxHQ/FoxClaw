@@ -25,6 +25,7 @@ from hkc_core.utils.id_gen import IDGenerator
 from hkc_kep.event_bus import EventBus
 
 from .models import ParsedDocument, RawExtraction, ExtractionResult
+from .evidence_lookup import find_evidence_by_content_hash as _find_evidence
 from .chunker import Chunker, MAX_CHARS, OVERLAP_CHARS
 
 # 单文档最多处理的 chunk 数(防止误传超大文件导致数小时的 LLM 调用与不可控账单)。
@@ -184,7 +185,7 @@ class KnowledgeDigestEngine:
             raise DuplicateDocumentError(
                 f"文件内容已摄入过（指纹 {content_hash[:12]}），请勿重复上传"
             )
-        if state is None and self.find_evidence_by_content_hash(content_hash):
+        if state is None and _find_evidence(self.store, content_hash):
             raise DuplicateDocumentError(
                 f"文件内容已摄入过（指纹 {content_hash[:12]}），请勿重复上传"
             )
@@ -766,29 +767,13 @@ class KnowledgeDigestEngine:
         logger.info("KDE pipeline 完成: 写入 %d KU", len(new_kus))
         return new_kus
 
-    def find_evidence_by_content_hash(self, content_hash: str):
-        """按内容 SHA-256 指纹查找已摄入的文件 Evidence。命中返回 KU，否则 None。
-
-        哈希存在 Evidence.extra["content_hash"]。单机少用户（几十本书）场景下
-        全量遍历 Evidence 即可，简单可靠，无需引入额外索引存储。
-        """
-        if not content_hash:
-            return None
-        from hkc_core.models.enums import KUType
-        for ku in self.store.query_by_type(
-            KUType.EVIDENCE, status="active", limit=10_000_000
-        ):
-            if (getattr(ku, "extra", None) or {}).get("content_hash") == content_hash:
-                return ku
-        return None
-
     def is_duplicate_content(self, data: bytes) -> bool:
         """仅“已完整摄入”算重复；部分/失败/跳过状态允许续跑与补齐。"""
         content_hash = content_hash_of(data)
         state = self._load_ingest_record(content_hash)
         if state is not None:
             return state.get("status") == "complete"
-        return self.find_evidence_by_content_hash(content_hash) is not None
+        return _find_evidence(self.store, content_hash) is not None
 
     def _load_pdf(self, path: str) -> ParsedDocument:
         try:

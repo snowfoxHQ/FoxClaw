@@ -5,7 +5,6 @@
 """
 from __future__ import annotations
 
-import ipaddress
 import json
 import os
 import urllib.parse
@@ -14,6 +13,7 @@ from dataclasses import dataclass
 from typing import Callable, Iterator
 
 from .cua_commands import CommandStreamParser, ParsedCommand
+from .url_utils import is_loopback_url
 
 SYSTEM_PROMPT = (
     "You are a desktop planner. Reply with exactly one command per line, using only:\n"
@@ -34,20 +34,6 @@ SYSTEM_PROMPT = (
 
 def _truthy(v) -> bool:
     return str(v or "").strip().lower() in ("1", "true", "yes", "on")
-
-
-def _is_loopback_url(url: str) -> bool:
-    try:
-        host = urllib.parse.urlparse(str(url or "")).hostname or ""
-    except Exception:
-        return False
-    host = host.strip().lower()
-    if host == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
 
 
 @dataclass
@@ -83,7 +69,7 @@ class PlannerConfig:
 
     @property
     def local(self) -> bool:
-        return _is_loopback_url(self.url)
+        return is_loopback_url(self.url)
 
     @property
     def configured(self) -> bool:
