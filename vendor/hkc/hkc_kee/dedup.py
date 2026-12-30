@@ -27,6 +27,7 @@ import threading
 from typing import Optional, Callable
 
 from .fingerprint import identity_keys, _identity_name
+from .verification import claim_is_verified
 
 logger = logging.getLogger(__name__)
 
@@ -97,16 +98,6 @@ class KnowledgeDeduplicator:
     def _claim_status_value(ku) -> str:
         return str(getattr(getattr(ku, "claim_status", None), "value", "") or "").lower()
 
-    @staticmethod
-    def _claim_verified(ku) -> bool:
-        extra = getattr(ku, "extra", None) or {}
-        ver = extra.get("verification")
-        if not isinstance(ver, dict):
-            return False
-        if ver.get("verified") is True:
-            return True
-        return str(ver.get("status", "")).lower() in ("verified", "pass", "passed", "ok")
-
     @classmethod
     def _claim_merge_blocked(cls, existing_ku, new_ku) -> bool:
         """未验证 PENDING 证据不得并入 ACTIVE；历史 Claim 不作为合并目标。"""
@@ -118,7 +109,7 @@ class KnowledgeDeduplicator:
         if ex_status not in ("active", "pending"):
             return True
         return (ex_status == "active" and new_status == "pending"
-                and not cls._claim_verified(new_ku))
+                and not claim_is_verified(new_ku))
 
     # ── 核心:查重 + 合并 ─────────────────────────────────────
 

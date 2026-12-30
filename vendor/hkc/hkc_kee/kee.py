@@ -21,6 +21,7 @@ from hkc_core.models.enums import (
 from hkc_core.utils.id_gen import IDGenerator
 from hkc_kep.event_bus import EventBus, KEPEvents
 from .dedup import KnowledgeDeduplicator
+from .verification import claim_is_verified, claim_is_unverified
 
 
 # ── 语义相似度（轻量版，不依赖 GPU）────────────────────────
@@ -134,31 +135,6 @@ class _SimpleEmbedder:
         if a_neg != b_neg:
             return -0.5
         return min(0.8, overlap * 0.15)
-
-
-# ── Claim 验证标记辅助（HKC-01）────────────────────────────────
-
-def _claim_is_verified(claim) -> bool:
-    """只有当知识显式带有 verified=True 的验证标记才算已验证。"""
-    extra = getattr(claim, "extra", None) or {}
-    ver = extra.get("verification")
-    if not isinstance(ver, dict):
-        return False
-    if ver.get("verified") is True:
-        return True
-    return str(ver.get("status", "")).lower() in ("verified", "pass", "passed", "ok")
-
-
-def _claim_is_unverified(claim) -> bool:
-    """执行真值等路径显式标记未验证时，必须保持 PENDING 候选。"""
-    extra = getattr(claim, "extra", None) or {}
-    ver = extra.get("verification")
-    if not isinstance(ver, dict):
-        return False
-    if ver.get("verified") is False:
-        return True
-    return str(ver.get("status", "")).lower() in (
-        "unverified", "pending", "execution_only", "not_verified")
 
 
 # ── Claim 状态机 ─────────────────────────────────────────────
@@ -358,7 +334,7 @@ class KnowledgeEvolutionEngine:
             has_conflict=has_conflict,
             conflict_gap=conflict_gap,
         )
-        if _claim_is_unverified(new_claim):
+        if claim_is_unverified(new_claim):
             # 执行来源未验证：只能是 PENDING 候选，不能自动成为 ACTIVE/DISPUTED 确定知识
             new_status = ClaimStatus.PENDING
 
@@ -459,8 +435,8 @@ class KnowledgeEvolutionEngine:
         # 未验证 Claim 同样不能走自动裁决，留待 KEE/人工显式处理。
         if (claim_a.claim_status == ClaimStatus.PENDING
                 or claim_b.claim_status == ClaimStatus.PENDING
-                or _claim_is_unverified(claim_a)
-                or _claim_is_unverified(claim_b)):
+                or claim_is_unverified(claim_a)
+                or claim_is_unverified(claim_b)):
             return
         gap = abs(claim_a.confidence - claim_b.confidence)
         if gap < self.auto_resolve_gap:
@@ -521,7 +497,7 @@ class KnowledgeEvolutionEngine:
             return
         if (old_claim.claim_status == ClaimStatus.ACTIVE
                 and new_claim.claim_status == ClaimStatus.PENDING
-                and not _claim_is_verified(new_claim)):
+                and not claim_is_verified(new_claim)):
             # 未验证 PENDING 的证据不得直接并入 ACTIVE 作为独立支持证据
             return
         added = [e for e in new_claim.supports if e not in old_claim.supports]

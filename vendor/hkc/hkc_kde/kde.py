@@ -282,32 +282,55 @@ class KnowledgeDigestEngine:
         chunks = self.chunker.chunk(doc)
         total = len(chunks)
         if not chunks:
-            record = {
-                "content_hash": content_hash, "source": doc.source,
-                "source_title": source_title, "doc_id": doc.doc_id,
-                "status": "skipped", "total_chunks": 0,
-                "completed_chunks": [], "failed_chunks": [],
-                "skipped_chunks": [], "chunk_map": {}, "chunk_results": {},
-                "ku_ids": [], "error": "文档无有效内容",
-            }
-            self._save_ingest_record(content_hash, record)
-            return IngestOutcome(
-                kus=[], status="skipped", content_hash=content_hash,
-                doc_id=doc.doc_id, source=doc.source, source_title=source_title,
-                total_chunks=0, completed_chunks=0, error="文档无有效内容")
-
+            return self._empty_document_outcome(doc, source_title, content_hash)
         prev = state or {}
         all_pairs = [(c, self._chunk_key(c)) for c in chunks]
+        plan = self._plan_file_chunks(prev, all_pairs)
+        if not plan["selected"]:
+            return self._no_selected_outcome(
+                doc, source_title, content_hash, total, all_pairs, prev, plan)
+        result, extract_error = self._run_extraction_stage(
+            doc, source_title, content_hash, total, prev, plan, all_pairs, progress_cb)
+        extraction, succeeded_keys, failed_keys = self._build_extraction_result(
+            doc, plan, result, extract_error)
+        try:
+            new_kus = self._package_file_result(
+                extraction, doc, source_title, source_year, collection,
+                content_hash, domain)
+        except Exception as e:
+            self._save_package_failure(
+                doc, source_title, content_hash, total, prev, plan,
+                all_pairs, failed_keys, e)
+            raise
+        return self._finalize_file_ingest(
+            doc, source_title, content_hash, total, all_pairs, prev, plan,
+            succeeded_keys, failed_keys, new_kus)
+
+    def _empty_document_outcome(self, doc, source_title: str,
+                                content_hash: str) -> IngestOutcome:
+        record = {
+            "content_hash": content_hash, "source": doc.source,
+            "source_title": source_title, "doc_id": doc.doc_id,
+            "status": "skipped", "total_chunks": 0,
+            "completed_chunks": [], "failed_chunks": [],
+            "skipped_chunks": [], "chunk_map": {}, "chunk_results": {},
+            "ku_ids": [], "error": "文档无有效内容",
+        }
+        self._save_ingest_record(content_hash, record)
+        return IngestOutcome(
+            kus=[], status="skipped", content_hash=content_hash,
+            doc_id=doc.doc_id, source=doc.source, source_title=source_title,
+            total_chunks=0, completed_chunks=0, error="文档无有效内容")
+
+    def _plan_file_chunks(self, prev: dict, all_pairs: list) -> dict:
         all_keys = [k for _, k in all_pairs]
         key_set = set(all_keys)
         done = {k for k in (prev.get("completed_chunks") or []) if k in key_set}
-        prev_ku_ids = list(prev.get("ku_ids") or [])
         prev_cache = prev.get("chunk_results") or {}
-        all_cache = {
+        all_cache = ({
             k: v for k, v in prev_cache.items()
             if k in key_set and k not in done and isinstance(v, dict)
-        } if isinstance(prev_cache, dict) else {}
-
+        } if isinstance(prev_cache, dict) else {})
         outstanding = [(c, k) for c, k in all_pairs if k not in done]
         cap = _max_chunks_per_doc()
         if cap > 0 and len(outstanding) > cap:
@@ -321,60 +344,82 @@ class KnowledgeDigestEngine:
         else:
             selected = outstanding
             not_selected = []
+        return {
+            "done": done,
+            "prev_ku_ids": list(prev.get("ku_ids") or []),
+            "all_cache": all_cache,
+            "outstanding": outstanding,
+            "selected": selected,
+            "not_selected": not_selected,
+            "selected_keys": {k for _, k in selected},
+            "skipped_keys": [k for _, k in not_selected],
+        }
 
-        if not selected:
-            status = "complete" if not outstanding else "partial"
-            chunk_map = {
-                k: self._chunk_descriptor(c, "done" if k in done else "pending")
-                for c, k in all_pairs
-            }
-            record = self._merge_ingest_record(prev, {
-                "content_hash": content_hash, "source": doc.source,
-                "source_title": source_title, "doc_id": doc.doc_id,
-                "status": status, "total_chunks": total,
-                "completed_chunks": sorted(done), "failed_chunks": [],
-                "skipped_chunks": [k for _, k in outstanding],
-                "chunk_map": chunk_map, "chunk_results": dict(all_cache),
-                "ku_ids": prev_ku_ids, "error": "",
-            })
-            self._save_ingest_record(content_hash, record)
-            return IngestOutcome(
-                kus=[], status=status, content_hash=content_hash,
-                doc_id=doc.doc_id, source=doc.source, source_title=source_title,
-                total_chunks=total, completed_chunks=len(done),
-                skipped_chunks=[k for _, k in outstanding])
+    def _no_selected_outcome(self, doc, source_title: str, content_hash: str,
+                             total: int, all_pairs: list, prev: dict,
+                             plan: dict) -> IngestOutcome:
+        done = plan["done"]
+        outstanding = plan["outstanding"]
+        status = "complete" if not outstanding else "partial"
+        chunk_map = self._chunk_map_state(all_pairs, done, set(plan["all_cache"]))
+        record = self._merge_ingest_record(prev, {
+            "content_hash": content_hash, "source": doc.source,
+            "source_title": source_title, "doc_id": doc.doc_id,
+            "status": status, "total_chunks": total,
+            "completed_chunks": sorted(done), "failed_chunks": [],
+            "skipped_chunks": [k for _, k in outstanding],
+            "chunk_map": chunk_map, "chunk_results": dict(plan["all_cache"]),
+            "ku_ids": plan["prev_ku_ids"], "error": "",
+        })
+        self._save_ingest_record(content_hash, record)
+        return IngestOutcome(
+            kus=[], status=status, content_hash=content_hash,
+            doc_id=doc.doc_id, source=doc.source, source_title=source_title,
+            total_chunks=total, completed_chunks=len(done),
+            skipped_chunks=[k for _, k in outstanding])
 
-        selected_keys = {k for _, k in selected}
-        selected_key_by_chunk_id = {c.chunk_id: k for c, k in selected}
+    def _chunk_map_state(self, all_pairs: list, done: set,
+                         cache_keys: set | None = None,
+                         failed_set: set | None = None,
+                         skipped_set: set | None = None) -> dict:
+        cache_keys = cache_keys or set()
+        failed_set = failed_set or set()
+        skipped_set = skipped_set or set()
+        out = {}
+        for c, k in all_pairs:
+            if k in done:
+                st = "done"
+            elif k in cache_keys:
+                st = "extracted"
+            elif k in failed_set:
+                st = "failed"
+            elif k in skipped_set:
+                st = "skipped"
+            else:
+                st = "pending"
+            out[k] = self._chunk_descriptor(c, st)
+        return out
+
+    def _run_extraction_stage(self, doc, source_title: str, content_hash: str,
+                              total: int, prev: dict, plan: dict,
+                              all_pairs: list, progress_cb=None):
+        selected = plan["selected"]
+        done = plan["done"]
+        all_cache = plan["all_cache"]
+        selected_keys = plan["selected_keys"]
         to_extract = [(c, k) for c, k in selected if k not in all_cache]
-
-        def _chunk_map_with(cache: dict, failed_set: set[str] | None = None) -> dict:
-            failed_set = failed_set or set()
-            not_sel = {k for _, k in not_selected}
-            out = {}
-            for c, k in all_pairs:
-                if k in done:
-                    st = "done"
-                elif k in cache:
-                    st = "extracted"
-                elif k in failed_set:
-                    st = "failed"
-                elif k in not_sel:
-                    st = "skipped"
-                else:
-                    st = "pending"
-                out[k] = self._chunk_descriptor(c, st)
-            return out
-
+        key_by_chunk_id = {c.chunk_id: k for c, k in selected}
+        skipped_keys = [k for _, k in plan["not_selected"]]
         record_live = self._merge_ingest_record(prev, {
             "content_hash": content_hash, "source": doc.source,
             "source_title": source_title, "doc_id": doc.doc_id,
             "status": "in_progress", "total_chunks": total,
             "completed_chunks": sorted(done), "failed_chunks": [],
-            "skipped_chunks": [k for _, k in not_selected],
-            "chunk_map": _chunk_map_with(all_cache),
+            "skipped_chunks": skipped_keys,
+            "chunk_map": self._chunk_map_state(
+                all_pairs, done, set(all_cache), set(), set(skipped_keys)),
             "chunk_results": dict(all_cache),
-            "ku_ids": prev_ku_ids, "error": "",
+            "ku_ids": plan["prev_ku_ids"], "error": "",
         })
         self._save_ingest_record(content_hash, record_live)
         cache_lock = threading.Lock()
@@ -382,13 +427,14 @@ class KnowledgeDigestEngine:
         def _on_chunk(chunk, raw):
             if raw is None:
                 return
-            key = selected_key_by_chunk_id.get(getattr(chunk, "chunk_id", ""))
+            key = key_by_chunk_id.get(getattr(chunk, "chunk_id", ""))
             if not key:
                 return
             with cache_lock:
                 all_cache[key] = raw.to_cache_dict()
                 record_live["chunk_results"] = dict(all_cache)
-                record_live["chunk_map"] = _chunk_map_with(all_cache)
+                record_live["chunk_map"] = self._chunk_map_state(
+                    all_pairs, done, set(all_cache), set(), set(skipped_keys))
                 self._save_ingest_record(content_hash, dict(record_live))
 
         def _progress(processed, _total_sel):
@@ -399,43 +445,29 @@ class KnowledgeDigestEngine:
                 except Exception:
                     pass
 
-        def _call_extract(chunks, progress, on_chunk):
-            fn = self.extractor.extract
-            kwargs = {}
-            if progress is not None:
-                kwargs["progress_cb"] = progress
-            if on_chunk is not None:
-                try:
-                    params = inspect.signature(fn).parameters
-                    if "on_chunk" in params or any(
-                            p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
-                        kwargs["on_chunk"] = on_chunk
-                except (TypeError, ValueError):
-                    pass
-            return fn(chunks, **kwargs)
-
         result = None
         extract_error = None
         if to_extract:
             try:
-                if progress_cb is not None or all_cache:
-                    result = _call_extract([c for c, _ in to_extract], _progress, _on_chunk)
-                else:
-                    result = _call_extract([c for c, _ in to_extract], None, _on_chunk)
+                progress = _progress if (progress_cb is not None or all_cache) else None
+                result = self._call_extractor(
+                    [c for c, _ in to_extract], progress, _on_chunk)
             except Exception as e:
                 extract_error = e
                 if not any(k in all_cache for k in selected_keys):
+                    failed_top = selected_keys - set(all_cache)
                     record = self._merge_ingest_record(prev, {
                         "content_hash": content_hash, "source": doc.source,
                         "source_title": source_title, "doc_id": doc.doc_id,
                         "status": "partial" if done else "failed",
                         "total_chunks": total, "completed_chunks": sorted(done),
-                        "failed_chunks": sorted(selected_keys - set(all_cache)),
-                        "skipped_chunks": [k for _, k in not_selected],
-                        "chunk_map": _chunk_map_with(
-                            all_cache, selected_keys - set(all_cache)),
+                        "failed_chunks": sorted(failed_top),
+                        "skipped_chunks": skipped_keys,
+                        "chunk_map": self._chunk_map_state(
+                            all_pairs, done, set(all_cache), failed_top,
+                            set(skipped_keys)),
                         "chunk_results": dict(all_cache),
-                        "ku_ids": prev_ku_ids, "error": str(e)[:500],
+                        "ku_ids": plan["prev_ku_ids"], "error": str(e)[:500],
                     })
                     self._save_ingest_record(content_hash, record)
                     raise
@@ -444,10 +476,57 @@ class KnowledgeDigestEngine:
                 progress_cb(min(total, len(done) + len(selected_keys)), total)
             except Exception:
                 pass
+        return result, extract_error
 
+    def _call_extractor(self, chunks, progress, on_chunk):
+        fn = self.extractor.extract
+        kwargs = {}
+        if progress is not None:
+            kwargs["progress_cb"] = progress
+        if on_chunk is not None:
+            try:
+                params = inspect.signature(fn).parameters
+                if "on_chunk" in params or any(
+                        p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+                    kwargs["on_chunk"] = on_chunk
+            except (TypeError, ValueError):
+                pass
+        return fn(chunks, **kwargs)
+
+    def _build_extraction_result(self, doc, plan: dict, result, extract_error):
+        selected = plan["selected"]
+        selected_keys = plan["selected_keys"]
+        all_cache = plan["all_cache"]
         new_raws = list(getattr(result, "items", []) or []) if result is not None else []
-        failed_raw_ids = list(getattr(result, "failed_chunk_ids", []) or []) if result is not None else []
+        failed_raw_ids = (list(getattr(result, "failed_chunk_ids", []) or [])
+                          if result is not None else [])
         by_chunk_id = {c.chunk_id: (c, k) for c, k in selected}
+        raw_to_chunk, raw_for_key = self._seed_cached_raws(selected, all_cache)
+        legacy_all_success = self._map_new_raws(
+            new_raws, failed_raw_ids, selected, by_chunk_id,
+            raw_for_key, raw_to_chunk, all_cache)
+        has_raw_ids = bool(new_raws) and all(
+            getattr(r, "chunk_id", "") for r in new_raws)
+        if legacy_all_success:
+            succeeded_keys = set(selected_keys)
+        elif has_raw_ids or failed_raw_ids or result is not None or any(
+                k in raw_for_key for k in selected_keys):
+            succeeded_keys = {k for k in selected_keys if k in raw_for_key}
+        else:
+            succeeded_keys = set(selected_keys)
+        failed_keys = [k for k in selected_keys if k not in succeeded_keys]
+        raws = self._ordered_raws(selected, new_raws, raw_for_key)
+        self._enrich_raw_locations(raws, raw_to_chunk)
+        if result is None or extract_error is not None:
+            result = ExtractionResult(
+                doc_id=doc.doc_id, source=doc.doc_id, items=raws,
+                failed_chunk_ids=[c.chunk_id for c, k in selected if k in failed_keys])
+        else:
+            result.items = raws
+        return result, succeeded_keys, failed_keys
+
+    @staticmethod
+    def _seed_cached_raws(selected: list, all_cache: dict):
         raw_to_chunk = {}
         raw_for_key = {}
         for c, k in selected:
@@ -457,7 +536,12 @@ class KnowledgeDigestEngine:
                 raw.chunk_index = c.chunk_index
                 raw_for_key[k] = raw
                 raw_to_chunk[id(raw)] = (c, k)
+        return raw_to_chunk, raw_for_key
 
+    @staticmethod
+    def _map_new_raws(new_raws: list, failed_raw_ids: list, selected: list,
+                      by_chunk_id: dict, raw_for_key: dict,
+                      raw_to_chunk: dict, all_cache: dict) -> bool:
         legacy_all_success = False
         if new_raws and all(getattr(r, "chunk_id", "") for r in new_raws):
             for r in new_raws:
@@ -480,7 +564,6 @@ class KnowledgeDigestEngine:
                     raw_to_chunk[id(r)] = uncached[i]
                     all_cache[uncached[i][1]] = r.to_cache_dict()
         elif new_raws:
-            # 兼容旧 MockExtractor:不返回 chunk 级标识时按整批成功处理
             if len(new_raws) == len(selected) and not raw_for_key:
                 for r, pair in zip(new_raws, selected):
                     raw_for_key[pair[1]] = r
@@ -492,19 +575,10 @@ class KnowledgeDigestEngine:
                 all_cache[selected[0][1]] = new_raws[0].to_cache_dict()
             else:
                 legacy_all_success = True
+        return legacy_all_success
 
-        if legacy_all_success:
-            succeeded_keys = set(selected_keys)
-        elif new_raws and all(getattr(r, "chunk_id", "") for r in new_raws):
-            succeeded_keys = {k for k in selected_keys if k in raw_for_key}
-        elif failed_raw_ids or result is not None:
-            succeeded_keys = {k for k in selected_keys if k in raw_for_key}
-        elif any(k in raw_for_key for k in selected_keys):
-            succeeded_keys = {k for k in selected_keys if k in raw_for_key}
-        else:
-            succeeded_keys = set(selected_keys)
-        failed_keys = [k for k in selected_keys if k not in succeeded_keys]
-
+    @staticmethod
+    def _ordered_raws(selected: list, new_raws: list, raw_for_key: dict) -> list:
         raws = []
         seen_raw_ids = set()
         for _, k in selected:
@@ -515,6 +589,10 @@ class KnowledgeDigestEngine:
         for r in new_raws:
             if id(r) not in seen_raw_ids:
                 raws.append(r)
+        return raws
+
+    @staticmethod
+    def _enrich_raw_locations(raws: list, raw_to_chunk: dict) -> None:
         for r in raws:
             pair = raw_to_chunk.get(id(r))
             if pair is None:
@@ -531,72 +609,61 @@ class KnowledgeDigestEngine:
                 d["_page_end"] = chunk.page_end
                 d["_source_hint"] = chunk.source_hint
 
-        if result is None or extract_error is not None:
-            result = ExtractionResult(
-                doc_id=doc.doc_id, source=doc.doc_id, items=raws,
-                failed_chunk_ids=[c.chunk_id for c, k in selected if k in failed_keys])
-        else:
-            result.items = raws
-
+    def _package_file_result(self, result, doc, source_title: str,
+                             source_year: int, collection: str,
+                             content_hash: str, domain: str):
         if domain:
             for item in result.all_claims():
                 if not item.get("domain"):
                     item["domain"] = domain
+        return self.packager.package(
+            result,
+            source_title = source_title,
+            source_year  = source_year,
+            source_id    = doc.source,
+            collection   = collection,
+            content_hash = content_hash,
+        )
 
-        try:
-            new_kus = self.packager.package(
-                result,
-                source_title = source_title,
-                source_year  = source_year,
-                source_id    = doc.source,
-                collection   = collection,
-                content_hash = content_hash,
-            )
-        except Exception as e:
-            record = self._merge_ingest_record(prev, {
-                "content_hash": content_hash, "source": doc.source,
-                "source_title": source_title, "doc_id": doc.doc_id,
-                "status": "partial" if done else "failed",
-                "total_chunks": total, "completed_chunks": sorted(done),
-                "failed_chunks": sorted(failed_keys),
-                "skipped_chunks": [k for _, k in not_selected],
-                "chunk_map": _chunk_map_with(all_cache, set(failed_keys)),
-                "chunk_results": dict(all_cache),
-                "ku_ids": prev_ku_ids, "error": str(e)[:500],
-            })
-            self._save_ingest_record(content_hash, record)
-            raise
+    def _save_package_failure(self, doc, source_title: str, content_hash: str,
+                              total: int, prev: dict, plan: dict,
+                              all_pairs: list, failed_keys: list, error) -> None:
+        done = plan["done"]
+        all_cache = plan["all_cache"]
+        skipped_keys = [k for _, k in plan["not_selected"]]
+        record = self._merge_ingest_record(prev, {
+            "content_hash": content_hash, "source": doc.source,
+            "source_title": source_title, "doc_id": doc.doc_id,
+            "status": "partial" if done else "failed",
+            "total_chunks": total, "completed_chunks": sorted(done),
+            "failed_chunks": sorted(failed_keys),
+            "skipped_chunks": skipped_keys,
+            "chunk_map": self._chunk_map_state(
+                all_pairs, done, set(all_cache), set(failed_keys),
+                set(skipped_keys)),
+            "chunk_results": dict(all_cache),
+            "ku_ids": plan["prev_ku_ids"], "error": str(error)[:500],
+        })
+        self._save_ingest_record(content_hash, record)
 
-        done |= succeeded_keys
+    def _finalize_file_ingest(self, doc, source_title: str, content_hash: str,
+                              total: int, all_pairs: list, prev: dict,
+                              plan: dict, succeeded_keys: set, failed_keys: list,
+                              new_kus: list) -> IngestOutcome:
+        done = set(plan["done"]) | set(succeeded_keys)
+        all_cache = plan["all_cache"]
         for k in done:
             all_cache.pop(k, None)
         failed_keys = sorted(set(failed_keys) - done)
-        skipped_keys = [k for _, k in not_selected if k not in done]
-        remaining = [k for k in all_keys if k not in done]
+        skipped_keys = [k for _, k in plan["not_selected"] if k not in done]
+        remaining = [k for _, k in all_pairs if k not in done]
         if not remaining:
-            status = "complete"
-            failed_keys = []
-            skipped_keys = []
-        elif done:
-            status = "partial"
+            status, failed_keys, skipped_keys = "complete", [], []
         else:
-            status = "failed"
-
-        failed_set = set(failed_keys)
-        skipped_set = set(skipped_keys)
-        chunk_map = {}
-        for c, k in all_pairs:
-            if k in done:
-                st = "done"
-            elif k in failed_set:
-                st = "failed"
-            elif k in skipped_set:
-                st = "skipped"
-            else:
-                st = "pending"
-            chunk_map[k] = self._chunk_descriptor(c, st)
-
-        ku_ids = prev_ku_ids + [ku.ku_id for ku in new_kus]
+            status = "partial" if done else "failed"
+        chunk_map = self._chunk_map_state(
+            all_pairs, done, set(), set(failed_keys), set(skipped_keys))
+        ku_ids = plan["prev_ku_ids"] + [ku.ku_id for ku in new_kus]
         err = ""
         if status != "complete":
             err = str(getattr(self.extractor, "_last_error", "") or "")[:500]
